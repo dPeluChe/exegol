@@ -93,6 +93,19 @@ export function listMessages(
   return (rows as Record<string, unknown>[]).map(mapMessageRow);
 }
 
+/** What reached this session and it has not pulled: never one still queued or withdrawn */
+export function listUnreadReceived(db: Database.Database, agentId: string): AgentMessage[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM messages
+       WHERE to_agent_id = ? AND read_at IS NULL
+         AND (delivery_state IS NULL OR delivery_state NOT IN ('queued', 'cancelled'))
+       ORDER BY rowid LIMIT 100`,
+    )
+    .all(agentId);
+  return (rows as Record<string, unknown>[]).map(mapMessageRow);
+}
+
 export function listMessagesBetween(
   db: Database.Database,
   agentA: string,
@@ -165,16 +178,21 @@ export function markMessagesUndeliverable(db: Database.Database, ids: string[]):
   ).run(...ids);
 }
 
-/** The message a previous send with this key produced, if any. */
+/** The message a previous send with this key produced, if any */
 export function findMessageByClientKey(
   db: Database.Database,
   fromAgentId: string,
   clientKey: string,
-): string | null {
+): AgentMessage | null {
   const row = db
-    .prepare("SELECT id FROM messages WHERE from_agent_id = ? AND client_key = ?")
-    .get(fromAgentId, clientKey) as { id: string } | undefined;
-  return row?.id ?? null;
+    .prepare("SELECT * FROM messages WHERE from_agent_id = ? AND client_key = ?")
+    .get(fromAgentId, clientKey) as Record<string, unknown> | undefined;
+  return row ? mapMessageRow(row) : null;
+}
+
+/** A key past its window is free again: the old row keeps its message, not the key */
+export function releaseClientKey(db: Database.Database, id: string): void {
+  db.prepare("UPDATE messages SET client_key = NULL WHERE id = ?").run(id);
 }
 
 /** Startup sweep: the in-memory queue died with the process, so anything still

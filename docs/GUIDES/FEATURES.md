@@ -117,7 +117,9 @@ Keys are written for macOS; on Linux and Windows `Cmd` is `Ctrl+Shift` (see
   and how to remove the extras; a CLI that updated itself offers Restart session.
 - **Terminal or chat view**: switch any agent between the raw terminal and a readable chat.
 - **Agent tools (MCP)**: every agent gets an Exegol MCP server: inbox, notes, messages between
-  agents, and file claims so two agents do not edit the same paths.
+  agents, and file claims so two agents do not edit the same paths. A retried message is sent
+  once (`request_id`), and after 8 messages that woke agents one after another with nothing from
+  you, the next one waits until you write in the receiving session.
 
 ## Dashboard
 

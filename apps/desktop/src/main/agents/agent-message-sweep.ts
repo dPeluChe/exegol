@@ -5,6 +5,7 @@ import { logger } from "../lib/logger";
 import { getNotificationBus } from "../notifications/bus";
 import { isEchoingInjection } from "./agent-message-injection";
 import { draftNote, type HoldReason, holdReason, queuedAgentIds } from "./agent-message-queue";
+import { MESSAGE_DEPTH_CAP } from "./message-chain";
 
 // Delivery waits for a turn boundary, but only providers with hooks (claude,
 // codex) reliably emit one — opencode's TUI produces nothing the scraper
@@ -47,22 +48,34 @@ export function stopSweep(): void {
 }
 
 // A numbered dialog with no selection raises no attention of its own, and the gate below never types into
-// it: the queue would just wait, unseen. Told once per hold
+// it; a chain past its cap waits on the person too: the queue would just wait, unseen. Told once per hold
 const heldNoticed = new Set<string>();
 
-function noticeHeldBehindDialog(agentId: string): void {
-  if (heldNoticed.has(agentId)) return;
+const NOTICE: Partial<Record<HoldReason, { reason: string; body: string }>> = {
+  dialog: {
+    reason: "A message is held behind a dialog",
+    body: "Answer the dialog in its terminal to let it through",
+  },
+  chain: {
+    reason: `A message waits: agents woke each other ${MESSAGE_DEPTH_CAP} times without you`,
+    body: "Write in its terminal or chat to let it through",
+  },
+};
+
+function noticeHeld(agentId: string, held: HoldReason): void {
+  const notice = NOTICE[held];
+  if (!notice || heldNoticed.has(agentId)) return;
   heldNoticed.add(agentId);
-  logger.warn(`[AgentMsg] ${agentId} has a queued message held behind a dialog on its screen`);
+  logger.warn(`[AgentMsg] ${agentId} has a queued message held: ${held}`);
   try {
     const db = getDb();
     const agent = getAgent(db, agentId);
     if (!agent || isAgentQuiet(db, agentId)) return;
-    const reason = "A message is held behind a dialog";
+    const { reason, body } = notice;
     getNotificationBus().emit({
       type: "agent:notice",
       title: `${agent.alias ?? agent.cliType}: ${reason}`,
-      body: "Answer the dialog in its terminal to let it through",
+      body,
       agentId,
       projectId: agent.projectId,
       at: Date.now(),
@@ -111,7 +124,7 @@ function sweepQuietAgents(deliver: (agentId: string) => void): void {
     const held = holdReason(agentId);
     if (held) {
       logHold(agentId, held);
-      if (held === "dialog" && quietFor >= BOUNDARY_STALL_MS) noticeHeldBehindDialog(agentId);
+      if (quietFor >= BOUNDARY_STALL_MS) noticeHeld(agentId, held);
       continue;
     }
     heldNoticed.delete(agentId);

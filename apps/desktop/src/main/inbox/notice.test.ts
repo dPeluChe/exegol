@@ -2,7 +2,7 @@ import Database from "libsql";
 import { beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "../db/migrations";
 import { addColabMember, createColab, setColabNotify } from "../db/queries/colabs";
-import { type ColabNews, listColabNews, markNoticed } from "../db/queries/inbox";
+import { type ColabNews, listColabNews, markNoticed } from "../db/queries/inbox-news";
 import { capture } from "./capture";
 import {
   mayNotice,

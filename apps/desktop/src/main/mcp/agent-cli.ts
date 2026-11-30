@@ -5,7 +5,7 @@ export const AGENT_BIN = "exegol-agent-bin.js";
 
 export const AGENT_CLI_USAGE = `Exegol tools from a shell, as this session.
 
-  ${AGENT_CLI} send [--reply-to <id>] [--no-reply] [--id <key>] <session> [--] <message>
+  ${AGENT_CLI} send [--reply-to <id>] [--no-reply] [--request-id <key>] <session> [--] <message>
   ${AGENT_CLI} status <message-id>
   ${AGENT_CLI} call <tool> ['<json arguments>']
   ${AGENT_CLI} tools [<tool>]
@@ -30,10 +30,10 @@ function sendCommand(rest: string[]): AgentCliCommand {
       break;
     }
     if (arg === "--no-reply") args.expects_reply = false;
-    else if (arg === "--reply-to" || arg === "--id") {
+    else if (arg === "--reply-to" || arg === "--request-id") {
       const value = rest[++i];
       if (!value) return usage(`${arg} needs a value`);
-      args[arg === "--id" ? "message_id" : "in_reply_to"] = value;
+      args[arg === "--reply-to" ? "in_reply_to" : "request_id"] = value;
     } else if (arg.startsWith("--")) return usage(`unknown flag: ${arg} (put -- before a message)`);
     else words.push(arg);
   }

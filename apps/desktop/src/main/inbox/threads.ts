@@ -20,6 +20,7 @@ import {
   forwardedTo,
   getThread,
   grantLastTurn,
+  type InboxRequest,
   insertMessage,
   insertThread,
   listMessages,
@@ -125,6 +126,7 @@ export interface ThreadFields {
   refs: string[];
   /** The one session it is for, by name */
   toSession?: string | null;
+  request?: InboxRequest | null;
 }
 
 /** The name as its open session spells it, in the project the thread counts on */
@@ -173,6 +175,7 @@ export function openThread(
     },
     bounded(fields.body, INBOX_BODY_MAX, "body"),
     author,
+    fields.request ?? null,
   );
   const thread = getThread(db, key, null) as InboxThread;
   notifyInboxChanged();
@@ -191,6 +194,7 @@ export function replyTo(
   author: InboxAuthor,
   key: string,
   body: string,
+  request: InboxRequest | null = null,
 ): number {
   const thread = reachable(db, author, key);
   if (isInboxClosed(thread.status)) {
@@ -203,7 +207,7 @@ export function replyTo(
       `${key} reached ${INBOX_TURN_LIMIT} agent messages in a row and waits for a person`,
     );
   }
-  const seq = insertMessage(db, key, bounded(body, INBOX_BODY_MAX, "body"), author);
+  const seq = insertMessage(db, key, bounded(body, INBOX_BODY_MAX, "body"), author, request);
   if (author.projectId) markRead(db, key, author.projectId, seq);
   // A side that had not agreed answered instead: there is more to do, the proposal is off
   if (thread.closing && !thread.closingBy.includes(author.projectId ?? "")) dropProposal(db, key);

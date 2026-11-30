@@ -1,3 +1,4 @@
+import { MESSAGE_DEPTH_CAP } from "../agents/message-chain";
 import {
   BROWSER_READ_TOOLS,
   BROWSER_TOOL_DEFS,
@@ -90,9 +91,11 @@ const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
       "id. Exegol delivers it at the target's next turn boundary (never mid-generation) " +
       "with your identity attached — the target knows it came from an agent, not the " +
       "user. Set expects_reply=false on closing messages so the exchange can END instead " +
-      "of ping-ponging forever. Pass message_id (any unique string you make up) so that " +
-      "retrying after a timeout can never deliver the same message twice. Returns " +
-      "{messageId, status: delivered|queued_for_next_turn_boundary, duplicate?}.",
+      "of ping-ponging forever. Pass request_id (any unique string you make up) so that " +
+      "retrying after a timeout can never deliver the same message twice. After " +
+      `${MESSAGE_DEPTH_CAP} messages that woke sessions one after another with no word from the ` +
+      "person, the next waits in the queue (held_by says why) until the person writes there. " +
+      "Returns {messageId, status: delivered|queued_for_next_turn_boundary, held_by?, duplicate?}.",
     inputSchema: {
       type: "object",
       properties: {
@@ -106,11 +109,12 @@ const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
           description:
             "Default true: tells the receiver you await their reply. Use false for FYI/closing messages.",
         },
-        message_id: {
+        request_id: {
           type: "string",
           description:
-            "Idempotency key you generate. If a call times out, retry with the SAME value: " +
-            "Exegol returns the original result (duplicate:true) instead of sending again.",
+            "Idempotency key you generate. If a call times out, retry with the SAME value and " +
+            "content: Exegol returns the original result (duplicate:true) instead of sending " +
+            "again. The same key with other content is an error. (message_id is the old name.)",
         },
         in_reply_to: {
           type: "string",

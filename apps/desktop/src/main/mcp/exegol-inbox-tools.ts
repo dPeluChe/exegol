@@ -10,7 +10,7 @@ import {
 import type Database from "libsql";
 import { getAgent, getAgentCwd } from "../db/queries/agents";
 import { listColabs } from "../db/queries/colabs";
-import { listThreads } from "../db/queries/inbox";
+import { type InboxRequest, listThreads } from "../db/queries/inbox";
 import { getProject } from "../db/queries/projects";
 import {
   close,
@@ -25,6 +25,7 @@ import { sameName, text } from "../lib/names";
 import { runGit } from "../lib/worktree-safety";
 import { type ExegolToolContext, ExegolToolError } from "./exegol-protocol";
 import { colabNamed, colabTarget, colabView, placeOf, seenBy } from "./inbox-colabs";
+import { ALREADY_WRITTEN, inboxRequest, priorInbox } from "./inbox-requests";
 import type { InboxToolName } from "./inbox-tool-defs";
 
 const GIT_TIMEOUT_MS = 1_500;
@@ -57,6 +58,22 @@ export async function authorOf(
     model: agent?.model ?? null,
     ...(await gitFacts(getAgentCwd(db, context.agentId))),
   };
+}
+
+/** Checked before reading git and again after it, so no await lies between the last check and
+ *  the write: a concurrent retry cannot write twice */
+async function authorUnlessRetry(
+  db: Database.Database,
+  context: ExegolToolContext,
+  request: InboxRequest,
+): Promise<
+  { prior: { thread: string; seq: number }; author?: never } | { prior: null; author: InboxAuthor }
+> {
+  const early = priorInbox(db, context.agentId, request, Date.now());
+  if (early) return { prior: early };
+  const author = await authorOf(db, context);
+  const prior = priorInbox(db, context.agentId, request, Date.now());
+  return prior ? { prior } : { prior: null, author };
 }
 
 const actorOf = (context: ExegolToolContext) => ({
@@ -101,18 +118,17 @@ type Handler = (
 const HANDLERS: Record<InboxToolName, Handler> = {
   inbox_post: async (db, args, context) => {
     const colabs = listColabs(db, context.projectId);
-    const opened = openThread(
-      db,
-      await authorOf(db, context),
-      targetOf(colabs, args, context.projectId),
-      {
-        title: text(args.title),
-        body: text(args.body),
-        url: text(args.url) || null,
-        refs: Array.isArray(args.refs) ? args.refs.map(String) : [],
-        toSession: text(args.to_session) || null,
-      },
-    );
+    const request = inboxRequest("post", args);
+    const { prior, author } = await authorUnlessRetry(db, context, request);
+    if (prior) return { thread: prior.thread, duplicate: true, note: ALREADY_WRITTEN };
+    const opened = openThread(db, author, targetOf(colabs, args, context.projectId), {
+      title: text(args.title),
+      body: text(args.body),
+      url: text(args.url) || null,
+      refs: Array.isArray(args.refs) ? args.refs.map(String) : [],
+      toSession: text(args.to_session) || null,
+      request,
+    });
     return {
       thread: opened.thread.id,
       scope: opened.thread.scope,
@@ -127,7 +143,10 @@ const HANDLERS: Record<InboxToolName, Handler> = {
 
   inbox_reply: async (db, args, context) => {
     const thread = text(args.thread);
-    const seq = replyTo(db, await authorOf(db, context), thread, text(args.body));
+    const request = inboxRequest("reply", args);
+    const { prior, author } = await authorUnlessRetry(db, context, request);
+    if (prior) return { thread, seq: prior.seq, duplicate: true, note: ALREADY_WRITTEN };
+    const seq = replyTo(db, author, thread, text(args.body), request);
     return { thread, seq, next: "Once the work is done, close it with inbox_close and one line." };
   },
 
