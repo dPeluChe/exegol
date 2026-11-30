@@ -38,10 +38,13 @@ const reachSql = (project: string) => `((t.scope = 'project' AND t.scope_id = ${
 const REACH_SQL = `(@projectId IS NULL OR ${reachSql("@projectId")})`;
 
 // Agent messages in a row: since a person last wrote
-const AGENT_TURNS_SQL = `(SELECT COUNT(*) FROM inbox_messages m
+export const AGENT_TURNS_SQL = `(SELECT COUNT(*) FROM inbox_messages m
     WHERE m.thread_id = t.id AND m.author_kind = 'agent'
       AND m.seq > COALESCE((SELECT seq FROM inbox_messages u
         WHERE u.thread_id = t.id AND u.author_kind = 'user' ORDER BY seq DESC LIMIT 1), 0))`;
+
+export const lastSeqOf = (thread: string) =>
+  `(SELECT MAX(seq) FROM inbox_messages lm WHERE lm.thread_id = ${thread})`;
 
 const THREAD_SELECT = `SELECT t.*, r.last_read_seq,
     l.seq AS last_seq,
@@ -57,7 +60,7 @@ const THREAD_SELECT = `SELECT t.*, r.last_read_seq,
   FROM inbox_threads t
   LEFT JOIN inbox_messages o ON o.thread_id = t.id AND o.seq = 1
   LEFT JOIN inbox_messages l ON l.thread_id = t.id
-    AND l.seq = (SELECT MAX(seq) FROM inbox_messages m WHERE m.thread_id = t.id)
+    AND l.seq = ${lastSeqOf("t.id")}
   LEFT JOIN inbox_reads r ON r.thread_id = t.id AND r.project_id = @projectId`;
 
 function toThread(row: Record<string, unknown>): InboxThread {
@@ -125,22 +128,38 @@ export function getThread(
   return row ? toThread(row as Record<string, unknown>) : null;
 }
 
+/** An agent's write, as a retry would repeat it: its request_id and a hash of what it asked */
+export interface InboxRequest {
+  requestId: string | null;
+  fingerprint: string;
+}
+
 function appendMessage(
   db: Database.Database,
   threadId: number,
   body: string,
   author: InboxAuthor,
+  request: InboxRequest | null,
 ): number {
   const at = now();
   const { seq } = db
     .prepare(
       `INSERT INTO inbox_messages
-         (thread_id, seq, body, author_kind, project_id, repo, agent_id, cli, model, branch, commit_sha, created_at)
+         (thread_id, seq, body, author_kind, project_id, repo, agent_id, cli, model, branch, commit_sha,
+          created_at, request_key, request_fp)
        VALUES (@threadId, (SELECT COALESCE(MAX(seq), 0) + 1 FROM inbox_messages WHERE thread_id = @threadId),
-               @body, @authorKind, @projectId, @repo, @agentId, @cli, @model, @branch, @commit, @at)
+               @body, @authorKind, @projectId, @repo, @agentId, @cli, @model, @branch, @commit, @at,
+               @requestKey, @requestFp)
        RETURNING seq`,
     )
-    .get({ ...author, threadId, body, at }) as { seq: number };
+    .get({
+      ...author,
+      threadId,
+      body,
+      at,
+      requestKey: request?.requestId ?? null,
+      requestFp: request?.fingerprint ?? null,
+    }) as { seq: number };
   db.prepare(
     `UPDATE inbox_threads
      SET last_activity_at = ?, last_turn = CASE WHEN ? THEN 0 ELSE last_turn END
@@ -154,9 +173,10 @@ export function insertMessage(
   key: string,
   body: string,
   author: InboxAuthor,
+  request: InboxRequest | null = null,
 ): number {
   const threadId = threadRowId(key) as number;
-  return db.transaction(() => appendMessage(db, threadId, body, author))();
+  return db.transaction(() => appendMessage(db, threadId, body, author, request))();
 }
 
 export interface NewThread {
@@ -178,6 +198,7 @@ export function insertThread(
   thread: NewThread,
   body: string,
   author: InboxAuthor,
+  request: InboxRequest | null = null,
 ): string {
   const { forwardedFrom, kind, ...fields } = thread;
   const create = db.transaction(() => {
@@ -198,10 +219,47 @@ export function insertThread(
         from: forwardedFrom ? threadRowId(forwardedFrom) : null,
         kind: kind ?? "message",
       }) as { id: number };
-    appendMessage(db, id, body, author);
+    appendMessage(db, id, body, author, request);
     return threadKey(id);
   });
   return create();
+}
+
+/** The message an agent wrote under this request_id, with the hash of what it asked */
+export function findRequestedMessage(
+  db: Database.Database,
+  agentId: string,
+  requestId: string,
+): { message: InboxMessage; fingerprint: string | null } | null {
+  const row = db
+    .prepare("SELECT * FROM inbox_messages WHERE agent_id = ? AND request_key = ?")
+    .get(agentId, requestId) as Record<string, unknown> | undefined;
+  return row ? { message: toMessage(row), fingerprint: (row.request_fp as string) ?? null } : null;
+}
+
+/** The same thing written since `sinceSec`, with nothing written in its thread after it: a retry */
+export function findRepeatedMessage(
+  db: Database.Database,
+  agentId: string,
+  fingerprint: string,
+  sinceSec: number,
+): InboxMessage | null {
+  const row = db
+    .prepare(
+      `SELECT * FROM inbox_messages m
+       WHERE agent_id = ? AND request_fp = ? AND created_at >= ? AND seq = ${lastSeqOf("m.thread_id")}
+       ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(agentId, fingerprint, sinceSec) as Record<string, unknown> | undefined;
+  return row ? toMessage(row) : null;
+}
+
+/** A key past its window is free again */
+export function releaseRequestKey(db: Database.Database, key: string, seq: number): void {
+  db.prepare("UPDATE inbox_messages SET request_key = NULL WHERE thread_id = ? AND seq = ?").run(
+    threadRowId(key),
+    seq,
+  );
 }
 
 export function listMessages(db: Database.Database, key: string, sinceSeq = 0): InboxMessage[] {
@@ -221,7 +279,7 @@ interface ThreadFilter {
   oldestFirst?: boolean;
 }
 
-const STATE_SQL = {
+export const STATE_SQL = {
   active: "AND t.status IN ('open', 'in_progress')",
   closed: "AND t.status IN ('resolved', 'dismissed')",
   all: "",
@@ -411,56 +469,4 @@ export function countColabActiveThreads(db: Database.Database, colabId: string):
     )
     .get(colabId) as { n: number };
   return n;
-}
-
-export interface ColabNews {
-  threadId: number;
-  seq: number;
-  colab: string;
-  projectId: string;
-  toSession: string | null;
-}
-
-// A member a colab thread concerns: the one it is for (all, with none) and whoever wrote in it.
-// A proposal to close concerns only the writers still to agree
-const WROTE_SQL = `EXISTS (SELECT 1 FROM inbox_messages w WHERE w.thread_id = t.id
-    AND w.author_kind = 'agent' AND w.project_id = cm.project_id)`;
-const CONCERNS_SQL = `CASE WHEN t.closing_status IS NULL
-    THEN t.to_project IS NULL OR t.to_project = cm.project_id OR ${WROTE_SQL}
-    ELSE ${WROTE_SQL} AND NOT EXISTS
-      (SELECT 1 FROM json_each(t.closing_projects) j WHERE j.value = cm.project_id) END`;
-
-/** Threads of colabs that notify, per member project that has not read or been told of their
- *  last message. Not its own message, and not past `maxAgentTurns` agent messages in a row:
- *  sessions that answer each other stop being woken long before the thread stops taking replies */
-export function listColabNews(db: Database.Database, maxAgentTurns: number): ColabNews[] {
-  return db
-    .prepare(
-      `SELECT t.id AS threadId, l.seq, c.name AS colab, cm.project_id AS projectId,
-              t.to_session AS toSession
-       FROM colabs c
-       JOIN inbox_threads t ON t.scope = 'colab' AND t.scope_id = c.id
-       JOIN (SELECT DISTINCT colab_id, project_id FROM colab_members) cm ON cm.colab_id = c.id
-       JOIN inbox_messages l ON l.thread_id = t.id
-         AND l.seq = (SELECT MAX(seq) FROM inbox_messages m WHERE m.thread_id = t.id)
-       LEFT JOIN inbox_reads r ON r.thread_id = t.id AND r.project_id = cm.project_id
-       WHERE c.notify = 1 AND t.kind = 'message' ${STATE_SQL.active}
-         AND (${CONCERNS_SQL})
-         AND l.project_id IS NOT cm.project_id
-         AND l.seq > MAX(COALESCE(r.last_read_seq, 0), COALESCE(r.noticed_seq, 0))
-         AND ${AGENT_TURNS_SQL} < ?
-       ORDER BY t.id`,
-    )
-    .all(maxAgentTurns) as ColabNews[];
-}
-
-export function markNoticed(db: Database.Database, news: readonly ColabNews[]): void {
-  const mark = db.prepare(
-    `INSERT INTO inbox_reads (thread_id, project_id, last_read_seq, noticed_seq)
-     VALUES (?, ?, 0, ?)
-     ON CONFLICT (thread_id, project_id) DO UPDATE SET noticed_seq = excluded.noticed_seq`,
-  );
-  db.transaction(() => {
-    for (const n of news) mark.run(n.threadId, n.projectId, n.seq);
-  })();
 }

@@ -22,6 +22,7 @@
 |----------|------------|
 | [TASK_TODO.md](./TASK_TODO.md) | The single source of truth for pending work |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) / [../AGENTS.md](../AGENTS.md) | How to contribute, for people and for AI agents |
+| [RESEARCH/QM_REVIEW_2026_11.md](./RESEARCH/QM_REVIEW_2026_11.md) | qm read against Exegol: ranked ideas with file pointers, what to discard; items 1-3 (idempotent messages, wake chain cap, handoff wording) done |
 | [RESEARCH/REMOTE_WORKERS_SANDBOXES_2026_11.md](./RESEARCH/REMOTE_WORKERS_SANDBOXES_2026_11.md) | Workers in cloud sandboxes instead of local worktrees: what Exegol would need, limits, providers and prices, open source managers (T229, not decided) |
 | [RESEARCH/BOTS_AND_OUTSIDE_AGENTS_2026_11.md](./RESEARCH/BOTS_AND_OUTSIDE_AGENTS_2026_11.md) | Orca Bots, TaroBird and TalkTo read against Exegol: assistants, schedules, a deploy watcher, outside agents (T230, not decided) |
 | [RESEARCH/VIEWS_CANVAS_2026_11.md](./RESEARCH/VIEWS_CANVAS_2026_11.md) | Every view of a local web app as thumbnails on one canvas: what exists, a measured spike, phased design (T228) |

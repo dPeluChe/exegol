@@ -4,7 +4,7 @@ import { atPrompt } from "../agents/follow-up-queue";
 import { mainSessions } from "../agents/main-session";
 import { msSincePersonInput } from "../agents/session-activity";
 import { isAgentQuiet, listActiveAgents } from "../db/queries/agents";
-import { listColabNews, markNoticed } from "../db/queries/inbox";
+import { listColabNews, markNoticed } from "../db/queries/inbox-news";
 import { logger } from "../lib/logger";
 import { mayNotice, NOTICE_AGENT_TURNS, noticeTargets, noticeText } from "./notice";
 

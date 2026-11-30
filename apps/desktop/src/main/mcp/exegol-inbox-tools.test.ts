@@ -86,13 +86,13 @@ describe("threads", () => {
   it("stops at the limit of agent messages in a row; one last turn lets one through, a person's message a new round", async () => {
     const { thread } = await post();
     for (let i = 1; i < INBOX_TURN_LIMIT; i++)
-      await call("inbox_reply", { thread, body: "more" }, a2);
-    const again = () => call("inbox_reply", { thread, body: "again" }, a2);
+      await call("inbox_reply", { thread, body: `more ${i}` }, a2);
+    const again = (body = "again") => call("inbox_reply", { thread, body }, a2);
     await expect(again()).rejects.toThrow(/waits for a person/);
 
     giveLastTurn(db, thread);
     await again();
-    await expect(again()).rejects.toThrow(/waits for a person/);
+    await expect(again("once more")).rejects.toThrow(/waits for a person/);
 
     replyTo(db, PERSON, thread, "Go on");
     await again();
@@ -212,5 +212,30 @@ describe("reach", () => {
   it("limits how many threads a session opens in an hour", async () => {
     for (let i = 0; i < 10; i++) await post(`Thread ${i}`);
     await expect(post("One more")).rejects.toThrow(/threads an hour/);
+  });
+});
+
+describe("retries", () => {
+  it("answers a post retried with its request_id with the first thread, and refuses other content", async () => {
+    const first = await post("Form fails on Safari", { request_id: "r-1" });
+    const retry = await post("Form fails on Safari", { request_id: "r-1" });
+    expect(retry).toMatchObject({ thread: first.thread, duplicate: true });
+    await expect(post("Another title", { request_id: "r-1" })).rejects.toThrow(/already used/);
+
+    const stored = db.prepare("SELECT request_key, request_fp FROM inbox_messages").all();
+    expect(stored).toEqual([
+      { request_key: "r-1", request_fp: expect.stringMatching(/^[0-9a-f]{64}$/) },
+    ]);
+  });
+
+  it("collapses a reply repeated at once, but not once someone wrote in between", async () => {
+    const { thread } = await post();
+    const reply = () =>
+      call<{ seq: number; duplicate?: true }>("inbox_reply", { thread, body: "On it" }, a2);
+    const first = await reply();
+    expect(await reply()).toMatchObject({ seq: first.seq, duplicate: true });
+
+    replyTo(db, PERSON, thread, "Thanks");
+    expect((await reply()).duplicate).toBeUndefined();
   });
 });

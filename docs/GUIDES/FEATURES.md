@@ -143,7 +143,9 @@ Keys are written for macOS; on Linux and Windows `Cmd` is `Ctrl+Shift` (see
 - **Terminal or chat view**: switch any agent between the raw terminal and a readable chat.
 - **Agent tools (MCP)**: every agent gets an Exegol MCP server: inbox, notes, messages between
   agents (and `messages_list`, a session's own sent and received messages, read-only), the
-  browser tools, and file claims so two agents do not edit the same paths. The same tools run
+  browser tools, and file claims so two agents do not edit the same paths. A retried message is sent once (`request_id`), and after 8 messages
+  that woke agents one after another with nothing from you, the next one waits until you write in
+  the receiving session. The same tools run
   from a shell as `exegol-agent` (`send`, `status`, `call`, `tools`), on every session's PATH,
   for a CLI whose MCP client drops a call's arguments. An agent cannot message a plain terminal.
   Edit project > MCP lists your MCP servers from Claude Code's configuration and lets a project

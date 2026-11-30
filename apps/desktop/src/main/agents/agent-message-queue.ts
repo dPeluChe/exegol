@@ -7,7 +7,8 @@ import { logger } from "../lib/logger";
 import { getPtyHost } from "../terminal/pty-host";
 import type { PendingMessage } from "./agent-message-state";
 import { draftLengthAfter, inputShape } from "./input-draft";
-import { notePersonInput } from "./session-activity";
+import { chainHolds, MESSAGE_DEPTH_CAP } from "./message-chain";
+import { msSincePersonInput, notePersonInput } from "./session-activity";
 
 const queues = new Map<string, PendingMessage[]>();
 
@@ -113,20 +114,26 @@ function hasDraft(agentId: string): boolean {
   return !!draft && Date.now() - draft.at < DRAFT_HOLD_MS;
 }
 
-export type HoldReason = "approval" | "dialog" | "draft";
+export type HoldReason = "approval" | "dialog" | "draft" | "chain";
 
 /** What a sender is told: the person clears each of these in the session's terminal */
 export const HOLD_NOTE: Record<HoldReason, string> = {
   approval: "the session waits on an approval",
   dialog: "a dialog is on its screen",
   draft: "the person has unsent text in its prompt",
+  chain: `${MESSAGE_DEPTH_CAP} agent messages already woke sessions one after another with no word from the person: it waits until the person writes in that session`,
 };
 
-/** Pasted text ends with Enter: it would answer a dialog, or send the person's half-typed prompt */
-export function holdReason(agentId: string): HoldReason | null {
+/** Pasted text ends with Enter: it would answer a dialog, or send the person's half-typed prompt.
+ *  `incoming`: a message about to join the queue */
+export function holdReason(agentId: string, incoming?: PendingMessage): HoldReason | null {
   if (agentsAwaitingApproval.has(agentId)) return "approval";
   if (getPtyHost().holdsEnter(agentId)) return "dialog";
-  return hasDraft(agentId) ? "draft" : null;
+  if (hasDraft(agentId)) return "draft";
+  const since = msSincePersonInput(agentId);
+  const now = Date.now();
+  const waits = (p: PendingMessage) => chainHolds(p, since, now);
+  return queuedFor(agentId).some(waits) || (incoming && waits(incoming)) ? "chain" : null;
 }
 
 export function holdsDelivery(agentId: string): boolean {

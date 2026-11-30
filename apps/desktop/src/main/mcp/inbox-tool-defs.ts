@@ -17,6 +17,12 @@ export const isInboxTool = (tool: string): tool is InboxToolName =>
   (INBOX_TOOLS as readonly string[]).includes(tool);
 
 const THREAD = { type: "string", description: "Thread id, like inb_12" };
+const REQUEST_ID = {
+  type: "string",
+  description:
+    "Idempotency key you make up. A retry with the same key and content returns the original " +
+    "(duplicate:true) instead of writing again; the same key with other content is an error",
+};
 
 export const INBOX_TOOL_DEFS: ToolBody<InboxToolName>[] = [
   {
@@ -59,6 +65,7 @@ export const INBOX_TOOL_DEFS: ToolBody<InboxToolName>[] = [
           items: { type: "string" },
           description: "Closed threads this one follows from. They stay closed",
         },
+        request_id: REQUEST_ID,
       },
       required: ["title", "body"],
     },
@@ -71,7 +78,11 @@ export const INBOX_TOOL_DEFS: ToolBody<InboxToolName>[] = [
       "when it waits for a person: one message from them starts the count again.",
     inputSchema: {
       type: "object",
-      properties: { thread: THREAD, body: { type: "string", description: "Markdown" } },
+      properties: {
+        thread: THREAD,
+        body: { type: "string", description: "Markdown" },
+        request_id: REQUEST_ID,
+      },
       required: ["thread", "body"],
     },
   },
