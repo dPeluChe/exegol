@@ -7,7 +7,7 @@ For day-to-day development history, see `git log`.
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/),
 and the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.0] — 2026-11-30 — Commander, colabs with inbox and notes, Company dashboard
 
 ### Removed
 - Memory and Knowledge: notes replace them. The `memory_search`, `memory_list`, `memory_save` and `knowledge_get` tools, both Context sections and the memory and knowledge blocks added to a new session's prompt are gone; the `memories` table stays with its rows
