@@ -1,5 +1,10 @@
 import type { AgentStatus } from "@exegol/shared";
-import { descendantsOf, terminalProcesses } from "../system/process-tree";
+import {
+  descendantsOf,
+  indexProcesses,
+  type ProcIndex,
+  terminalProcesses,
+} from "../system/process-tree";
 import type { ProcRow } from "../system/shell-clis";
 
 const DAY_MS = 86_400_000;
@@ -71,52 +76,92 @@ export function idleVerdict(s: IdleSession, ctx: IdleContext): IdleVerdict | nul
 /** Prompt helpers that live under every shell and run nothing of the user's (powerlevel10k) */
 const PROMPT_HELPER = /^(\S*\/)?gitstatusd\S*(\s|$)/;
 
-/**
- * Nothing of the user's in the terminal, judged on the set a close would terminate
- * (`terminalProcesses`): only the shell's own forks (same command line, no children) and
- * prompt helpers. `cli` (a CLI typed in it) is left out of the judgment
- */
+/** What a terminal runs beyond its shell's own forks (same command line, no children) and prompt
+ *  helpers, from the set a close would terminate (`terminalProcesses`); `cli` is left out */
+export function shellExtras(
+  shellPid: number,
+  rows: ProcRow[],
+  cli?: ReadonlySet<number>,
+  index: ProcIndex = indexProcesses(rows),
+): ProcRow[] {
+  const shell = index.byPid.get(shellPid);
+  if (!shell) return [];
+  return terminalProcesses(shellPid, rows, index).filter(
+    (r) =>
+      !cli?.has(r.pid) &&
+      (index.children.has(r.pid) ||
+        (r.args !== shell.args && !PROMPT_HELPER.test(r.args.trimStart()))),
+  );
+}
+
+/** Nothing of the user's in the terminal (`shellExtras`). `cli` (a CLI typed in it) is left out
+ *  of the judgment */
 export function shellAtRest(shellPid: number, rows: ProcRow[], cli?: ReadonlySet<number>): boolean {
   const shell = rows.find((r) => r.pid === shellPid);
   if (!shell) return false;
   const fg = shell.tpgid ?? 0;
   if (!cli && fg > 0 && fg !== shell.pgid) return false;
-  const parents = new Set(rows.map((r) => r.ppid));
-  return terminalProcesses(shellPid, rows)
-    .filter((r) => !cli?.has(r.pid))
-    .every(
-      (r) =>
-        !parents.has(r.pid) && (r.args === shell.args || PROMPT_HELPER.test(r.args.trimStart())),
-    );
+  return shellExtras(shellPid, rows, cli).length === 0;
 }
 
-const subtree = (pid: number, rows: ProcRow[]) =>
-  new Set([pid, ...descendantsOf(pid, rows).map((r) => r.pid)]);
+const subtree = (pid: number, rows: ProcRow[], index?: ProcIndex) =>
+  new Set([pid, ...descendantsOf(pid, rows, index?.children).map((r) => r.pid)]);
 
-/**
- * An agent's terminal runs something besides its CLI (and the CLI's own children, MCP servers
- * included), or something in it listens on a TCP port (a dev server it started)
- */
+/** What an agent's terminal runs besides its CLI (and the CLI's own children, MCP servers
+ *  included), plus anything in it listening on a TCP port (a dev server it started) */
+export function agentExtras(
+  pid: number,
+  rows: ProcRow[],
+  listening: ReadonlySet<number>,
+  index: ProcIndex = indexProcesses(rows),
+): ProcRow[] {
+  const cli = subtree(pid, rows, index);
+  const all = new Set([...cli, ...terminalProcesses(pid, rows, index).map((r) => r.pid)]);
+  return [...all]
+    .filter((p) => !cli.has(p) || listening.has(p))
+    .flatMap((p) => index.byPid.get(p) ?? []);
+}
+
 export function agentBusy(pid: number, rows: ProcRow[], listening: ReadonlySet<number>): boolean {
   if (!rows.some((r) => r.pid === pid)) return true;
-  const cli = subtree(pid, rows);
-  const all = [...cli, ...terminalProcesses(pid, rows).map((r) => r.pid)];
-  return all.some((p) => !cli.has(p) || listening.has(p));
+  return agentExtras(pid, rows, listening).length > 0;
 }
 
-/** A CLI typed in a shell, still running: the shell rule on the shell minus the CLI's group */
+/** The foreground job of a shell a CLI was typed in, with its children; null when the shell
+ *  itself has the terminal */
+function typedCliGroup(shellPid: number, rows: ProcRow[], index: ProcIndex): Set<number> | null {
+  const shell = index.byPid.get(shellPid);
+  const fg = shell?.tpgid ?? 0;
+  if (!shell || fg <= 0 || fg === shell.pgid) return null;
+  const cli = new Set<number>();
+  for (const r of rows) if (r.pgid === fg) for (const p of subtree(r.pid, rows, index)) cli.add(p);
+  return cli;
+}
+
+/** A CLI typed in a shell, still running: the shell rule on the shell minus the CLI's group, plus
+ *  any listener in the terminal. null when no CLI has the terminal (nothing to judge it by) */
+export function typedCliExtras(
+  shellPid: number,
+  rows: ProcRow[],
+  listening: ReadonlySet<number>,
+  index: ProcIndex = indexProcesses(rows),
+): ProcRow[] | null {
+  const cli = typedCliGroup(shellPid, rows, index);
+  if (!cli) return null;
+  const extra = new Set(shellExtras(shellPid, rows, cli, index));
+  for (const r of [index.byPid.get(shellPid), ...terminalProcesses(shellPid, rows, index)]) {
+    if (r && listening.has(r.pid)) extra.add(r);
+  }
+  return [...extra];
+}
+
 export function typedCliBusy(
   shellPid: number,
   rows: ProcRow[],
   listening: ReadonlySet<number>,
 ): boolean {
-  const shell = rows.find((r) => r.pid === shellPid);
-  const fg = shell?.tpgid ?? 0;
-  if (!shell || fg <= 0 || fg === shell.pgid) return true;
-  const cli = new Set<number>();
-  for (const r of rows) if (r.pgid === fg) for (const p of subtree(r.pid, rows)) cli.add(p);
-  const all = [shellPid, ...terminalProcesses(shellPid, rows).map((r) => r.pid)];
-  return !shellAtRest(shellPid, rows, cli) || all.some((p) => listening.has(p));
+  const extras = typedCliExtras(shellPid, rows, listening);
+  return extras === null || extras.length > 0;
 }
 
 /** The session's process tree in MB (0 when the table does not have it) */

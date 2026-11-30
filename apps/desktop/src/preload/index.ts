@@ -87,12 +87,14 @@ contextBridge.exposeInMainWorld("api", {
         | "reload"
         | "focus-location"
         | "open-dashboard"
-        | "report-bug",
+        | "report-bug"
+        | "restart-terminals",
     ) => void,
   ) => {
     const onNewTab = () => callback("new-tab");
     const onOpenDashboard = () => callback("open-dashboard");
     const onReportBug = () => callback("report-bug");
+    const onRestartTerminals = () => callback("restart-terminals");
     const onClosePane = () => callback("close-pane");
     const onReload = () => callback("reload");
     const onFocusLocation = () => callback("focus-location");
@@ -102,6 +104,7 @@ contextBridge.exposeInMainWorld("api", {
     safe.on("menu:focus-location", onFocusLocation as never);
     safe.on("menu:open-dashboard", onOpenDashboard as never);
     safe.on("menu:report-bug", onReportBug as never);
+    safe.on("menu:restart-terminals", onRestartTerminals as never);
     return () => {
       safe.off("menu:new-tab", onNewTab as never);
       safe.off("menu:close-pane", onClosePane as never);
@@ -109,6 +112,7 @@ contextBridge.exposeInMainWorld("api", {
       safe.off("menu:focus-location", onFocusLocation as never);
       safe.off("menu:open-dashboard", onOpenDashboard as never);
       safe.off("menu:report-bug", onReportBug as never);
+      safe.off("menu:restart-terminals", onRestartTerminals as never);
     };
   },
   /** Ctrl+Tab and the Ctrl release from a focused browser pane's page (main forwards them) */

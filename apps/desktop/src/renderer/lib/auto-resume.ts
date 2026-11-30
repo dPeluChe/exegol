@@ -1,6 +1,7 @@
 // Staggered auto-resume after a lost sidecar: 36 CLIs relaunched at once took process memory
 // from 11.2 to 15 GB, so they come back 3 at a time, what is on screen first.
 import type { McpAgentState } from "@exegol/shared";
+import { findAgentPane } from "../stores/agent-navigation";
 import { collectPaneIds } from "../stores/workspace";
 import type { ProjectWorkspace } from "../stores/workspace/types";
 
@@ -52,6 +53,16 @@ export function waitUntilUp(
     const unsub = subscribe(check);
     check();
   });
+}
+
+/** A recent lost session comes back by itself when pinned in Watching or with a pane to resume in;
+ *  else it is kept suspended */
+export function autoResumeTakes(
+  agentId: string,
+  projectId: string,
+  pinned: ReadonlySet<string>,
+): boolean {
+  return pinned.has(agentId) || !!findAgentPane(agentId, projectId);
 }
 
 /** Pure: -1 pinned in Watching, 0 in the active project's active tab, 1 in another project's

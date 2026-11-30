@@ -5,6 +5,7 @@ import { closeActivePane, reopenClosed } from "../lib/close-target";
 import { appChord, chordKey, IS_MAC, windowKey } from "../lib/keymap";
 import { goToShortcut } from "../lib/live-tabs";
 import { cyclePane, focusActivePane, focusDashboard, paneRoot } from "../lib/pane-focus";
+import { openRestartTerminals } from "../lib/restart-terminals";
 import { addTabAndFocus, splitActivePane, terminalForActivePane } from "../lib/split-terminal";
 import { jumpToAgent, sortAttentionItems, useAgentStore } from "../stores/agents";
 import { useAppStore } from "../stores/app";
@@ -249,6 +250,8 @@ export function useHotkeys() {
         useAppStore.getState().openDashboard();
       } else if (action === "report-bug") {
         window.dispatchEvent(new CustomEvent("exegol:report-bug"));
+      } else if (action === "restart-terminals") {
+        openRestartTerminals();
       }
     });
 

@@ -21,6 +21,7 @@ artifact.
 - No console window flashes during normal use
 - Notifications carry the app's name and a click opens it; taskbar icon groups with the shortcut
 - Install an update with sessions open: it finishes, and the sessions come back for resume
+- Help > Restart Terminals…: the preview names the sidecar (pid, version, uptime; no ports here) and the sessions; after confirming, they come back for resume
 - Resources: agent memory and disk read real numbers; Storage shows worktree sizes
 - JetBrains IDE through Toolbox is detected, VS Code too
 - A safe test of the command guard: a hook with `rd /s /q C:\` is refused

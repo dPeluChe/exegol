@@ -7,6 +7,7 @@ import {
   MoveRight,
   PanelLeft,
   Plus,
+  RefreshCw,
   RotateCcw,
   Settings,
   Split,
@@ -17,6 +18,7 @@ import {
 import { useMemo } from "react";
 import { closeActivePane, reopenClosed } from "../lib/close-target";
 import { movePane, paneMoveTargets } from "../lib/move-pane";
+import { openRestartTerminals } from "../lib/restart-terminals";
 import { SIDEBAR_VIEW_META } from "../lib/sidebar-views";
 import {
   addTabAndFocus,
@@ -189,6 +191,13 @@ export function useCommands(close: () => void, open: boolean): Command[] {
           ]
         : []),
       ...(open ? movePaneCommands(run) : []),
+      {
+        id: "ws:restart-terminals",
+        label: "Restart Terminals…",
+        category: "workspace",
+        icon: RefreshCw,
+        action: run(openRestartTerminals),
+      },
 
       // Agent commands
       {

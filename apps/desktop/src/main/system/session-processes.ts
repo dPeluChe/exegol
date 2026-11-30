@@ -10,7 +10,7 @@ import { programTokens } from "./shell-clis";
 type Kind = Pick<SessionProcessGroup, "kind" | "name">;
 
 /** Only a program's or a server's name ever leaves main: a command line can carry a token */
-function classify(row: ProcRow, shellPid: number, known: KnownServer[]): Kind {
+function classifyProcess(row: ProcRow, shellPid: number, known: KnownServer[]): Kind {
   const [program = "", ...rest] = programTokens(row.args);
   const name = program.replace(/^-/, "") || "process";
   if (row.pid === shellPid) return { kind: "shell", name };
@@ -22,27 +22,38 @@ function classify(row: ProcRow, shellPid: number, known: KnownServer[]): Kind {
   return server ? { kind: "mcp", name: server.name } : { kind: "other", name };
 }
 
-export function sessionProcesses(
-  session: Omit<LiveSessionProcess, "projectPath">,
+/** A terminal's processes (its own pid first) and the kind of each: what an MCP server or the
+ *  bridge starts (`npx pkg` runs the server as its child) counts with it */
+export function terminalKinds(
+  pid: number,
   rows: ProcRow[],
   known: KnownServer[],
   index: ProcIndex = indexProcesses(rows),
-): SessionProcesses {
-  const self = index.byPid.get(session.pid);
-  const all = self ? [self, ...terminalProcesses(session.pid, rows, index)] : [];
+): { all: ProcRow[]; kindOf: (row: ProcRow) => Kind } {
+  const self = index.byPid.get(pid);
+  const all = self ? [self, ...terminalProcesses(pid, rows, index)] : [];
   const own = new Map(all.map((r) => [r.pid, r]));
   const kinds = new Map<number, Kind>();
-  // `npx pkg` runs the server as its child: what a server or the bridge starts counts with it
   const kindOf = (row: ProcRow): Kind => {
     const seen = kinds.get(row.pid);
     if (seen) return seen;
-    let kind = classify(row, session.pid, known);
+    let kind = classifyProcess(row, pid, known);
     const parent = kind.kind === "other" && row.ppid !== row.pid ? own.get(row.ppid) : undefined;
     const above = parent && kindOf(parent);
     if (above && (above.kind === "mcp" || above.kind === "bridge")) kind = above;
     kinds.set(row.pid, kind);
     return kind;
   };
+  return { all, kindOf };
+}
+
+export function sessionProcesses(
+  session: Omit<LiveSessionProcess, "projectPath">,
+  rows: ProcRow[],
+  known: KnownServer[],
+  index: ProcIndex = indexProcesses(rows),
+): SessionProcesses {
+  const { all, kindOf } = terminalKinds(session.pid, rows, known, index);
   const groups = new Map<string, SessionProcessGroup>();
   let rssKb = 0;
   let cpu: number | null = null;
