@@ -7,7 +7,7 @@ Aider and the CLIs you already use, each in a real terminal, with live status, o
 who needs you, and tools to hand work between them.
 
 [![Latest release](https://img.shields.io/github/v/release/dPeluChe/exegol)](https://github.com/dPeluChe/exegol/releases/latest)
-![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux-informational)
+![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-informational)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 ![Claude Code, Codex and Antigravity side by side in one Exegol workspace](docs/assets/screenshots/workspace.jpg)
@@ -29,44 +29,63 @@ several in parallel, across projects, without losing track.
 ## Features
 
 **Workspace**
-- Projects (any folder or git repo) with tabs and split panes: terminal, browser, files, git and
-  an agent launcher.
+- Projects (any folder or git repo) with tabs and split panes: terminal, browser, files, git,
+  views and an agent launcher.
+- One top bar for layout tabs, Inbox, GitHub, Project and Monitor, so terminals keep their height.
 - Six layout presets plus your own saved layouts; any terminal or browser pane can float in an
   always-on-top window.
 - Command palette (`Cmd+K`) and keyboard navigation for tabs, panes and waiting agents.
 
 **Agents**
-- 14 built-in CLIs plus your own custom command ([table below](#supported-clis)).
+- 15 agent CLIs, a plain terminal and your own custom command ([table below](#supported-clis)).
 - Sessions survive a reload, a crash or an app update: terminals run in a detached process and
-  the screen is replayed when the app comes back.
-- Live status per agent (Claude Code through its hooks, the others through their output), a
-  Needs attention list, desktop notifications with the pending question, `Cmd+J` to the next one.
+  the screen is replayed when the app comes back. After a restart they resume one at a time.
+- Live status per agent (hooks, the CLI's own terminal reports, or its output), a Needs attention
+  list, desktop notifications with the pending question, `Cmd+J` to the next one.
 - Launch options: model, session name, access mode (read, write, plan), an isolated git worktree,
   and model roles for CLIs that take a second model (Claude Code advisor and subagents, Codex,
   OpenCode, Kilo Code, Aider, Goose, Droid), with presets.
-- Resume past sessions, and restart a session on a newer CLI version when one is installed.
+- Resume past sessions, mark a project's main session, and restart a session on a newer CLI
+  version when one is installed.
 
 **Dashboard**
-- Every live agent across projects with status, uptime, tokens and cost.
-- Watching: pin sessions and follow them as live terminals side by side.
+- Company: a room per project and a desk per session with its state and activity. The selected
+  session reads as a chat beside its terminal; `P` jumps to the next one that needs you.
+- Commander: one conversation that watches every other session, reports what needs you, passes
+  your requests to the right session and keeps a history of what it changed. It can read its
+  replies aloud.
+- Watching: pin sessions and follow them as live terminals side by side. All sessions lists every
+  live agent with status, uptime, tokens and cost.
 
 **Coordination**
-- An Exegol MCP server for every agent: inbox, notes, messages between agents and file claims
-  so two agents do not edit the same paths.
+- Colabs: projects grouped around a purpose, one main dev and the others as users who report.
+- Inbox threads per project, colab or Personal: send one to a session, forward it, save it as a
+  note or open it as a GitHub issue. Threads wake nobody unless you turn notices on for a colab.
+- Notes: agents keep decisions and what they tried as Markdown files; Project > Context > Notes
+  reads and edits them.
+- An Exegol MCP server for every agent (also `exegol-agent` from a shell): inbox, notes, messages
+  between agents and file claims so two agents do not edit the same paths.
 - Pipelines: agents in sequence on a shared worktree, with review and fix loops and evaluator
   gates.
 - Watch PR: failing checks, review comments and conflicts on the agent's PR are sent back to it
   (needs `gh`).
 
 **Around the code**
+- GitHub menu: open PRs with CI state and issues, also across the repos inside a workspace;
+  assign one to a session or a new tab with its own worktree (needs `gh`).
 - Git pane with diff, line comments and one button for the next step (commit, push, create or
   merge the PR).
 - Undo an agent's turn, and snapshots of what agents changed.
 - Browser pane that agents can drive through MCP, limited to local hosts and the hosts you allow.
+- Views pane: every page of the app you are running as a tree of captures on a canvas. Pages are
+  loaded, never clicked.
 - Files pane with a Monaco viewer and an offline Preview for Markdown and HTML.
 
 **On your machine**
 - Voice dictation (`Cmd+Shift+Space`) transcribed locally with a model you download in Settings.
+- Commander replies read aloud locally (Kokoro voice, downloaded in Settings > Models > Voice).
+- Monitor > Usage: Claude Code and Codex usage by CLI, model and session, with a monthly limit per
+  CLI. Monitor > Resources: processes by session.
 - Settings > Storage shows what Exegol keeps on disk and lets you clear it.
 
 The full list is in [docs/GUIDES/FEATURES.md](docs/GUIDES/FEATURES.md) and the keys in
@@ -114,14 +133,17 @@ Download the latest release from
 | Platform | File | Notes |
 |----------|------|-------|
 | macOS (Apple Silicon) | `Exegol-<version>-arm64.dmg` | Signed and notarized |
-| Linux (x64) | `Exegol-<version>-x86_64.AppImage` or `exegol_<version>_amd64.deb` | Built on Ubuntu 22.04 |
+| Linux (x64) | `Exegol-<version>-x86_64.AppImage`, `exegol_<version>_amd64.deb` or `exegol-<version>.x86_64.rpm` | Needs glibc 2.35 or newer (Debian 12, Fedora 36 and later) |
+| Windows (x64) | `Exegol-<version>-x64.exe` | Not signed: SmartScreen warns on first run (More info > Run anyway) |
 
-Intel Macs and Windows have no release yet. Once installed, the app checks GitHub Releases,
-downloads updates and offers to restart from the title bar, with the release notes.
+Intel Macs have no release yet. Windows is newer and less tested than macOS and Linux; not
+there yet: the `exegol` shell command, ports and dev servers, per-process CPU and Codex hook
+events. Once installed, the app checks GitHub Releases, downloads updates and offers to restart
+from the title bar, with the release notes.
 
-**Requirements**: at least one coding CLI installed and signed in. Optional: `gh` (pull requests,
-Watch PR), an Anthropic API key (AI commit
-messages, run scoring, pipeline evaluators).
+**Requirements**: at least one coding CLI installed and signed in. Optional: `gh` (GitHub menu,
+pull requests, Watch PR), an Anthropic API key (AI commit messages, run scoring, pipeline
+evaluators).
 
 ## Quick start
 
@@ -130,6 +152,7 @@ messages, run scoring, pipeline evaluators).
 3. In the empty pane, pick a CLI, optionally a model and a worktree, and launch.
 4. Split the pane (`Cmd+D`) and launch another agent next to it.
 5. When an agent asks something, it shows in Needs attention; `Cmd+J` takes you there.
+6. `Cmd+1` opens the Dashboard: every session by project, and the Commander.
 
 The welcome tour (command palette > Show welcome tour) walks through the rest.
 
@@ -150,7 +173,7 @@ bun run dev              # builds Rust and starts the app
 
 ```bash
 bun run build:rust
-bun run package:mac      # or package:linux
+bun run package:mac      # or package:linux, package:win
 ```
 
 The DMG lands in `apps/desktop/dist/<version>/`. Without `APPLE_KEYCHAIN_PROFILE` it is not
@@ -163,13 +186,18 @@ Exegol is local first. There is no account and no telemetry.
 
 - Your data (projects, sessions, settings) lives in a local SQLite database and in
   `~/.exegol`, notes as Markdown files in `~/.exegol/notes`.
-- Dictation runs on your machine: audio never leaves it and is never saved. Models are
-  downloaded only when you ask, from the sherpa-onnx releases on GitHub, and checked against a
-  pinned SHA-256.
+- Dictation and reading aloud run on your machine: audio never leaves it, and dictation audio is
+  saved only if you turn on Keep recordings. Speech and voice models are downloaded only when you
+  ask, from the sherpa-onnx releases on GitHub, and checked against a pinned SHA-256.
+- Views captures are temporary files under `~/.exegol/views`, deleted on a new pass and when
+  Exegol quits.
+- Exegol's own logs never carry prompts, agent output, dictated or spoken text.
 - API keys are encrypted with the OS keychain (Electron `safeStorage`). If the OS offers no
   encryption, Settings > API Keys and Doctor say so.
-- Your prompts go from each CLI to its own provider, as they would without Exegol.
-- Exegol itself connects to: GitHub (updates and release notes), the npm and PyPI registries
+- Your prompts go from each CLI to its own provider, as they would without Exegol. The
+  Commander is one of those CLI sessions.
+- Exegol itself connects to: GitHub (updates and release notes, and through your `gh` login for
+  the GitHub menu, Watch PR and issues you send), the npm and PyPI registries
   (newest CLI versions), Anthropic with your Claude Code login, read only (the plan usage
   widget), and Anthropic with your API key only for the features above that need one.
 - Bug reports from the title-bar button are public GitHub issues. You review the redacted
@@ -177,7 +205,7 @@ Exegol is local first. There is no account and no telemetry.
 
 ## Status
 
-Exegol is in active development (0.5.x) and used daily by its author. Expect fast releases and
+Exegol is in active development (before 1.0) and used daily by its author. Expect fast releases and
 some rough edges. What changed per version: [docs/CHANGELOG.md](docs/CHANGELOG.md). What is next:
 [docs/TASK_TODO.md](docs/TASK_TODO.md).
 
