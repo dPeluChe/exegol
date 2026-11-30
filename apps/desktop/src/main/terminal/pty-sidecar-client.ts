@@ -22,6 +22,7 @@ import {
   type SessionSnapshotResult,
   type SidecarShuttingDownNotification,
 } from "./pty-sidecar-protocol";
+import { writeChunks } from "./write-chunks";
 
 type DataCallback = (id: string, data: string, seq?: number) => void;
 type ExitCallback = (id: string, exitCode: number, signal?: number) => void;
@@ -150,7 +151,10 @@ export class SidecarClient {
   }
 
   async write(id: string, data: string): Promise<void> {
-    await this.call("session.write", { id, data });
+    // All sent now, in order: awaiting each would let a keystroke land between two chunks
+    await Promise.all(
+      writeChunks(data).map((chunk) => this.call("session.write", { id, data: chunk })),
+    );
   }
 
   async resize(id: string, cols: number, rows: number): Promise<void> {
