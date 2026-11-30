@@ -152,6 +152,10 @@ bun run package:local -- --dry-run # print version and output path only
 - Output `apps/desktop/dist/local/Exegol-TEST-<version>.dmg`; the folder is deleted first, so it
   only ever holds the last test build. `clean:build` never touches it. The script prints the DMG's
   absolute path.
+- Every macOS package (release or test) unregisters the `Exegol.app` it leaves in `dist/` from
+  Launch Services and marks `dist/` with `.metadata_never_index` (`scripts/forget-built-app.ts`,
+  electron-builder's `afterAllArtifactBuild`). Without it an app launcher or Spotlight can open that
+  copy instead of the installed one, and Exegol then moves its MCP configs and hooks to it.
 - macOS arm64 DMG only, signed with the same identity, never notarized (`APPLE_KEYCHAIN_PROFILE`
   is dropped for the build). Fine on the machine that built it; a copied DMG needs Open Anyway.
 - The app shows "TEST <sha>" in the title bar, the version and commit at the bottom of the
