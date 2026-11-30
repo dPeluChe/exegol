@@ -1,4 +1,4 @@
-import type { ColabNews } from "../db/queries/inbox";
+import type { ColabNews } from "../db/queries/inbox-news";
 
 /** The person wrote to the session this recently: they are working with it, the notice waits */
 export const PERSON_AWAY_MS = 10 * 60_000;

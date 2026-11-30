@@ -10,19 +10,28 @@ describe("parseAgentCli", () => {
       args: { target: "lynx", message: "review is done" },
     });
     expect(
-      parseAgentCli(["send", "--reply-to", "m-1", "lynx", "ok", "--no-reply", "--id", "k-1"]),
+      parseAgentCli([
+        "send",
+        "--reply-to",
+        "m-1",
+        "lynx",
+        "ok",
+        "--no-reply",
+        "--request-id",
+        "k-1",
+      ]),
     ).toMatchObject({
       args: {
         target: "lynx",
         message: "ok",
         in_reply_to: "m-1",
         expects_reply: false,
-        message_id: "k-1",
+        request_id: "k-1",
       },
     });
     expect(parseAgentCli(["send", "lynx", "-"])).toMatchObject({ stdin: "message" });
-    expect(parseAgentCli(["send", "lynx", "--", "use", "--id", "here"])).toMatchObject({
-      args: { target: "lynx", message: "use --id here" },
+    expect(parseAgentCli(["send", "lynx", "--", "use", "--request-id", "here"])).toMatchObject({
+      args: { target: "lynx", message: "use --request-id here" },
     });
   });
 

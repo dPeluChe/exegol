@@ -24,7 +24,7 @@ vi.mock("../terminal/pty-host", () => ({
 import { createAgentLink, listLinksFrom } from "../db/queries/agent-links";
 import { getMessageDelivery, markStaleQueuedUndeliverable } from "../db/queries/messages";
 import { noteTurnStarted, SUBMIT_CONFIRM_MS, SUBMIT_RETRIES } from "./agent-message-injection";
-import { noteDraftInput, setAgentAwaitingApproval } from "./agent-message-queue";
+import { holdReason, noteDraftInput, setAgentAwaitingApproval } from "./agent-message-queue";
 import { stopSweep } from "./agent-message-sweep";
 import {
   cancelQueuedMessage,
@@ -41,6 +41,9 @@ import {
   sendAgentMessage,
   sendSystemMessage,
 } from "./agent-messaging";
+import { HANDOFF_NOTE } from "./message-banner";
+import { MESSAGE_DEPTH_CAP } from "./message-chain";
+import { notePersonInput, pruneSessionActivity } from "./session-activity";
 
 function setupDb(): Database.Database {
   const db = new Database(":memory:");
@@ -59,6 +62,7 @@ function resetQueues(db: Database.Database, ids: string[]): void {
   // The sweep interval belongs to the PREVIOUS test's fake clock; left armed,
   // its module handle blocks the next test from ever scheduling one.
   stopSweep();
+  pruneSessionActivity(new Set());
 }
 
 function insertAgent(
@@ -135,6 +139,7 @@ describe("sendAgentMessage", () => {
     expect(written?.data).toContain('agent_send(target: "a1"');
     // The framing must authorize collaboration, not just deny authority (T168).
     expect(written?.data).toContain("pre-authorized");
+    expect(written?.data).toContain(HANDOFF_NOTE);
     expect(written?.data).toContain('from agent "claude-code');
     expect(written?.data).toContain("\x1b[200~");
     // Submit rides a separate write (a TUI can swallow a \r inside the paste).
@@ -198,6 +203,7 @@ describe("sendAgentMessage", () => {
     expect(written).toContain("Exegol notice");
     expect(written).toContain("No reply expected");
     expect(written).not.toContain("agent_send");
+    expect(written).not.toContain(HANDOFF_NOTE);
     const row = db.prepare("SELECT from_agent_id FROM messages").get() as {
       from_agent_id: string | null;
     };
@@ -219,7 +225,7 @@ describe("sendAgentMessage", () => {
     expect(ptyMock.writes).toHaveLength(1);
     expect(messageCount(db)).toBe(1);
 
-    vi.advanceTimersByTime(31_000);
+    vi.advanceTimersByTime(61_000);
     const res = sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a2", text: "same" });
     expect(res.delivered).toBe(true);
     expect(res.duplicate).toBeUndefined();
@@ -814,5 +820,78 @@ describe("submit confirmation", () => {
     sendAgentMessage(db, { fromAgentId: "s1", toAgentId: "s3", text: "no hooks" });
     vi.advanceTimersByTime(600 + SUBMIT_CONFIRM_MS * 3);
     expect(enters()).toBe(1);
+  });
+});
+
+describe("request_id and the wake chain", () => {
+  let db: Database.Database;
+  // The repeat window is module state: each test starts past the last one's
+  let clock = Date.parse("2026-09-01T12:00:00Z");
+
+  beforeEach(() => {
+    db = setupDb();
+    ptyMock.writes.length = 0;
+    ptyMock.alive.clear();
+    resetQueues(db, ["a1", "a2"]);
+    insertAgent(db, "a1", "waiting_input");
+    insertAgent(db, "a2", "waiting_input");
+    ptyMock.alive.add("a1");
+    ptyMock.alive.add("a2");
+    vi.useFakeTimers();
+    clock += 120_000;
+    vi.setSystemTime(clock);
+  });
+
+  const send = (from: string, to: string, text: string, clientKey?: string) =>
+    sendAgentMessage(db, { fromAgentId: from, toAgentId: to, text, clientKey });
+
+  /** a1 and a2 answer each other until the chain stands at the cap */
+  function pingPong(): void {
+    for (let i = 0; i < MESSAGE_DEPTH_CAP / 2; i++) {
+      send("a1", "a2", `ping ${i}`);
+      send("a2", "a1", `pong ${i}`);
+    }
+  }
+
+  it("a retry may name the target by alias where the first send used its id; other content is refused", () => {
+    db.prepare("UPDATE agents SET alias = 'lynx' WHERE id = 'a2'").run();
+    const first = send("a1", "a2", "review please", "k-1");
+    expect(send("a1", "lynx", "review please", "k-1")).toMatchObject({
+      messageId: first.messageId,
+      duplicate: true,
+    });
+    expect(() => send("a1", "lynx", "review this instead", "k-1")).toThrow(/already used/);
+    expect(messageCount(db)).toBe(1);
+  });
+
+  it("queues the message past the cap until the person writes in the target, then the chain starts over", () => {
+    pingPong();
+    const pasted = ptyMock.writes.length;
+
+    const held = send("a1", "a2", "one more");
+
+    expect(held.delivered).toBe(false);
+    expect(ptyMock.writes).toHaveLength(pasted);
+    expect(getMessageDeliveryState(db, held.messageId, "a1")).toMatchObject({
+      state: "queued",
+      heldBy: "chain",
+    });
+
+    vi.advanceTimersByTime(1);
+    notePersonInput("a2");
+    deliverPendingAgentMessages(db, "a2");
+    expect(ptyMock.writes.at(-1)?.data).toContain("one more");
+    expect(send("a2", "a1", "answer").delivered).toBe(true);
+  });
+
+  it("lets the sender withdraw a message the chain holds", () => {
+    pingPong();
+    const held = send("a1", "a2", "never mind");
+
+    expect(cancelQueuedMessage(db, held.messageId, "a1")).toEqual({
+      cancelled: true,
+      state: "cancelled",
+    });
+    expect(holdReason("a2")).toBeNull();
   });
 });

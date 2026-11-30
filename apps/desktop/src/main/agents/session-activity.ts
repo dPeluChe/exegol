@@ -5,6 +5,8 @@ const lastInputAt = new Map<string, number>();
 const lastPersistedAt = new Map<string, number>();
 /** The person's own: keys in its terminal or a line from its chat, never what Exegol types */
 const personInputAt = new Map<string, number>();
+/** The deepest agent message that reached the session since the person last wrote (message-chain.ts) */
+const chainDepths = new Map<string, number>();
 let persist: ((agentId: string, at: number) => void) | null = null;
 
 export function setActivityPersister(fn: (agentId: string, at: number) => void): void {
@@ -25,6 +27,13 @@ export function noteSessionActivity(agentId: string, kind: "input" | "output"): 
 
 export function notePersonInput(agentId: string): void {
   personInputAt.set(agentId, Date.now());
+  chainDepths.delete(agentId);
+}
+
+export const chainDepthOf = (agentId: string): number => chainDepths.get(agentId) ?? 0;
+
+export function noteChainDepth(agentId: string, depth: number): void {
+  if (depth > chainDepthOf(agentId)) chainDepths.set(agentId, depth);
 }
 
 export function msSincePersonInput(agentId: string): number | null {
@@ -37,7 +46,7 @@ export function lastInputOf(agentId: string): number | undefined {
 }
 
 export function pruneSessionActivity(live: ReadonlySet<string>): void {
-  for (const map of [lastInputAt, lastPersistedAt, personInputAt]) {
+  for (const map of [lastInputAt, lastPersistedAt, personInputAt, chainDepths]) {
     for (const id of map.keys()) if (!live.has(id)) map.delete(id);
   }
 }

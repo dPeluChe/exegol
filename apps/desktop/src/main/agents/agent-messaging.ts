@@ -16,7 +16,7 @@ import { getDb } from "../db/client";
 // Direct module imports (not the queries barrel): the barrel pulls
 // parallel-runs → spawn-env, which imports this module — cycle at init time.
 import { findLiveAgentsByAlias, getAgent } from "../db/queries/agents";
-import { findMessageByClientKey, sendMessage } from "../db/queries/messages";
+import { sendMessage } from "../db/queries/messages";
 import { getProject } from "../db/queries/projects";
 import { logger } from "../lib/logger";
 import {
@@ -51,6 +51,9 @@ import {
   setOutcome,
 } from "./agent-message-state";
 import { ensureSweep, forgetSweepState, stopSweep } from "./agent-message-sweep";
+import { priorRequest } from "./message-request";
+import { AgentMessagingError } from "./messaging-error";
+import { chainDepthOf } from "./session-activity";
 
 export {
   clearAgentLinks,
@@ -71,14 +74,7 @@ const MAX_SENDS_PER_MINUTE = 12;
 const MAX_TOTAL_QUEUED = 40;
 const sendTimestamps = new Map<string, number[]>();
 
-export class AgentMessagingError extends Error {
-  constructor(
-    message: string,
-    public code: number,
-  ) {
-    super(message);
-  }
-}
+export { AgentMessagingError };
 
 /**
  * T172: withdraw a message that has not been delivered yet. Only the sender may
@@ -112,7 +108,7 @@ function duplicateResult(
   db: Database.Database,
   messageId: string,
   fromAgentId: string,
-): { messageId: string; delivered: boolean; duplicate: true } {
+): SendResult {
   const { state } = getMessageDeliveryState(db, messageId, fromAgentId);
   return {
     messageId,
@@ -158,11 +154,6 @@ function deriveState(
   return { state: entry.outcome ?? "delivered" };
 }
 
-/**
- * Validate, persist and route a message. Returns delivery state so the sender
- * (MCP tool / UI) can tell the difference between "landed" and "queued for the
- * target's next turn boundary".
- */
 /** T160: resolve an agent_send target — exact id first, then unique
  *  case-insensitive alias among LIVE agents. Ambiguity is an error, not a guess. */
 export function resolveTargetAgent(
@@ -196,39 +187,36 @@ export function sendAgentMessage(
     text: string;
     expectsReply?: boolean;
     /** System-originated (links): skip the LLM anti-spam dedup — recurrence is
-     *  governed by the turn-transition edge, not the 30s window (simplify A6). */
+     *  governed by the turn-transition edge, not the repeat window (simplify A6). */
     system?: boolean;
-    /** T165: caller-supplied idempotency key — a retry after an ambiguous
-     *  timeout returns the ORIGINAL result instead of sending twice. */
+    /** request_id: a retry with the same content returns the ORIGINAL result, other content is an error */
     clientKey?: string;
     /** T165: message this one answers (threading). */
     inReplyTo?: string;
   },
-): { messageId: string; delivered: boolean; duplicate?: boolean } {
-  const { fromAgentId } = input;
+): SendResult {
+  const { fromAgentId, clientKey } = input;
   const text = messageText(input.text);
+  const now = Date.now();
+  pruneExpiring(now);
+  const target = resolveTargetAgent(db, input.toAgentId);
+  const toAgentId = target.id;
 
-  // Before ANY validation or rate accounting: a retry of a call that already
-  // succeeded must be a no-op that reports the original outcome.
-  pruneExpiring(Date.now());
-  // The key is scoped to the sender by the unique index, so a new agent that
-  // reuses an id can never inherit another's keys.
-  if (input.clientKey) {
-    const prior = findMessageByClientKey(db, fromAgentId, input.clientKey);
+  // Before reachability and rate accounting: a retry of a call that already succeeded is a no-op
+  // that reports the original outcome. The key is scoped to the sender by the unique index
+  if (clientKey) {
+    const prior = priorRequest(db, { fromAgentId, clientKey, toAgentId, text }, now);
     if (prior) return duplicateResult(db, prior, fromAgentId);
   }
 
-  const target = resolveTargetAgent(db, input.toAgentId);
-  const toAgentId = target.id;
   if (toAgentId === fromAgentId) {
     throw new AgentMessagingError("cannot send a message to yourself", -32602);
   }
   assertReachable(target);
 
-  const now = Date.now();
   const dedupKey = `${fromAgentId}→${toAgentId}:${text}`;
   if (!input.system) {
-    // Identical text in the window is the same message: same answer as an explicit message_id
+    // Identical text in the window is the same message: same answer as an explicit request_id
     const prior = findRecentSend(dedupKey, now);
     if (prior) return duplicateResult(db, prior, fromAgentId);
   }
@@ -269,12 +257,15 @@ export function sendAgentMessage(
       senderProject: senderProject ? { name: senderProject.name, path: senderProject.path } : null,
       crossProject: !!sender && sender.projectId !== target.projectId,
       inReplyTo: input.inReplyTo ?? null,
+      depth: input.system ? 0 : chainDepthOf(fromAgentId) + 1,
     },
-    { type: "text", clientKey: input.clientKey ?? null },
+    { type: "text", clientKey: clientKey ?? null },
   );
   if (!input.system) rememberSend(dedupKey, result.messageId, now);
   return result;
 }
+
+type SendResult = { messageId: string; delivered: boolean; duplicate?: boolean };
 
 function messageText(raw: string): string {
   const text = sanitize(raw).trim();
@@ -330,7 +321,12 @@ export function enqueue(
         deliveryState: "queued",
       }).id
     : `fu_${randomUUID()}`;
-  const pending: PendingMessage = { ...message, messageId, toAgentId: target.id };
+  const pending: PendingMessage = {
+    ...message,
+    messageId,
+    toAgentId: target.id,
+    queuedAt: Date.now(),
+  };
   return { messageId, delivered: route(db, target.status, pending, queue, first) };
 }
 
@@ -347,7 +343,7 @@ function route(
   first: boolean,
 ): boolean {
   const { toAgentId } = pending;
-  const held = holdReason(toAgentId);
+  const held = holdReason(toAgentId, pending);
   const atIdlePrompt =
     (targetStatus === "waiting_input" || targetStatus === "idle") &&
     !(pending.onDelivered && !first && queue.some((p) => p.onDelivered)) &&

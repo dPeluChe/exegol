@@ -4,7 +4,7 @@
  * Split out of agent-messaging.ts: this module knows nothing about queues or
  * terminals. Since T170.1 the durable half (outcomes, idempotency) lives on the
  * `messages` row — what is left here is the short-lived bookkeeping that SHOULD
- * die with the process: the 30s content-dedup window and which injections are
+ * die with the process: the content repeat window and which injections are
  * still waiting on a turn boundary.
  *
  * The queued-vs-delivered DERIVATION stays with the queue, in agent-messaging.ts,
@@ -18,8 +18,7 @@ import {
   type MessageDeliveryState,
   setMessageDeliveryState,
 } from "../db/queries/messages";
-
-const DEDUP_WINDOW_MS = 30_000;
+import { REPEAT_WINDOW_MS } from "../lib/request-idempotency";
 
 /** Content-addressed record of what an identical send already resolved to. */
 const recentSends = new Map<string, { at: number; messageId: string }>();
@@ -48,11 +47,14 @@ export interface PendingMessage {
   inReplyTo: string | null;
   /** From Exegol itself (PR watch): framed as a notice, not as another agent */
   system?: boolean;
+  /** Place in a chain of agent messages since the person last wrote (message-chain.ts) */
+  depth?: number;
+  queuedAt?: number;
 }
 
 export type { MessageDeliveryState };
 
-// The dedup window stays in memory on purpose: it is a 30s "the model sent the
+// The repeat window stays in memory on purpose: it is a short "the model sent the
 // same sentence twice" guard, not a durability promise.
 let lastPruneAt = 0;
 const PRUNE_INTERVAL_MS = 60_000;
@@ -61,7 +63,7 @@ export function pruneExpiring(now: number): void {
   if (now - lastPruneAt < PRUNE_INTERVAL_MS) return;
   lastPruneAt = now;
   for (const [key, e] of recentSends) {
-    if (now - e.at > DEDUP_WINDOW_MS) recentSends.delete(key);
+    if (now - e.at > REPEAT_WINDOW_MS) recentSends.delete(key);
   }
 }
 
@@ -115,7 +117,7 @@ export function rememberSend(dedupKey: string, messageId: string, at: number): v
 /** The message id an identical send resolved to, while still inside the window. */
 export function findRecentSend(dedupKey: string, now: number): string | undefined {
   const last = recentSends.get(dedupKey);
-  return last && now - last.at < DEDUP_WINDOW_MS ? last.messageId : undefined;
+  return last && now - last.at < REPEAT_WINDOW_MS ? last.messageId : undefined;
 }
 
 /** Runtime state keyed by agent, dropped when its session ends. */

@@ -30,6 +30,7 @@ import { getAgent, listActiveAgents } from "../db/queries/agents";
 import { claimPaths, listProjectClaims, releasePaths } from "../db/queries/path-claims";
 import { getWorktreeByAgentId } from "../db/queries/worktrees";
 import { sameName, text } from "../lib/names";
+import { requestIdOf } from "../lib/request-idempotency";
 import { isPathInside, realpathSafeSync } from "../security/path-guard";
 import { isCommanderTool } from "./commander-tool-defs";
 import { callInboxTool } from "./exegol-inbox-tools";
@@ -122,7 +123,7 @@ function handleAgentSend(
     toAgentId: targetId,
     text: message,
     expectsReply: args.expects_reply !== false,
-    clientKey: typeof args.message_id === "string" ? args.message_id.slice(0, 200) : undefined,
+    clientKey: requestIdOf(args.request_id ?? args.message_id) ?? undefined,
     inReplyTo: typeof args.in_reply_to === "string" ? args.in_reply_to : undefined,
   });
   const held = result.delivered
@@ -133,7 +134,7 @@ function handleAgentSend(
     status: result.delivered ? "delivered" : "queued_for_next_turn_boundary",
     ...(held ? { held_by: HOLD_NOTE[held] } : {}),
     ...(result.duplicate
-      ? { duplicate: true, note: "Already sent earlier with this message_id — not re-sent." }
+      ? { duplicate: true, note: "Already sent earlier with this request_id — not re-sent." }
       : {}),
   };
 }

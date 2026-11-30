@@ -268,4 +268,17 @@ export const wave3Migrations: Migration[] = [
       ALTER TABLE inbox_reads ADD COLUMN noticed_seq INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    // request_key: the caller's request_id; request_fp: a hash of what it asked, never the text.
+    // A retry after a timeout answers with the original message instead of a second one
+    id: "w3_050_inbox_message_requests",
+    sql: `
+      ALTER TABLE inbox_messages ADD COLUMN request_key TEXT;
+      ALTER TABLE inbox_messages ADD COLUMN request_fp TEXT;
+      CREATE UNIQUE INDEX idx_inbox_messages_request
+        ON inbox_messages (agent_id, request_key) WHERE request_key IS NOT NULL;
+      CREATE INDEX idx_inbox_messages_repeat
+        ON inbox_messages (agent_id, request_fp, created_at) WHERE request_fp IS NOT NULL;
+    `,
+  },
 ];
