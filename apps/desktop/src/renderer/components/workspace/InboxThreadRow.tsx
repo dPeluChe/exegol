@@ -48,10 +48,13 @@ export function InboxThreadRow({
         </span>
       )}
       <span className="flex items-center gap-2 text-[10px] text-text-muted">
+        <span className="shrink-0 font-mono" title="The id agents use for this thread">
+          {thread.id}
+        </span>
         <span className={cn("shrink-0", pending === "needs_you" && "text-warning")}>
           {pending ? INBOX_PENDING_LABEL[pending] : thread.status}
         </span>
-        {preview && <span className="shrink-0">{plural(thread.lastSeq, "message")}</span>}
+        <span className="shrink-0">{plural(thread.lastSeq, "message")}</span>
         <span className="min-w-0 flex-1 truncate">{place}</span>
         <span className="shrink-0">{formatTimeAgo(thread.lastActivityAt)}</span>
       </span>

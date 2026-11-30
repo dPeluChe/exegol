@@ -152,6 +152,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - The "What's new" dialog shows the update's download progress (a bar and the percent), as the title-bar button does, instead of only "Downloading"
 
 ### Changed
+- Every inbox thread in a list shows its id (`inb_12`, the name agents use for it) and how many messages it has; the thread view shows the count too
 - A message from another session now tells the receiving agent to do the work now, after its current task, or decline it (saying so to the sender), and not to reply just to acknowledge
 - Release packages carry only their own system's files: the Windows installer no longer ships the macOS menu bar images or the `exegol` shell script it cannot run
 - A waiting restart asks before it is cancelled: clicking "Restarts after this turn" used to cancel the restart with no word, so a second click undid the first. It now opens a dialog that says how long the session has shown as working and offers Restart now (cutting the turn), Keep waiting or Cancel the restart. The small "Now" link beside the chip is gone.

@@ -22,6 +22,7 @@ import { useGitHubOverview } from "../../../hooks/use-trpc-github";
 import { startInNewTab, takesPrompt } from "../../../lib/github-handoff";
 import { sessionsInRepoFirst, sessionsOfNamedRepo } from "../../../lib/github-repos";
 import { openInBrowser } from "../../../lib/open-in-browser";
+import { plural } from "../../../lib/plural";
 import { isOpenSession } from "../../../lib/sidebar-views";
 import { trpcInvoke } from "../../../lib/trpc-client";
 import { useAgentStore } from "../../../stores/agents";
@@ -314,8 +315,8 @@ export function InboxThreadView({
       <header className="border-b border-border px-3 py-2">
         <h3 className="truncate text-xs font-semibold text-text-primary">{thread.title}</h3>
         <p className="truncate text-[10px] text-text-muted">
-          {thread.id}, {inboxPlace(thread, projectMeta)}, {thread.agentTurns} of {INBOX_TURN_LIMIT}{" "}
-          agent messages in a row
+          {thread.id}, {inboxPlace(thread, projectMeta)}, {plural(thread.lastSeq, "message")},{" "}
+          {thread.agentTurns} of {INBOX_TURN_LIMIT} agent messages in a row
         </p>
         {url && (
           <button
