@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Configuration } from "electron-builder";
+import { forgetBuiltApps } from "./scripts/forget-built-app";
 
 // One folder per version (dist/0.5.1/...) so builds don't pile up side by side
 const version = readVersion();
@@ -204,6 +205,11 @@ const config: Configuration = {
       "libsecret",
       "lsof",
     ],
+  },
+
+  afterAllArtifactBuild: (result) => {
+    forgetBuiltApps(result.outDir, resolve("dist"));
+    return [];
   },
 
   // ─── Auto-update publish config (GitHub Releases) ──────────────────
