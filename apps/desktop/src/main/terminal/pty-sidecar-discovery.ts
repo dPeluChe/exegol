@@ -41,7 +41,7 @@ export function readPidFile(): PidFile | null {
   }
 }
 
-function resolveSidecarPath(): string {
+export function resolveSidecarPath(): string {
   // Same directory as main bundle (rollupOptions.input output)
   const primary = join(__dirname, `${SIDECAR_ENTRY}.js`);
   if (existsSync(primary)) return primary;

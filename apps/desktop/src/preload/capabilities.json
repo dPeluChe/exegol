@@ -376,6 +376,7 @@
     "sidecar": [
       "health",
       "restart",
+      "restartImpact",
       "retry"
     ],
     "dictation": [
@@ -468,6 +469,7 @@
     "menu:focus-location",
     "menu:open-dashboard",
     "menu:report-bug",
+    "menu:restart-terminals",
     "pane-switcher:key",
     "agent:status-changed",
     "agent:follow-ups",

@@ -1,6 +1,7 @@
 import type { AgentCliType } from "@exegol/shared";
 import type Database from "libsql";
 import { updateAgentStatus } from "../db/queries";
+import { LOST_ON_RESTART_SQL } from "../db/queries/agent-recovery";
 import { getScrollbackPath } from "../ipc/procedures/scrollback";
 import { mapWithConcurrency } from "../lib/concurrency";
 import { logger } from "../lib/logger";
@@ -52,8 +53,7 @@ export async function reattachSidecarAgents(
       // A terminal whose CLI exited sits idle at its prompt, PTY alive: it is reattached too
       `SELECT id, cli_type, project_id, task_description, status, current_step, launched_in_shell,
               pty_cols, pty_rows, resume_command
-       FROM agents WHERE status IN ('running', 'spawning', 'waiting_input')
-       OR (launched_in_shell = 1 AND status = 'idle')`,
+       FROM agents WHERE ${LOST_ON_RESTART_SQL}`,
     )
     .all() as Array<Record<string, unknown>>;
 

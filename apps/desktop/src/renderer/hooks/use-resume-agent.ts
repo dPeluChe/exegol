@@ -5,6 +5,7 @@ import {
   AUTO_RESUME_CONCURRENCY,
   AUTO_RESUME_HOLD_MS,
   AUTO_RESUME_SETTLE_MS,
+  autoResumeTakes,
   orderAutoResume,
   SHELL_SETTLE_MS,
   screenRank,
@@ -308,7 +309,7 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
         outcome,
         reason: reason?.slice(0, REASON_MAX),
       });
-    if (!pane && !pinned.has(agent.id)) {
+    if (!autoResumeTakes(agent.id, agent.projectId, pinned)) {
       // Main suspends it: Resume from the sidebar, not a crash
       useAgentStore.getState().updateAgent(agent.id, { status: "stopped" });
       markSuspended(agent.id);

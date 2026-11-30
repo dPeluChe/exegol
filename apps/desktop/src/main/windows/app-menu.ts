@@ -152,6 +152,7 @@ function helpItems(): MenuItemConstructorOptions[] {
   return [
     { label: "Report a Bug…", click: () => showMainWindowWith("menu:report-bug") },
     { label: "Open Logs Folder", click: () => void shell.openPath(LOG_DIR) },
+    { label: "Restart Terminals…", click: () => showMainWindowWith("menu:restart-terminals") },
     { type: "separator" },
     { label: "Learn More", click: () => shell.openExternal(EXEGOL_REPO_URL) },
   ];

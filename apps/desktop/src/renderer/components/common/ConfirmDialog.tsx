@@ -15,6 +15,10 @@ interface ConfirmDialogProps {
   autoFocusCancel?: boolean;
   cancelLabel?: string;
   variant?: "default" | "destructive";
+  /** Confirm waits (a preview still loading) */
+  confirmDisabled?: boolean;
+  /** Room for a list in the description */
+  wide?: boolean;
   onConfirm: () => void;
 }
 
@@ -28,9 +32,12 @@ export function ConfirmDialog({
   variant = "default",
   onConfirm,
   autoFocusCancel = false,
+  confirmDisabled = false,
+  wide = false,
 }: ConfirmDialogProps) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const handleConfirm = () => {
+    if (confirmDisabled) return;
     onConfirm();
     onOpenChange(false);
   };
@@ -53,7 +60,10 @@ export function ConfirmDialog({
             (document.activeElement as HTMLElement | null)?.blur();
             cancelRef.current?.focus();
           }}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border p-6 shadow-2xl"
+          className={cn(
+            "fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border p-6 shadow-2xl",
+            wide ? "max-w-lg" : "max-w-sm",
+          )}
           style={{
             background: "var(--bg-secondary)",
             borderColor: "var(--border)",
@@ -79,11 +89,13 @@ export function ConfirmDialog({
             </Dialog.Close>
           </div>
 
-          <Dialog.Description
-            className="mb-6 min-h-0 overflow-y-auto text-sm leading-relaxed"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            {description}
+          <Dialog.Description asChild>
+            <div
+              className="mb-6 min-h-0 overflow-y-auto text-sm leading-relaxed"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {description}
+            </div>
           </Dialog.Description>
 
           <div className="flex justify-end gap-2">
@@ -102,6 +114,7 @@ export function ConfirmDialog({
             </Button>
             <Button
               onClick={handleConfirm}
+              disabled={confirmDisabled}
               className={cn("text-white", variant === "destructive" && "hover:opacity-90")}
               style={{
                 background: variant === "destructive" ? "var(--error)" : "var(--accent)",

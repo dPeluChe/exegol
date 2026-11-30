@@ -86,7 +86,8 @@ interface Window {
           | "reload"
           | "focus-location"
           | "open-dashboard"
-          | "report-bug",
+          | "report-bug"
+          | "restart-terminals",
       ) => void,
     ) => () => void;
     onPaneSwitcherKey: (

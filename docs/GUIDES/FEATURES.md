@@ -78,7 +78,11 @@ Keys are written for macOS; on Linux and Windows `Cmd` is `Ctrl+Shift` (see
 - **Sessions that survive**: terminals run in a detached PTY process, so a reload, a crash or an
   update does not kill your agents; the app reattaches and replays the screen. If the terminals
   stop answering, a banner offers Retry (reconnect, sessions keep running) and Restart terminals
-  (sessions end and come back as crashed, resumable). After a restart, sessions active in the
+  (sessions end and come back as crashed, resumable). Restart Terminals… is also in the Command
+  Palette and the Help menu, for instance after an update, to move terminals to the new build: it
+  first shows the terminal process (version, uptime, the app it runs from), the sessions that end,
+  the programs and dev servers in them that will not come back, and how many sessions resume by
+  themselves. After a restart, sessions active in the
   last 3 days resume a few at a time, the next once the previous CLI is at its prompt with its
   Exegol tools connected; the rest stay suspended, with one toast of links. On macOS, terminals
   kept alive from before your last login (which lost the clipboard, DNS and the keychain) are

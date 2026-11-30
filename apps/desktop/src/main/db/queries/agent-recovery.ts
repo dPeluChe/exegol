@@ -2,6 +2,10 @@ import type Database from "libsql";
 import { lastActiveOf } from "../../agents/auto-resume";
 import { logger } from "../../lib/logger";
 
+/** The rows a lost sidecar leaves crashed (and offers for auto-resume) */
+export const LOST_ON_RESTART_SQL =
+  "(status IN ('running', 'spawning', 'waiting_input') OR (launched_in_shell = 1 AND status = 'idle'))";
+
 /**
  * Recover agents from a previous session.
  * Agents already reattached to a sidecar (via AgentManager.reattachSidecarAgents)
@@ -28,8 +32,7 @@ export function recoverStaleAgents(
 } {
   const stale = db
     .prepare(
-      `SELECT id, cli_type, status, pid, last_activity_at, status_changed_at, started_at FROM agents WHERE status IN ('running', 'spawning', 'waiting_input')
-       OR (launched_in_shell = 1 AND status = 'idle')`,
+      `SELECT id, cli_type, status, pid, last_activity_at, status_changed_at, started_at FROM agents WHERE ${LOST_ON_RESTART_SQL}`,
     )
     .all() as Array<
     {
