@@ -7,6 +7,8 @@ For day-to-day development history, see `git log`.
 The format loosely follows [Keep a Changelog](https://keepachangelog.com/),
 and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
 ## [0.6.0] — 2026-11-30 — Commander, colabs with inbox and notes, Company dashboard
 
 ### Removed
