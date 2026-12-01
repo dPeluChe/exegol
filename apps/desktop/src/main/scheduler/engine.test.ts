@@ -200,8 +200,15 @@ describe("SchedulerEngine dependencies", () => {
     finish(mgr.spawned[0]?.agentId ?? "");
 
     upsertBudget(db, { ...budget, hardStop: true });
+    const child = addTask({ dependsOn: task.id });
     await engine.runNow(task.id);
-    expect(runs(task.id)[1]?.state).toBe("skipped");
+    expect(runs(task.id)[1]?.state).toBe("budget_exceeded");
+    expect(getScheduledTask(db, task.id)?.lastResultStatus).toBe("budget_exceeded");
+    // In another project, so only the dependency's own result can block it
+    db.prepare("INSERT INTO projects (id, name, path) VALUES ('p2', 'Other', '/tmp/p2')").run();
+    db.prepare("UPDATE scheduled_tasks SET project_id = 'p2' WHERE id = ?").run(child.id);
+    await engine.runNow(child.id);
+    expect(runs(child.id)[0]?.state).toBe("skipped");
     expect(mgr.spawned).toHaveLength(1);
   });
 

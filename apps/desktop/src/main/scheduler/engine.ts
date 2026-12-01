@@ -189,7 +189,18 @@ export class SchedulerEngine {
       const spent = budgetStop(db, task.projectId);
       if (spent) {
         logger.info(`[Scheduler] Task ${task.id} skipped: ${spent} budget reached`);
-        closeScheduledRun(db, run.id, "skipped", `The project's ${spent} budget is used up`);
+        // Recorded as its last result: a dependent must not run on an older success
+        if (
+          closeScheduledRun(
+            db,
+            run.id,
+            "budget_exceeded",
+            `The project's ${spent} budget is used up`,
+          )
+        ) {
+          updateScheduledTask(db, task.id, { lastResultStatus: "budget_exceeded" });
+        }
+        this.updateNextRun(task.id);
         continue;
       }
       const gate = this.dependencyGate(task);
