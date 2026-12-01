@@ -20,7 +20,7 @@
 1. T232 question watch holding messages to an idle Codex
 2. T212 find widget in the terminal file window
 3. T213 fixes: the Skills switch, budgets delete and the `hardStop` the UI promises
-4. T211 browser cache with no cap
+4. T211 browser cache with no cap (in review)
 5. T142 GitHub token that nothing saves (was T216)
 
 **B. Before the next release**
@@ -222,18 +222,6 @@ Design approved 2026-11-05 (prototype artifact "Exegol: nueva estructura de vist
 - [ ] Gate the 2 s dialog poll once proven safe
 - [ ] Later, rooms as group chats (bloks model: @mention wakes an agent, max hops per human
   message, held mentions shown, not dropped)
-
-### T211: Browser panes keep no disk cache by default `added: 2026-11-04`
-**Priority**: P2 | **Effort**: S | **Source**: user, 2026-11-04. Each project's browser pane uses
-the persistent partition `persist:project-<id>` (`browserPartitionFor`, `main/browser/electron-host.ts`),
-so Chromium keeps its HTTP and code caches on disk with no cap: `Partitions/` measured 1.1 GB
-on 2026-11-04, 1.0 GB of it `Cache` + `Code Cache` (one project alone 437 MB). Today they only
-go away through Settings > Storage (`clearBrowserCache`).
-- [ ] Setting "Keep browser cache" (default off): when off, clear `clearCache` + `clearCodeCaches`
-  of every project partition on app quit and at startup; cookies, local storage and permissions
-  stay (logins survive)
-- [ ] Optional: a size cap instead of off (Chromium `disk-cache-size` is app-wide, check per session)
-- [ ] Storage tab shows the cache part of each partition and the setting beside it
 
 ### T212: Find widget in the terminal file window ignores Esc and its close button `added: 2026-11-04`
 **Priority**: P1 | **Effort**: S | **Source**: user, 2026-11-04 (screenshot). A file opened from a

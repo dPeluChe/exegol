@@ -94,6 +94,7 @@ export const settingsSchema = z.object({
   toastsEnabled: z.boolean().default(true),
   saveWorktreeWork: z.boolean().default(true),
   worktreeJanitor: z.boolean().default(true),
+  keepBrowserCache: z.boolean().default(false),
   idleSuspendDays: z
     .number()
     .refine((d): d is IdleSuspendDays => (IDLE_SUSPEND_DAYS as readonly number[]).includes(d))

@@ -50,6 +50,8 @@ export type Settings = {
   saveWorktreeWork: boolean;
   /** Daily: remove node_modules, build output and caches of Exegol worktrees idle for a day */
   worktreeJanitor: boolean;
+  /** T211: off, every launch empties each project browser's HTTP and code caches (logins stay) */
+  keepBrowserCache: boolean;
   /** T205: no PTY output and no input for this many days suspends an agent or closes a shell */
   idleSuspendDays: IdleSuspendDays;
   /** T200.10: a turn running longer than this (or silent 10 min) raises an attention item; 0 = Off */
@@ -90,6 +92,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toastsEnabled: true,
   saveWorktreeWork: true,
   worktreeJanitor: true,
+  keepBrowserCache: false,
   idleSuspendDays: 7,
   stuckTurnAlertMinutes: 0,
   mutedNotificationChannels: [],
