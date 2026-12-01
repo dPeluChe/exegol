@@ -36,8 +36,10 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
  * (2026-11-06, no bump: SIDECAR_COMPATIBLE_SINCE is read only by main)
  * (2026-10-20, no bump: the Windows named pipe from lib/ipc-endpoint changes nothing on macOS or
  *  Linux, and Windows had no earlier sidecar to replace)
+ * 1.7.2: evicted ring files leave with their session, and a start removes those an ended
+ *        sidecar left (2026-12-01; compatible, so it loads once a launch finds no live session)
  */
-export const SIDECAR_VERSION = "1.7.1";
+export const SIDECAR_VERSION = "1.7.2";
 /** RAISE THIS with a bump main cannot talk to (a new RPC or param, a smaller frame or ring) or a
  *  fix that must reach running sessions: any older sidecar is replaced at once, ending its PTYs.
  *  From here up one with live sessions stays until a launch finds none */

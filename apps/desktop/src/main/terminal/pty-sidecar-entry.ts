@@ -10,8 +10,10 @@ import { isNamedPipe } from "../lib/ipc-endpoint";
 import {
   clearHistory,
   computeMemoryInfo,
+  dropEvicted,
   evictIfOverCap,
   reloadIfEvicted,
+  sweepEvictedFiles,
 } from "./pty-sidecar-eviction";
 import { appendPending, FLUSH_INTERVAL_MS, OutputGate } from "./pty-sidecar-flusher";
 import { createSidecarLease } from "./pty-sidecar-lease";
@@ -216,6 +218,7 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
           broadcast(makeNotification("session.exit", { id: p.id, exitCode, signal }));
           // Keep session in map for snapshot retrieval — cleanup after grace period
           setTimeout(() => {
+            dropEvicted(session);
             sessions.delete(p.id);
             resetIdleTimer();
           }, 60_000);
@@ -279,6 +282,7 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
               /* */
             }
           }
+          dropEvicted(s);
           sessions.delete(id);
           output.forget(id);
           log(`session ${id} destroyed`);
@@ -400,6 +404,8 @@ function start(): void {
 
   server.listen(SIDECAR_SOCK_PATH, () => {
     lease.claim();
+    const swept = sweepEvictedFiles();
+    if (swept > 0) log(`removed ${swept} ring file(s) left by an earlier sidecar`, true);
     resetIdleTimer();
     const leaseCheck = setInterval(() => {
       if (lease.holds()) return;
