@@ -14,6 +14,7 @@ import {
   writeAgentMcpConfigFor,
   writePerAgentMcpConfig,
 } from "../mcp/exegol-mcp-config";
+import { SESSION_ALIAS_ENV } from "../mcp/exegol-mcp-token-file";
 import { ensureExegolMcpServerStarted, registerAgentMcpToken } from "../mcp/exegol-server";
 import { inspectCommand } from "../security/command-guard";
 import {
@@ -277,6 +278,11 @@ export function buildPtyInvocation(
     } catch (err) {
       logger.warn("[AgentManager] Failed to wire Exegol MCP config:", err);
     }
+    // opencode 2's shared background service starts every session's MCP servers with the env and
+    // config of the session that started it: a private server keeps each session's own
+    if (agent.cliType === "opencode" && !/--(standalone|server)\b/.test(fullCommand)) {
+      fullCommand += " --standalone";
+    }
 
     const verdict = inspectCommand(`${hookPrefix}${fullCommand}`);
     if (!verdict.ok) {
@@ -327,7 +333,10 @@ export function buildPtyInvocation(
     } as Record<string, string>;
     // The global settings.json hooks then step aside: this file drops the same events
     if (claudeHooksFile) env[HOOKS_FILE_ENV] = claudeHooksFile;
-    if (mcpToken) env.EXEGOL_MCP_TOKEN = mcpToken;
+    if (mcpToken) {
+      env.EXEGOL_MCP_TOKEN = mcpToken;
+      env[SESSION_ALIAS_ENV] = mcpToken;
+    }
   }
 
   const shellName = shellBaseName(userShell, process.platform);

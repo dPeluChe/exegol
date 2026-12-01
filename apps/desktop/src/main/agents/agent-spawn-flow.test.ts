@@ -384,6 +384,8 @@ describe("buildPtyInvocation", () => {
     );
     expect(inv.stdinCommand).toContain("opencode -s ses_abc");
     expect(inv.stdinCommand).not.toContain("--continue");
+    // Its own server, not the shared service that holds the first session's env
+    expect(inv.stdinCommand?.match(/--standalone/g)).toHaveLength(1);
     expect(inv.blindResume).toBe(false);
   });
 

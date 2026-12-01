@@ -5,7 +5,7 @@
 
 import { connect } from "node:net";
 import { AGENT_CLI_USAGE, jsonObject, parseAgentCli, printable, toolsAnswer } from "./agent-cli";
-import { SESSION_TOKEN_ENV } from "./exegol-mcp-token-file";
+import { SESSION_ALIAS_ENV, SESSION_TOKEN_ENV } from "./exegol-mcp-token-file";
 import {
   createFrameReader,
   encodeRequest,
@@ -23,7 +23,7 @@ const fail = (message: string, code = 1): never => {
 const STDIN_TIMEOUT_MS = 10_000;
 
 // The session's own, from its env: a token file or the folder's .mcp.json can be a sibling's
-const token = process.env[SESSION_TOKEN_ENV] ?? "";
+const token = process.env[SESSION_TOKEN_ENV] || process.env[SESSION_ALIAS_ENV] || "";
 
 function readStdin(): Promise<string> {
   return new Promise((resolve, reject) => {

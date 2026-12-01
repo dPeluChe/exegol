@@ -28,7 +28,7 @@
    case across app quit
 7. T142 worktree hygiene: remove what landed, warn on what piles up, delete in the background
 8. T200.1 run-command review (in T174)
-9. T173 per-session MCP identity, no token in a repo file
+9. T173 per-session MCP identity: opencode and Gemini done; Devin, agy and the forgery fix left
 
 Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 
@@ -730,34 +730,25 @@ own NDJSON reader, `session.clear` and the linear `createNdjsonBuffer` shipped 2
 
 ### T173 — Per-session MCP identity, no token in a repo file `added: 2026-08-13`
 **Priority**: P1 (security hygiene) | **Effort**: M | **Source**: Juanito, 2026-08-13 · merges T166 codex cwd→token, T170.2, T182.1
-> Merged from T182.5 on 2026-10-04: **`identityMemo` never evicts** (`mcp/exegol-server.ts`):
-> keyed on a client-supplied pid, overwritten but never deleted, and never consulted on the path
-> it was written for (the claim guard sends no `ppid`). Wire it to a bounded cache or delete it,
-> as part of the `resolveContext` cleanup below.
 
-`opencode.json` (repo root) carries `EXEGOL_MCP_TOKEN_FILE`; `.mcp.json`, `.gemini/settings.json`,
-`.devin/`, `.agents/` are the same shape. The credential is bounded — per session, revoked on
-exit, and the server rejects tokens whose agent isn't live — but it should not be committable at
-all. Exegol must NOT gitignore these itself: they are legitimate project config a team may want
-versioned, and we only insert the `exegol` key. Shipped for now: a warning at spawn when the
-file isn't ignored.
+Shipped: no token in a repo file (2026-10-15, configs carry `EXEGOL_MCP_TOKEN_PATH`); codex gets
+its token per session with `-c`; opencode starts `--standalone` and Gemini reads the env alias
+`EXEGOL_MCP_SESSION` (2026-12-01, `TASK_COMPLETED/2612.md`). Measured 2026-12-01 with a probe MCP
+server and two sessions each: opencode 2.4 through its background service gave the second session
+the first one's env and `OPENCODE_CONFIG_CONTENT`; `--standalone` gave each its own. Gemini 0.71
+drops env names matching TOKEN, KEY, AUTH, SECRET and the like (`sanitizeEnvironment`); read in its
+bundle, not run live (the probe folder was not trusted).
 
-Real fix, and it deletes code rather than adding it: wherever the CLI forwards its env to MCP
-servers, the per-session token already arrives via the PTY (`EXEGOL_MCP_TOKEN_FILE` + shim
-env-preference) and the file needs no secret at all. Verify per provider with TWO sessions of the
-same provider in one cwd; the single-session case looks identical either way and proves nothing.
-For every CLI that forwards, drop the file token, the multi-binding registry, the `ps` walk and
-the `-32003` ambiguity path.
-
-Where a CLI does NOT forward (codex today): two codex agents in one cwd still share a token file
-at runtime. Force a unique cwd for on-disk-token flavors or refuse the second; persist cwd on the
-agent row (reattach, exit cleanup and pipeline agents all re-derive it today).
-
-Then close the forgery hole (was T182.1): `ppid` is client-supplied, so
-`mcp/exegol-server.ts#resolveContext` can resolve an agent as a sibling; access is capped at the
-caller's token but the IDENTITY is the sibling's, so `agent_send` can be forged and
-`release_paths` can drop a claim. Once no token is shared, require `resolveByParentPid` to land
-inside the token's own bindings and delete the fallback. Node exposes no `SO_PEERCRED`.
+Left:
+1. Devin and Antigravity: not measured (Devin showed nothing in the probe; agy is not run from
+   here). Same probe: two sessions in one folder, each with its own token in the env.
+2. Gemini live: two sessions in one trusted folder, each reaches Exegol as itself.
+3. Then close the forgery hole (was T182.1): `ppid` is client-supplied, so `resolveContext` can
+   take the identity of a sibling whose CLI pid the caller names (access capped at its own
+   token). Once every wired CLI carries its own token, require `resolveByParentPid` to land inside
+   the token's own bindings and delete the fallback, the multi-binding registry, the `ps` walk and
+   the `-32003` ambiguity path. A CLI that cannot forward: a unique cwd per session, or refuse the
+   second.
 
 ---
 

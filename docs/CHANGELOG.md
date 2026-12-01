@@ -10,6 +10,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+
+- Two OpenCode sessions no longer share one identity toward Exegol: OpenCode 2 runs every session's MCP servers and settings from one background service, started with the first session's environment, so the second acted as the first and ignored its own model combination. Exegol now starts OpenCode with its own server (`--standalone`). Gemini CLI removes any variable with TOKEN in its name before it starts MCP servers, so its sessions fell back to a file shared by the folder; the session's token now also travels under a name it keeps
 - Browser panes no longer pile up disk cache: each launch empties the HTTP and code caches of every project's browser (Chromium caps neither; one project had 437 MB). Logins, cookies and site data stay. Settings > General > Browser keeps the cache instead
 - A GitHub token can be saved in Settings > API Keys, and every `gh` call Exegol makes uses it (the GitHub menu, issues, PR state, Watch PR, Send as issue); with none, `gh`'s own login as before. A token `gh` refuses is not saved. Agents' environments do not get it
 - Switching a skill off in Prompts & Skills now keeps Exegol from adding it to the sessions the project starts, an always-on skill too, and the launcher no longer offers it (a CLI that finds skills in the folder by itself still sees it)
