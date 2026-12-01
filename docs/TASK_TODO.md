@@ -13,15 +13,30 @@
 
 ## Priority Order
 
-> 0.6.0 shipped 2026-11-30. The order after it is the maintainer's to set; until then, the open
-> items carried from the 0.5.14 plan (2026-10-04 audit, `TASK_COMPLETED/2610.md`):
+> Set by Antonio on 2026-12-01, after the post-0.6.0 cleanup and an independent review of the board
+> (exegolreviewer). No release until blocks A and B are in.
 
-- Daily bug: opencode dies across app quit (Verify live below)
-- Worktree hygiene (T142): remove worktrees whose PR merged or whose agent closed clean and
-  pushed, size warning in Storage and the status bar, background delete (the daily janitor and
-  the orphan sweep shipped)
-- From the trust pack (T174 ideas): T200.1 run-command review and T183.2 background opt-in
-- Then: T181 retention, T173, T165 claims (was T175.4), T144
+**A. Quick fixes**
+1. T232 question watch holding messages to an idle Codex
+2. T212 find widget in the terminal file window
+3. T213 fixes: the Skills switch, budgets delete and the `hardStop` the UI promises
+4. T211 browser cache with no cap
+5. T142 GitHub token that nothing saves (was T216)
+
+**B. Before the next release**
+6. Verify live on Windows and Linux (Rigo and Neptali, on a test build of A and B) and the opencode
+   case across app quit
+7. T142 worktree hygiene: remove what landed, warn on what piles up, delete in the background
+8. T200.1 run-command review (in T174)
+9. T173 per-session MCP identity, no token in a repo file
+
+Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
+
+**After, to decide** (Antonio, once A and B are moving and the reviewer's resource and feature
+proposals are in): what stays of Pipelines, Parallel Runs, QA Tests and Prompts (T213); Ollama and
+project search (T226); the next large feature (T208 database, T207 Docker, T206 API client, T203
+Simulator). Then C: T181 retention, T227 resumes under load, T175.4 claims (in T165), T183.2
+background opt-in.
 
 > **Docs to review before Wave 3 design** (merged with PR #82, pending review, Antonio 2026-08-11):
 > `docs/ARCHITECTURE/COUNCIL_BASE.md` (council mode, backs the parked T188/T189)
