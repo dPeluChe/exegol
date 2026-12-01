@@ -101,7 +101,7 @@ export async function cleanupWorktree(
       );
     } else {
       // Lifecycle: run teardown script before removing worktree (T91)
-      const lifecycle = loadLifecycleConfig(wt.repoPath);
+      const lifecycle = loadLifecycleConfig(wt.repoPath, "teardown");
       if (lifecycle?.teardown) {
         try {
           await runLifecycleScript(lifecycle.teardown, wt.worktreePath, "teardown");

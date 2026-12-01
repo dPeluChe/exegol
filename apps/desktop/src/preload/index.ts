@@ -166,6 +166,9 @@ contextBridge.exposeInMainWorld("api", {
   onNotesChanged: (callback: (event: unknown) => void) => listen("notes:changed", callback),
   onViewsChanged: (callback: (event: unknown) => void) => listen("views:changed", callback),
   onProjectsChanged: (callback: (event: unknown) => void) => listen("projects:changed", callback),
+  /** A repo's hooks were skipped: its commands wait for the person's review */
+  onRepoCommandsReview: (callback: (event: unknown) => void) =>
+    listen("repo:commands-review", callback),
   onCommanderAlert: (callback: (event: unknown) => void) => listen("commander:alert", callback),
   onCommanderOpen: (callback: (event: unknown) => void) => listen("commander:open", callback),
   onCommanderUnread: (callback: (event: unknown) => void) => listen("commander:unread", callback),

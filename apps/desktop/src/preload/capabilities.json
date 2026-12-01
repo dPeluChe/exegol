@@ -1,5 +1,6 @@
 {
   "trpc": {
+    "repoCommands": ["review", "approve"],
     "projects": [
       "browserPermissions",
       "create",
@@ -481,6 +482,7 @@
     "notes:changed",
     "views:changed",
     "projects:changed",
+    "repo:commands-review",
     "commander:restart-session",
     "commander:alert",
     "commander:open",

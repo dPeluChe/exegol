@@ -12,6 +12,7 @@ import { DictationOverlay } from "./components/dictation/DictationOverlay";
 import { CaptureDialog } from "./components/layout/CaptureDialog";
 import { CliUpdatesNotice } from "./components/layout/CliUpdatesNotice";
 import { WhatsNewAfterUpdate } from "./components/layout/ReleaseNotesDialog";
+import { RepoCommandsReview } from "./components/layout/RepoCommandsReview";
 import { Sidebar } from "./components/layout/Sidebar";
 import { SidebarRail } from "./components/layout/SidebarRail";
 import { StatusBar } from "./components/layout/StatusBar";
@@ -153,6 +154,7 @@ export default function App() {
         <PaneSwitcher />
         <TerminalFileWindow />
         <CaptureDialog />
+        <RepoCommandsReview />
         <DictationOverlay />
         <Suspense fallback={null}>
           <CommandPalette />
