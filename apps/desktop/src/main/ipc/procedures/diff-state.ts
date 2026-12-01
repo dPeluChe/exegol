@@ -1,5 +1,5 @@
 import { currentBranch, detectGhCli, isDefaultBranch } from "../../integrations/github/gh";
-import { runGh } from "../../integrations/github/gh-gateway";
+import { ghPace, runGh } from "../../integrations/github/gh-gateway";
 import { execFileAsync } from "../../lib/exec-file";
 import { AsyncLruCache } from "../../lib/lru-cache";
 import { forgetGitStatus, readGitStatus } from "./git-status";
@@ -29,6 +29,13 @@ const NO_PR: GitState["pr"] = { state: "none" };
  *  not kept */
 const prCache = new AsyncLruCache<string, GitState["pr"]>(16, 60_000);
 
+/** While GitHub polls are paused the git pane keeps its last answer; with none it asks once */
+function readPrPaced(key: string, cwd: string): Promise<GitState["pr"]> {
+  const kept = ghPace() === "paused" ? prCache.peek(key)?.value : undefined;
+  if (kept) return Promise.resolve(kept);
+  return prCache.getOrCompute(key, () => readPrState(cwd)).catch(() => NO_PR);
+}
+
 /** After Exegol creates or merges a PR: the next read asks GitHub */
 export function forgetPrState(cwd: string): void {
   prCache.invalidateWhere((k) => k.startsWith(`${cwd}|`));
@@ -52,6 +59,7 @@ async function readPrState(cwd: string): Promise<GitState["pr"]> {
     const stdout = await runGh(["pr", "view", "--json", "state,url,mergeable,mergeStateStatus"], {
       cwd,
       timeout: 5000,
+      use: "poll",
     });
     const parsed = JSON.parse(stdout) as {
       state: string;
@@ -120,9 +128,7 @@ async function readGitState(cwd: string, defaultBranch: string): Promise<GitStat
   const ghInstalled = await detectGhCli();
   const pr =
     ghInstalled && branch !== "unknown" && !isDefaultBranch(branch, defaultBranch)
-      ? await prCache
-          .getOrCompute(`${cwd}|${branch}:${ahead}:${hasUpstream}`, () => readPrState(cwd))
-          .catch(() => NO_PR)
+      ? await readPrPaced(`${cwd}|${branch}:${ahead}:${hasUpstream}`, cwd)
       : NO_PR;
 
   return {

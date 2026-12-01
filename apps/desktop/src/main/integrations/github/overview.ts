@@ -64,7 +64,7 @@ const REPO_QUERY = `query($owner: String!, $name: String!, $n: Int!) {
         } } } } } } }
     }
     issues(states: OPEN, first: $n, orderBy: {field: CREATED_AT, direction: DESC}) {
-      nodes { number title url labels(first: 20) { nodes { name } } }
+      nodes { number title url labels(first: 100) { nodes { name } } }
     }
   }
 }`;
@@ -150,8 +150,9 @@ const referenceCache = new AsyncLruCache<string, boolean>(256, PERMISSION_MS);
 
 /** A clone inside the project that the user cannot push to is reference material: its PRs are not
  *  this project's work. An unanswered check keeps the repo, and is not cached */
-function isReference(target: GhTarget): Promise<boolean> {
+function isReference(target: GhTarget, paused: boolean): Promise<boolean> {
   if (!target.folder) return Promise.resolve(false);
+  if (paused) return Promise.resolve(referenceCache.peek(target.repo)?.value ?? false);
   const args = ["--json", "viewerPermission", "--jq", ".viewerPermission"];
   return referenceCache
     .getOrCompute(target.repo, () =>
@@ -246,14 +247,18 @@ export async function projectOverview(
   sessions: ReadonlyMap<string, string[]>,
   full: boolean,
 ): Promise<GitHubOverview> {
-  const references = await mapWithConcurrency(targets, REPOS_AT_ONCE, isReference);
+  const pace = ghPace();
+  const paused = !full && pace === "paused";
+  const references = await mapWithConcurrency(targets, REPOS_AT_ONCE, (t) =>
+    isReference(t, paused),
+  );
   const own = targets.filter((_, i) => !references[i]);
   const due = dueRepos(own, {
     full,
     hot: new Set(sessions.keys()),
     lastAt: (t) => overviewCache.peek(repoKey(t))?.at,
     now: Date.now(),
-    pace: ghPace(),
+    pace,
   });
   await mapWithConcurrency(due, REPOS_AT_ONCE, loadRepo);
   return mergeOverview(
