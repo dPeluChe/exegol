@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - Browser panes no longer pile up disk cache: each launch empties the HTTP and code caches of every project's browser (Chromium caps neither; one project had 437 MB). Logins, cookies and site data stay. Settings > General > Browser keeps the cache instead
+- A GitHub token can be saved in Settings > API Keys, and every `gh` call Exegol makes uses it (the GitHub menu, issues, PR state, Watch PR, Send as issue); with none, `gh`'s own login as before. A token `gh` refuses is not saved. Agents' environments do not get it
 - Switching a skill off in Prompts & Skills now keeps Exegol from adding it to the sessions the project starts, an always-on skill too, and the launcher no longer offers it (a CLI that finds skills in the folder by itself still sees it)
 - A budget's hard stop now does what it says: while a project has used up a budget marked for it, its scheduled runs are skipped with that reason. A budget can be removed from its card (Remove while editing)
 - A message to an agent waited until the person typed there after a numbered question Exegol saw on its screen had gone, when the session was already at its prompt: the question's hold now leaves with it. And a message to a Codex session no longer gets two extra Enter while Codex works on it: its hooks report no turn start, so the one its terminal reports is used

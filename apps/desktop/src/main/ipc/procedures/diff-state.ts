@@ -1,4 +1,4 @@
-import { currentBranch, detectGhCli, isDefaultBranch } from "../../integrations/github/gh";
+import { currentBranch, detectGhCli, ghEnv, isDefaultBranch } from "../../integrations/github/gh";
 import { execFileAsync } from "../../lib/exec-file";
 import { AsyncLruCache } from "../../lib/lru-cache";
 import { forgetGitStatus, readGitStatus } from "./git-status";
@@ -51,7 +51,7 @@ async function readPrState(cwd: string): Promise<GitState["pr"]> {
     const { stdout } = await execFileAsync(
       "gh",
       ["pr", "view", "--json", "state,url,mergeable,mergeStateStatus"],
-      { cwd, timeout: 5000 },
+      { cwd, timeout: 5000, env: ghEnv() },
     );
     const parsed = JSON.parse(stdout) as {
       state: string;

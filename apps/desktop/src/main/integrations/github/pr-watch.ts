@@ -12,7 +12,7 @@ import { broadcast } from "../../lib/event-bus";
 import { execFileAsync } from "../../lib/exec-file";
 import { logger } from "../../lib/logger";
 import { getNotificationBus } from "../../notifications/bus";
-import { currentBranch, detectGhCli, isDefaultBranch } from "./gh";
+import { currentBranch, detectGhCli, ghEnv, isDefaultBranch } from "./gh";
 import {
   computeReactions,
   MAX_WAKES,
@@ -44,16 +44,23 @@ interface Watched {
 const watched = new Map<string, Watched>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let ticking = false;
-let selfLogin: Promise<string | null> | null = null;
+// Kept per credential: a token saved, changed or removed is another identity
+let selfLogin: { token: string | undefined; login: Promise<string | null> } | null = null;
 
 async function ghSelfLogin(): Promise<string | null> {
-  selfLogin ??= execFileAsync("gh", ["api", "user", "--jq", ".login"], { timeout: GH_TIMEOUT_MS })
-    .then(({ stdout }) => stdout.trim() || null)
-    .catch(() => {
-      selfLogin = null; // offline now is not offline forever
-      return null;
-    });
-  return selfLogin;
+  const env = ghEnv();
+  if (selfLogin && selfLogin.token === env.GH_TOKEN) return selfLogin.login;
+  const entry = {
+    token: env.GH_TOKEN,
+    login: execFileAsync("gh", ["api", "user", "--jq", ".login"], { timeout: GH_TIMEOUT_MS, env })
+      .then(({ stdout }) => stdout.trim() || null)
+      .catch(() => {
+        if (selfLogin === entry) selfLogin = null; // offline now is not offline forever
+        return null;
+      }),
+  };
+  selfLogin = entry;
+  return entry.login;
 }
 
 async function fetchSnapshot(cwd: string, defaultBranch: string): Promise<PrSnapshot | null> {
@@ -67,7 +74,7 @@ async function fetchSnapshot(cwd: string, defaultBranch: string): Promise<PrSnap
       "--json",
       "number,url,state,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,reviews,comments",
     ],
-    { cwd, timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER },
+    { cwd, timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER, env: ghEnv() },
   )
     .then(({ stdout }) => parsePrSnapshot(stdout))
     .catch(() => null); // no PR for this branch
@@ -76,7 +83,7 @@ async function fetchSnapshot(cwd: string, defaultBranch: string): Promise<PrSnap
   const inline = await execFileAsync(
     "gh",
     ["api", `repos/{owner}/{repo}/pulls/${pr.number}/comments?per_page=100`],
-    { cwd, timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER },
+    { cwd, timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER, env: ghEnv() },
   )
     .then(({ stdout }) => parseInlineFeedback(stdout))
     .catch(() => []);
