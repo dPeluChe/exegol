@@ -19,7 +19,7 @@
 **A. Quick fixes**
 1. T232 question watch holding messages to an idle Codex
 2. T212 find widget in the terminal file window
-3. T213 fixes: the Skills switch and budgets (delete, `hardStop`): in review
+3. T213 fixes: the Skills switch and budgets (delete, `hardStop`): done
 4. T211 browser cache with no cap
 5. T142 GitHub token that nothing saves (was T216)
 
@@ -193,8 +193,6 @@ use; Prompts, Memory, Pipelines, Parallel Runs, QA Tests, Token Usage and Budget
 Knowledge is initialized in no project. Every section is filtered by the active project. All renderer
 tRPC calls resolve; no section has a renderer test (backend tests exist for most).
 Memory and Knowledge were retired for notes since (T217, 0.6.0): only the other sections are left to decide.
-- [ ] Fix: the Skills enable switch has no effect (`skills_state` is never read at spawn,
-  `skills.getEnabledForSpawn` unused; `SpawnOptions.tsx` lists every available skill)
 - [ ] App-wide by nature, today inside a project: system metrics + PTY memory, dev servers of all
   projects, model price table, the Skills library, the scheduler (no UI at all)
 - [ ] Need both views: Token Usage + Budgets, Scoring (compare CLIs across projects)
