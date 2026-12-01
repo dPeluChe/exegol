@@ -47,8 +47,8 @@ export interface PendingMessage {
   inReplyTo: string | null;
   /** From Exegol itself (PR watch): framed as a notice, not as another agent */
   system?: boolean;
-  /** Place in a chain of agent messages since the person last wrote (message-chain.ts) */
-  depth?: number;
+  /** Send times of the recent chain of agent messages it continues, its own last (message-chain.ts) */
+  hops?: readonly number[];
   queuedAt?: number;
 }
 

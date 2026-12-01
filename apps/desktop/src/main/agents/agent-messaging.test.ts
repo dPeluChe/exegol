@@ -884,6 +884,14 @@ describe("request_id and the wake chain", () => {
     expect(send("a2", "a1", "answer").delivered).toBe(true);
   });
 
+  it("never holds a slow exchange: a review loop that works between messages", () => {
+    for (let i = 0; i < MESSAGE_DEPTH_CAP * 2; i++) {
+      clock += 5 * 60_000;
+      vi.setSystemTime(clock);
+      expect(send(i % 2 ? "a2" : "a1", i % 2 ? "a1" : "a2", `round ${i}`).delivered).toBe(true);
+    }
+  });
+
   it("lets the sender withdraw a message the chain holds", () => {
     pingPong();
     const held = send("a1", "a2", "never mind");

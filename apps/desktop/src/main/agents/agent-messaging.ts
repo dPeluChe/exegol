@@ -53,7 +53,7 @@ import {
 import { ensureSweep, forgetSweepState, stopSweep } from "./agent-message-sweep";
 import { priorRequest } from "./message-request";
 import { AgentMessagingError } from "./messaging-error";
-import { chainDepthOf } from "./session-activity";
+import { chainHopsOf } from "./session-activity";
 
 export {
   clearAgentLinks,
@@ -257,7 +257,7 @@ export function sendAgentMessage(
       senderProject: senderProject ? { name: senderProject.name, path: senderProject.path } : null,
       crossProject: !!sender && sender.projectId !== target.projectId,
       inReplyTo: input.inReplyTo ?? null,
-      depth: input.system ? 0 : chainDepthOf(fromAgentId) + 1,
+      hops: input.system ? [] : [...chainHopsOf(fromAgentId, now), now],
     },
     { type: "text", clientKey: clientKey ?? null },
   );

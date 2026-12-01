@@ -11,6 +11,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Two agents reviewing each other's work no longer get stopped after 8 messages: the cap on agents waking each other with no word from you now counts only fast chains, more than 6 messages within 15 minutes. A slow review loop, where each side works between messages, goes on
+
 - Two OpenCode sessions no longer share one identity toward Exegol: OpenCode 2 runs every session's MCP servers and settings from one background service, started with the first session's environment, so the second acted as the first and ignored its own model combination. Exegol now starts OpenCode 2 with its own server (`--standalone`; 1.x has no such service and refuses the flag). Gemini CLI removes any variable with TOKEN in its name before it starts MCP servers, so its sessions fell back to a file shared by the folder; the session's token now also travels under a name it keeps
 - A cloned repo no longer runs its own commands unseen. The hooks in `.exegol/lifecycle.yaml` and `exegol.yaml` and the actions in `.exegol/actions.yaml` run only after you review and allow that exact list; a change to any of them asks again. The approval covers the text of those lines, not the scripts they call. Until then the hooks are skipped with a Review notice, and the launcher shows a Review chip in place of the actions. Hook log lines no longer carry the command text.
 - Browser panes no longer pile up disk cache: each launch empties the HTTP and code caches of every project's browser (Chromium caps neither; one project had 437 MB). Logins, cookies and site data stay. Settings > General > Browser keeps the cache instead
