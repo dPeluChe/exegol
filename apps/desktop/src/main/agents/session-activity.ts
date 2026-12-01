@@ -1,3 +1,5 @@
+import { recentHops } from "./message-chain";
+
 /** Last input per session (output is agent-messaging's lastOutputAt), and the throttled copy in
  *  agents.last_activity_at that the idle sweep reads after a restart. A leaf: PtyHost imports it */
 const PERSIST_MS = 5 * 60_000;
@@ -5,8 +7,8 @@ const lastInputAt = new Map<string, number>();
 const lastPersistedAt = new Map<string, number>();
 /** The person's own: keys in its terminal or a line from its chat, never what Exegol types */
 const personInputAt = new Map<string, number>();
-/** The deepest agent message that reached the session since the person last wrote (message-chain.ts) */
-const chainDepths = new Map<string, number>();
+/** Send times of the agent messages chained into the session since the person last wrote (message-chain.ts) */
+const chainHops = new Map<string, readonly number[]>();
 let persist: ((agentId: string, at: number) => void) | null = null;
 
 export function setActivityPersister(fn: (agentId: string, at: number) => void): void {
@@ -27,13 +29,16 @@ export function noteSessionActivity(agentId: string, kind: "input" | "output"): 
 
 export function notePersonInput(agentId: string): void {
   personInputAt.set(agentId, Date.now());
-  chainDepths.delete(agentId);
+  chainHops.delete(agentId);
 }
 
-export const chainDepthOf = (agentId: string): number => chainDepths.get(agentId) ?? 0;
+export const chainHopsOf = (agentId: string, now = Date.now()): number[] =>
+  recentHops(chainHops.get(agentId) ?? [], now);
 
-export function noteChainDepth(agentId: string, depth: number): void {
-  if (depth > chainDepthOf(agentId)) chainDepths.set(agentId, depth);
+/** Of the chains that reach a session it keeps the longest still inside the window */
+export function noteChainHops(agentId: string, hops: readonly number[], now = Date.now()): void {
+  const incoming = recentHops(hops, now);
+  if (incoming.length > chainHopsOf(agentId, now).length) chainHops.set(agentId, incoming);
 }
 
 export function msSincePersonInput(agentId: string): number | null {
@@ -46,7 +51,7 @@ export function lastInputOf(agentId: string): number | undefined {
 }
 
 export function pruneSessionActivity(live: ReadonlySet<string>): void {
-  for (const map of [lastInputAt, lastPersistedAt, personInputAt, chainDepths]) {
+  for (const map of [lastInputAt, lastPersistedAt, personInputAt, chainHops]) {
     for (const id of map.keys()) if (!live.has(id)) map.delete(id);
   }
 }
