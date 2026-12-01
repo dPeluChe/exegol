@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   type LucideIcon,
   Play,
+  ShieldAlert,
   Smartphone,
   Star,
   Terminal,
@@ -22,6 +23,7 @@ import {
   orderedCommands,
   pinKey,
 } from "../../lib/launcher";
+import { useRepoReviewStore } from "../../stores/repo-review";
 import { Kbd } from "../common/Kbd";
 import { useRunPins } from "./use-launcher-actions";
 
@@ -128,6 +130,19 @@ export function FolderActions({
           );
         })}
       </div>
+      {folder.unreviewed ? (
+        <button
+          type="button"
+          onClick={() => useRepoReviewStore.getState().openReview(folder.path)}
+          className={cn(CHIP, size, FILL, "border-warning/50 bg-bg-secondary text-warning")}
+          title="Its hooks and actions stay off until you review them"
+        >
+          <ShieldAlert className="h-3 w-3 shrink-0" />
+          <span className="truncate">
+            Review {folder.unreviewed} repo command{folder.unreviewed === 1 ? "" : "s"}
+          </span>
+        </button>
+      ) : null}
       {folder.scripts.length > 0 && (
         <div className={ROW}>
           {shown.map((s, i) => {

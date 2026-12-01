@@ -13,6 +13,7 @@ import { hookShell } from "../agents/shell-path";
 import { parseFlatConfig } from "../lib/flat-config";
 import { logger } from "../lib/logger";
 import { inspectCommand } from "../security/command-guard";
+import { repoHooksAllowed } from "../security/repo-commands";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -35,12 +36,6 @@ const KEY_ALIASES: Record<string, keyof LifecycleConfig> = {
 
 const HOOK_TIMEOUT_MS = 120_000; // 2 minutes
 
-// ─── Per-path lifecycle config cache (session-scoped) ──────────────────────
-// lifecycle.yaml is read twice per spawn (runSetupIfNeeded + manager explicit call).
-// Cache eliminates the duplicate existsSync+readFileSync on subsequent calls.
-
-const lifecycleConfigCache = new Map<string, LifecycleConfig | null>();
-
 // ─── Track which projects have had setup run this session ──────────────────
 
 const setupRanThisSession = new Set<string>();
@@ -55,25 +50,16 @@ function markSetupRan(projectPath: string): void {
 
 // ─── Loader ────────────────────────────────────────────────────────────────
 
-/**
- * Load .exegol/lifecycle.yaml from the given project path.
- * Returns null if the file doesn't exist or has no valid keys.
- * Result is cached for the session lifetime (file rarely changes at runtime).
- */
-export function loadLifecycleConfig(projectPath: string): LifecycleConfig | null {
-  if (lifecycleConfigCache.has(projectPath)) {
-    return lifecycleConfigCache.get(projectPath) ?? null;
-  }
+/** .exegol/lifecycle.yaml, read fresh: what runs must be what the person reviewed. Null when
+ *  missing, without keys, or not reviewed (`repoHooksAllowed`) */
+export function loadLifecycleConfig(projectPath: string, label: string): LifecycleConfig | null {
   const dir = join(projectPath, ".exegol");
   const yamlPath = existsSync(join(dir, "lifecycle.yaml"))
     ? join(dir, "lifecycle.yaml")
     : existsSync(join(dir, "lifecycle.yml"))
       ? join(dir, "lifecycle.yml")
       : null;
-  if (!yamlPath) {
-    lifecycleConfigCache.set(projectPath, null);
-    return null;
-  }
+  if (!yamlPath) return null;
 
   let result: LifecycleConfig | null = null;
   try {
@@ -82,7 +68,7 @@ export function loadLifecycleConfig(projectPath: string): LifecycleConfig | null
   } catch (err) {
     logger.warn("[Lifecycle] Failed to read lifecycle config:", err);
   }
-  lifecycleConfigCache.set(projectPath, result);
+  if (!result || !repoHooksAllowed(projectPath, label)) return null;
   return result;
 }
 
@@ -118,19 +104,19 @@ export function runLifecycleScript(
   return new Promise((resolve) => {
     const verdict = inspectCommand(script);
     if (!verdict.ok) {
-      logger.error(`[Lifecycle] ${label} refused by safety guard (${verdict.reason}): ${script}`);
+      logger.error(`[Lifecycle] ${label} refused by safety guard (${verdict.reason})`);
       resolve({ success: false, output: `Refused by safety guard: ${verdict.reason}` });
       return;
     }
 
-    logger.info(`[Lifecycle] Running ${label}: ${script}`, { cwd });
+    logger.info(`[Lifecycle] Running ${label}`);
 
     exec(
       script,
       { cwd, timeout: HOOK_TIMEOUT_MS, maxBuffer: 1024 * 1024, ...hookShell() },
       (err, stdout, stderr) => {
         if (err) {
-          logger.warn(`[Lifecycle] ${label} failed:`, { error: err.message, stderr });
+          logger.warn(`[Lifecycle] ${label} failed (exit ${err.code ?? "?"})`);
           resolve({ success: false, output: stderr || err.message });
         } else {
           logger.info(`[Lifecycle] ${label} completed`);
@@ -148,7 +134,7 @@ export function runLifecycleScript(
 export async function runSetupIfNeeded(projectPath: string): Promise<void> {
   if (hasRunSetup(projectPath)) return;
 
-  const config = loadLifecycleConfig(projectPath);
+  const config = loadLifecycleConfig(projectPath, "setup");
   if (!config?.setup) return;
 
   markSetupRan(projectPath);

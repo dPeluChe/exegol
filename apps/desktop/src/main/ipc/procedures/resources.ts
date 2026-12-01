@@ -1,8 +1,9 @@
-import { PREFERRED_PORTS_KEY, type ProjectDetect } from "@exegol/shared";
+import { type LauncherFolder, PREFERRED_PORTS_KEY, type ProjectDetect } from "@exegol/shared";
 import type Database from "libsql";
 import { z } from "zod";
 import { getProject } from "../../db/queries";
 import { getAppSettings, getJsonSetting, setJsonSetting } from "../../db/queries/settings";
+import { repoCommandsReview } from "../../security/repo-commands";
 import { killDevServer, listDevServers } from "../../system/dev-servers";
 import { getProjectPorts } from "../../system/ports";
 import { detectProject } from "../../system/project-detect";
@@ -21,11 +22,11 @@ const RUN_PINS_KEY = "project_run_pins";
 
 const EMPTY_DETECT: ProjectDetect = { folders: [], editor: null, fileManager: "" };
 
-function launcherDetect(db: Database.Database, projectId: string, fresh: boolean) {
+async function launcherDetect(db: Database.Database, projectId: string, fresh: boolean) {
   const project = getProject(db, projectId);
-  if (!project) return Promise.resolve(EMPTY_DETECT);
+  if (!project) return EMPTY_DETECT;
   const settings = getAppSettings(db);
-  return detectProject(
+  const detect = await detectProject(
     {
       projectPath: project.path,
       ide: project.ide ?? settings.defaultIde,
@@ -33,6 +34,17 @@ function launcherDetect(db: Database.Database, projectId: string, fresh: boolean
     },
     fresh,
   );
+  return { ...detect, folders: detect.folders.map((f) => withReview(db, f)) };
+}
+
+function withReview(db: Database.Database, folder: LauncherFolder): LauncherFolder {
+  const review = repoCommandsReview(db, folder.path);
+  if (review.reviewed) return folder;
+  return {
+    ...folder,
+    scripts: folder.scripts.filter((s) => s.source !== ".exegol/actions.yaml"),
+    unreviewed: review.commands.length,
+  };
 }
 
 export const resourcesRouter = router({

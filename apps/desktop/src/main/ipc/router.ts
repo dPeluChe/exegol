@@ -27,6 +27,7 @@ import { projectRouter } from "./procedures/projects";
 import { promptsRouter } from "./procedures/prompts";
 import { qaTestRouter } from "./procedures/qa-tests";
 import { queueRouter } from "./procedures/queue";
+import { repoCommandsRouter } from "./procedures/repo-commands";
 import { resourcesRouter } from "./procedures/resources";
 import { schedulerRouter } from "./procedures/scheduler";
 import { scoringRouter } from "./procedures/scoring";
@@ -45,6 +46,7 @@ import { router } from "./trpc";
 
 export const appRouter = router({
   projects: projectRouter,
+  repoCommands: repoCommandsRouter,
   agents: agentRouter,
   settings: settingsRouter,
   tokenUsage: tokenUsageRouter,

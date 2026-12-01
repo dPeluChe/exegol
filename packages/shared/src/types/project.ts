@@ -41,6 +41,9 @@ export type LauncherFolder = {
   git: boolean;
   kinds: FolderKind[];
   scripts: { name: string; command: string; source: string; framework?: string }[];
+  /** Commands the folder's own Exegol files define that the person has not reviewed: its
+   *  hooks do not run and its actions are left out until then */
+  unreviewed?: number;
 };
 
 /** Everything the launcher shows for a project, from one detection module */

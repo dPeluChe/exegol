@@ -241,17 +241,9 @@ export const parseMakeTargets = (content: string): string[] =>
 export const parseJustRecipes = (content: string): string[] =>
   parseTargets(content, /^([A-Za-z0-9_][A-Za-z0-9_-]*)(?:\s+[^:]*)?:(?!=)/);
 
-/**
- * `.exegol/actions.yaml`: `name: command`, same shape as `lifecycle.yaml`.
- *
- * These are commands read out of a repo, so they pass the same guard lifecycle
- * hooks pass. Be clear about what that is and is not: the guard catches a
- * handful of catastrophic spellings, and it is NOT a trust boundary — a
- * `Makefile` target or a `package.json` script runs the same way and never sees
- * it. Clicking a chip runs repo-authored code as the user, from every source.
- * The real boundary would be a one-time "this repo defines N run commands"
- * review; until then this is a seatbelt, not a wall.
- */
+/** `.exegol/actions.yaml`: `name: command`, same shape as `lifecycle.yaml`. The launcher shows them
+ *  only once the person reviewed the repo's commands (`security/repo-commands.ts`); the guard
+ *  still catches the catastrophic spellings */
 export function parseCustomActions(content: string): Array<{ name: string; command: string }> {
   const actions: Array<{ name: string; command: string }> = [];
   for (const [name, command] of parseFlatConfig(content)) {

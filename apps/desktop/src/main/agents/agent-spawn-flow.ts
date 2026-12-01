@@ -231,7 +231,7 @@ export function buildPtyInvocation(
     // beforeAgent runs first but never gates the CLI: `hook && cli` let a failed
     // `npm install` stop the agent with nothing on screen, and `exec hook && cli`
     // (stdin-prompt CLIs) replaced the shell with the hook, so the CLI never ran
-    const beforeAgent = loadLifecycleConfig(projectPath)?.beforeAgent;
+    const beforeAgent = loadLifecycleConfig(projectPath, "beforeAgent")?.beforeAgent;
     const hookPrefix = beforeAgent ? beforeAgentPrefix(beforeAgent, userShell, kind) : "";
 
     // Spawn-boundary guard: refuse obviously destructive commands. Scans the

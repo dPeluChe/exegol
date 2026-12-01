@@ -287,7 +287,7 @@ or All sessions.
   deletes them, with search and the folder one click away. Notes replace the former Memory and
   Knowledge sections.
 - **Lifecycle scripts**: `.exegol/lifecycle.yaml` runs setup, before-agent, after-commit and
-  teardown hooks.
+  teardown hooks, once you have reviewed and allowed the repo's commands.
 - Built but not in the UI yet: the scheduler (cron tasks).
 
 ## Monitor
