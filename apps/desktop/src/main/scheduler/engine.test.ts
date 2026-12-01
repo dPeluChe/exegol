@@ -22,7 +22,12 @@ vi.mock("../agents/manager", () => ({
   }),
 }));
 
-import { createScheduledTask, getScheduledTask, listScheduledResults } from "../db/queries";
+import {
+  createScheduledTask,
+  getScheduledTask,
+  listScheduledResults,
+  upsertBudget,
+} from "../db/queries";
 import { SchedulerEngine } from "./engine";
 
 let db: Database.Database;
@@ -177,6 +182,29 @@ describe("SchedulerEngine overlap and capacity", () => {
 });
 
 describe("SchedulerEngine dependencies", () => {
+  it("skips a run while a hard-stop budget of its project is used up", async () => {
+    const task = addTask();
+    const budget = {
+      projectId: "p1",
+      period: "daily",
+      limitType: "tokens",
+      limitValue: 10,
+    } as const;
+    upsertBudget(db, { ...budget, hardStop: false });
+    db.pragma("foreign_keys = OFF");
+    db.prepare(
+      "INSERT INTO token_usage (id, agent_id, project_id, provider, model, input_tokens) VALUES ('u1', 'gone', 'p1', 'x', 'm', 50)",
+    ).run();
+    await engine.runNow(task.id);
+    expect(mgr.spawned).toHaveLength(1);
+    finish(mgr.spawned[0]?.agentId ?? "");
+
+    upsertBudget(db, { ...budget, hardStop: true });
+    await engine.runNow(task.id);
+    expect(runs(task.id)[1]?.state).toBe("skipped");
+    expect(mgr.spawned).toHaveLength(1);
+  });
+
   it("blocks a dependent after its dependency timed out", async () => {
     const dep = addTask({ timeoutMinutes: 1 });
     const child = addTask({ dependsOn: dep.id });

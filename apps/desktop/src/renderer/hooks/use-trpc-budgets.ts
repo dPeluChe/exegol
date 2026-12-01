@@ -19,6 +19,16 @@ interface UpsertBudgetInput {
   hardStop: boolean;
 }
 
+export function useDeleteBudget() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => trpcMutate<{ success: boolean }>("budgets.delete", { id }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["budgets"] });
+    },
+  });
+}
+
 export function useUpsertBudget() {
   const queryClient = useQueryClient();
   return useMutation({
