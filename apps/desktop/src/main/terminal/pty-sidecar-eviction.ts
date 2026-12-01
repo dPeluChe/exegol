@@ -5,7 +5,7 @@
 // their next write. Keeps a demo with many idle agents from ballooning
 // memory (8MB × N sessions, pre-allocated eagerly by RingBuffer).
 
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   EXEGOL_DIR,
@@ -48,6 +48,38 @@ export function reloadIfEvicted(s: EvictableSession): void {
     }
     s.evictedPath = null;
   }
+}
+
+/** A session leaving the sidecar takes its evicted ring with it */
+export function dropEvicted(s: EvictableSession): void {
+  if (!s.evictedPath) return;
+  try {
+    unlinkSync(s.evictedPath);
+  } catch {
+    /* already gone */
+  }
+  s.evictedPath = null;
+}
+
+/** At start no session is ours yet: every ring file was left by a sidecar that ended */
+export function sweepEvictedFiles(dir = RING_EVICT_DIR): number {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  for (const name of names) {
+    if (!name.endsWith(".bin")) continue;
+    try {
+      unlinkSync(join(dir, name));
+      removed++;
+    } catch {
+      /* in use or gone: the next start tries again */
+    }
+  }
+  return removed;
 }
 
 /** Clear Terminal: forget the history, in memory or on disk, keeping the screen mode. */
