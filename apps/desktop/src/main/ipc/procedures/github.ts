@@ -6,6 +6,7 @@ import { queueFollowUp } from "../../agents/follow-up-queue";
 import { getAgent } from "../../db/queries";
 import { getProject } from "../../db/queries/projects";
 import { detectGhCli, ghEnv } from "../../integrations/github/gh";
+import { runGh } from "../../integrations/github/gh-gateway";
 import {
   buildTask,
   type GhTarget,
@@ -19,7 +20,6 @@ import {
   parseGitHubRemote,
   projectRepos,
 } from "../../integrations/github/repos";
-import { execFileAsync } from "../../lib/exec-file";
 import { logger } from "../../lib/logger";
 import { liveSessionsByRepo } from "../../system/session-repos";
 import { publicProcedure, router } from "../trpc";
@@ -150,8 +150,7 @@ export const githubRouter = router({
       const { repoSlug, projectPath } = resolveProjectRepo(ctx.db, input.projectId);
 
       try {
-        const { stdout } = await execFileAsync(
-          "gh",
+        const stdout = await runGh(
           [
             "issue",
             "list",
@@ -164,11 +163,7 @@ export const githubRouter = router({
             "--limit",
             "100",
           ],
-          {
-            cwd: projectPath,
-            env: ghEnv(),
-            maxBuffer: 5 * 1024 * 1024,
-          },
+          { cwd: projectPath },
         );
 
         const raw = JSON.parse(stdout) as Array<{
@@ -219,14 +214,9 @@ export const githubRouter = router({
       const action = input.state === "closed" ? "close" : "reopen";
 
       try {
-        await execFileAsync(
-          "gh",
-          ["issue", action, String(input.issueNumber), "--repo", repoSlug],
-          {
-            cwd: projectPath,
-            env: ghEnv(),
-          },
-        );
+        await runGh(["issue", action, String(input.issueNumber), "--repo", repoSlug], {
+          cwd: projectPath,
+        });
         return { success: true };
       } catch (err) {
         logger.error(`[GitHub] Failed to ${action} issue #${input.issueNumber}:`, err);
@@ -259,10 +249,7 @@ export const githubRouter = router({
       }
 
       try {
-        await execFileAsync("gh", args, {
-          cwd: projectPath,
-          env: ghEnv(),
-        });
+        await runGh(args, { cwd: projectPath });
         return { success: true };
       } catch (err) {
         logger.error(`[GitHub] Failed to update labels on issue #${input.issueNumber}:`, err);
