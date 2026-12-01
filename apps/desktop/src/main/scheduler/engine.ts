@@ -21,6 +21,7 @@ import {
   updateScheduledTask,
 } from "../db/queries";
 import { logger } from "../lib/logger";
+import { budgetStop } from "../tokens/budget-check";
 
 let instance: SchedulerEngine | null = null;
 
@@ -183,6 +184,23 @@ export class SchedulerEngine {
       const task = getScheduledTask(db, run.taskId);
       if (!task?.enabled) {
         closeScheduledRun(db, run.id, "skipped", "Task disabled before the run started");
+        continue;
+      }
+      const spent = budgetStop(db, task.projectId);
+      if (spent) {
+        logger.info(`[Scheduler] Task ${task.id} skipped: ${spent} budget reached`);
+        // Recorded as its last result: a dependent must not run on an older success
+        if (
+          closeScheduledRun(
+            db,
+            run.id,
+            "budget_exceeded",
+            `The project's ${spent} budget is used up`,
+          )
+        ) {
+          updateScheduledTask(db, task.id, { lastResultStatus: "budget_exceeded" });
+        }
+        this.updateNextRun(task.id);
         continue;
       }
       const gate = this.dependencyGate(task);
