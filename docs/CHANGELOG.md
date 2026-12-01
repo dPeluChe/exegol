@@ -11,6 +11,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Exegol asks GitHub less: the GitHub menu reads each repo's PRs and issues in one call instead of two, a PR watched by several sessions is read once, and background polls slow down past 80% of your GitHub rate limit and pause past 95% until it resets. Your saved GitHub token still reaches only Exegol's own `gh` calls, never the agents
+
 - Two OpenCode sessions no longer share one identity toward Exegol: OpenCode 2 runs every session's MCP servers and settings from one background service, started with the first session's environment, so the second acted as the first and ignored its own model combination. Exegol now starts OpenCode 2 with its own server (`--standalone`; 1.x has no such service and refuses the flag). Gemini CLI removes any variable with TOKEN in its name before it starts MCP servers, so its sessions fell back to a file shared by the folder; the session's token now also travels under a name it keeps
 - A cloned repo no longer runs its own commands unseen. The hooks in `.exegol/lifecycle.yaml` and `exegol.yaml` and the actions in `.exegol/actions.yaml` run only after you review and allow that exact list; a change to any of them asks again. The approval covers the text of those lines, not the scripts they call. Until then the hooks are skipped with a Review notice, and the launcher shows a Review chip in place of the actions. Hook log lines no longer carry the command text.
 - Browser panes no longer pile up disk cache: each launch empties the HTTP and code caches of every project's browser (Chromium caps neither; one project had 437 MB). Logins, cookies and site data stay. Settings > General > Browser keeps the cache instead

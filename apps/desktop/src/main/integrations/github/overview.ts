@@ -8,12 +8,13 @@ import type {
 import { z } from "zod";
 import { stripAnsi } from "../../agents/status-parser";
 import { createLimiter, mapWithConcurrency } from "../../lib/concurrency";
-import { execFileAsync } from "../../lib/exec-file";
 import { AsyncLruCache } from "../../lib/lru-cache";
 import { parseJson } from "../../lib/parse-json";
 import { checkRollupSchema, ciState, failingChecks } from "./checks";
+import { ghPace, runGh } from "./gh-gateway";
+import { type GhPace, type GhUse, SLOW_FACTOR } from "./gh-pace";
 
-const LIST_LIMIT = "30";
+const LIST_LIMIT = 30;
 // Under the 2 min poll, or every other poll hits the cache and data refreshes at 4 min
 const CACHE_MS = 110_000;
 const GH_TIMEOUT_MS = 20_000;
@@ -39,65 +40,100 @@ export interface GhTarget {
 function gh(
   args: string[],
   { cwd, env }: GhTarget,
-  { timeout, maxBuffer } = { timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER },
+  { timeout, maxBuffer, use }: { timeout?: number; maxBuffer?: number; use?: GhUse } = {},
 ): Promise<string> {
-  return execFileAsync("gh", args, { cwd, env, timeout, maxBuffer }).then((r) => r.stdout);
+  return runGh(args, {
+    cwd,
+    env,
+    timeout: timeout ?? GH_TIMEOUT_MS,
+    maxBuffer: maxBuffer ?? GH_MAX_BUFFER,
+    use: use ?? "action",
+  });
 }
 
-const prListSchema = z.array(
-  z.object({
-    number: z.number(),
-    title: z.string(),
-    url: z.string(),
-    headRefName: z.string(),
-    isDraft: z.boolean().optional(),
-    statusCheckRollup: checkRollupSchema.nullish(),
-  }),
-);
+/** Open PRs with their checks and open issues in one GraphQL call, where gh's two lists took two */
+const REPO_QUERY = `query($owner: String!, $name: String!, $n: Int!) {
+  repository(owner: $owner, name: $name) {
+    hasIssuesEnabled
+    pullRequests(states: OPEN, first: $n, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes { number title url headRefName isDraft
+        commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+          __typename
+          ... on CheckRun { name conclusion detailsUrl }
+          ... on StatusContext { context state targetUrl }
+        } } } } } } }
+    }
+    issues(states: OPEN, first: $n, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes { number title url labels(first: 20) { nodes { name } } }
+    }
+  }
+}`;
 
-const issueListSchema = z.array(
-  z.object({
-    number: z.number(),
-    title: z.string(),
-    url: z.string(),
-    labels: z.array(z.object({ name: z.string() })),
+const nodes = <T extends z.ZodTypeAny>(item: T) => z.object({ nodes: z.array(item) });
+const repoQuerySchema = z.object({
+  data: z.object({
+    repository: z.object({
+      hasIssuesEnabled: z.boolean(),
+      pullRequests: nodes(
+        z.object({
+          number: z.number(),
+          title: z.string(),
+          url: z.string(),
+          headRefName: z.string(),
+          isDraft: z.boolean().optional(),
+          commits: nodes(
+            z.object({
+              commit: z.object({
+                statusCheckRollup: z
+                  .object({ contexts: nodes(checkRollupSchema.element) })
+                  .nullish(),
+              }),
+            }),
+          ),
+        }),
+      ),
+      issues: nodes(
+        z.object({
+          number: z.number(),
+          title: z.string(),
+          url: z.string(),
+          labels: nodes(z.object({ name: z.string() })),
+        }),
+      ),
+    }),
   }),
-);
+});
+
+const OWNER_NAME = /^([^/\s]+)\/([^/\s]+)$/;
 
 type RepoItems = Pick<GitHubOverview, "prs" | "issues">;
 type RepoResult = RepoItems | { failed: "auth" | "other" };
 
-export function parseOverview(
-  prJson: string,
-  issueJson: string,
-  repo: GitHubRepoRef,
-): RepoItems | null {
-  const prs = parseJson(prJson, prListSchema);
-  const issues = parseJson(issueJson, issueListSchema);
-  if (!prs || !issues) return null;
+export function parseOverview(json: string, repo: GitHubRepoRef): RepoItems | null {
+  const read = parseJson(json, repoQuerySchema)?.data.repository;
+  if (!read) return null;
   return {
-    prs: prs.map((p) => ({
+    prs: read.pullRequests.nodes.map((p) => ({
       number: p.number,
       title: p.title,
       url: p.url,
       branch: p.headRefName,
       draft: p.isDraft ?? false,
-      ci: ciState(p.statusCheckRollup ?? []),
+      ci: ciState(p.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []),
       repo,
     })),
-    issues: issues.map((i) => ({
-      number: i.number,
-      title: i.title,
-      url: i.url,
-      labels: i.labels.map((l) => l.name),
-      repo,
-    })),
+    // A repo with issues turned off keeps the ones it had: none are open work
+    issues: read.hasIssuesEnabled
+      ? read.issues.nodes.map((i) => ({
+          number: i.number,
+          title: i.title,
+          url: i.url,
+          labels: i.labels.nodes.map((l) => l.name),
+          repo,
+        }))
+      : [],
   };
 }
-
-/** gh fails on a repo with issues turned off: no issues, not a repo that cannot be read */
-const issuesDisabled = (err: { stderr?: unknown }) =>
-  /has disabled issues/.test(String(err.stderr ?? ""));
 
 /** gh exits 4 when it needs a login; a rejected GH_TOKEN comes back as a plain 401 */
 export function isAuthFailure(err: { code?: unknown; stderr?: unknown }): boolean {
@@ -119,8 +155,8 @@ function isReference(target: GhTarget): Promise<boolean> {
   const args = ["--json", "viewerPermission", "--jq", ".viewerPermission"];
   return referenceCache
     .getOrCompute(target.repo, () =>
-      ghSlot(() => gh(["repo", "view", target.repo, ...args], target)).then((out) =>
-        NO_PUSH.has(out.trim()),
+      ghSlot(() => gh(["repo", "view", target.repo, ...args], target, { use: "poll" })).then(
+        (out) => NO_PUSH.has(out.trim()),
       ),
     )
     .catch(() => false);
@@ -128,28 +164,14 @@ function isReference(target: GhTarget): Promise<boolean> {
 
 /** Open PRs and issues of one repo. Cached: every view of the bar asks */
 function loadRepo(target: GhTarget): Promise<RepoResult> {
-  const list = (kind: "pr" | "issue", fields: string) =>
-    ghSlot(() =>
-      gh(
-        [kind, "list", "--repo", target.repo, "--state", "open"].concat(
-          "--limit",
-          LIST_LIMIT,
-          "--json",
-          fields,
-        ),
-        target,
-      ),
-    );
   const ref = { name: target.repo, folder: target.folder };
+  const [, owner, name] = target.repo.match(OWNER_NAME) ?? [];
+  if (!owner || !name) return Promise.resolve({ failed: "other" });
+  const args = ["api", "graphql", "-f", `query=${REPO_QUERY}`, "-F", `owner=${owner}`];
+  args.push("-F", `name=${name}`, "-F", `n=${LIST_LIMIT}`);
   return overviewCache.getOrCompute(repoKey(target), () =>
-    Promise.all([
-      list("pr", "number,title,url,headRefName,isDraft,statusCheckRollup"),
-      list("issue", "number,title,url,labels").catch((err) => {
-        if (issuesDisabled(err)) return "[]";
-        throw err;
-      }),
-    ])
-      .then(([prs, issues]): RepoResult => parseOverview(prs, issues, ref) ?? { failed: "other" })
+    ghSlot(() => gh(args, target, { use: "poll" }))
+      .then((json): RepoResult => parseOverview(json, ref) ?? { failed: "other" })
       .catch((err): RepoResult => ({ failed: isAuthFailure(err) ? "auth" : "other" })),
   );
 }
@@ -161,19 +183,30 @@ interface PollInput {
   hot: ReadonlySet<string>;
   lastAt: (target: GhTarget) => number | undefined;
   now: number;
+  /** The gateway's read of the rate limit: background polls slow down or pause, the menu never */
+  pace?: GhPace;
 }
 
-/** What one poll asks gh about. Two `gh` calls per repo would be 44 every 2 min on a 22-repo
- *  project, so only repos with a session keep that pace; the rest refresh every 30 min, a few
- *  per poll, oldest first. An open menu asks for all */
-export function dueRepos(targets: GhTarget[], { full, hot, lastAt, now }: PollInput): GhTarget[] {
-  if (full || targets.length === 1) return targets;
-  const hotOnes = targets.filter((t) => hot.has(t.folder)).slice(0, HOT_LIMIT);
+/** What one poll asks gh about. A call per repo would be 22 every 2 min on a 22-repo project, so
+ *  only repos with a session keep that pace; the rest refresh every 30 min, a few per poll,
+ *  oldest first. An open menu asks for all */
+export function dueRepos(
+  targets: GhTarget[],
+  { full, hot, lastAt, now, pace = "normal" }: PollInput,
+): GhTarget[] {
+  if (full) return targets;
+  if (pace === "paused") return [];
+  const slow = pace === "slow" ? SLOW_FACTOR : 1;
   const age = (t: GhTarget) => lastAt(t) ?? 0;
+  const stale = (t: GhTarget, ms: number) => now - age(t) >= ms * slow;
+  if (targets.length === 1) return slow > 1 ? targets.filter((t) => stale(t, CACHE_MS)) : targets;
+  const hotOnes = targets
+    .filter((t) => hot.has(t.folder) && (slow === 1 || stale(t, CACHE_MS)))
+    .slice(0, HOT_LIMIT);
   const cold = targets
-    .filter((t) => !hotOnes.includes(t) && now - age(t) >= COLD_MS)
+    .filter((t) => !hot.has(t.folder) && stale(t, COLD_MS))
     .sort((a, b) => age(a) - age(b))
-    .slice(0, COLD_PER_POLL);
+    .slice(0, slow > 1 ? 1 : COLD_PER_POLL);
   return [...hotOnes, ...cold];
 }
 
@@ -220,6 +253,7 @@ export async function projectOverview(
     hot: new Set(sessions.keys()),
     lastAt: (t) => overviewCache.peek(repoKey(t))?.at,
     now: Date.now(),
+    pace: ghPace(),
   });
   await mapWithConcurrency(due, REPOS_AT_ONCE, loadRepo);
   return mergeOverview(

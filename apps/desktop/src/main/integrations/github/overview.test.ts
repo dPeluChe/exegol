@@ -28,38 +28,61 @@ describe("ciState", () => {
 });
 
 describe("parseOverview", () => {
-  it("maps gh's JSON", () => {
-    const prs = JSON.stringify([
-      {
-        number: 7,
-        title: "Fix",
-        url: "u",
-        headRefName: "fix/x",
-        isDraft: true,
-        statusCheckRollup: [
-          {
-            name: "tests",
-            conclusion: "FAILURE",
-            detailsUrl: "https://github.com/o/r/actions/runs/123/job/4",
+  const answer = (issuesOn: boolean) =>
+    JSON.stringify({
+      data: {
+        repository: {
+          hasIssuesEnabled: issuesOn,
+          pullRequests: {
+            nodes: [
+              {
+                number: 7,
+                title: "Fix",
+                url: "u",
+                headRefName: "fix/x",
+                isDraft: true,
+                commits: {
+                  nodes: [
+                    {
+                      commit: {
+                        statusCheckRollup: {
+                          contexts: {
+                            nodes: [
+                              { __typename: "CheckRun", name: "tests", conclusion: "FAILURE" },
+                              { __typename: "StatusContext", context: "ci", state: "SUCCESS" },
+                            ],
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+              { number: 8, title: "New", url: "w", headRefName: "b", commits: { nodes: [] } },
+            ],
           },
-        ],
+          issues: {
+            nodes: [{ number: 9, title: "Bug", url: "v", labels: { nodes: [{ name: "bug" }] } }],
+          },
+        },
       },
-    ]);
-    const issues = JSON.stringify([
-      { number: 9, title: "Bug", url: "v", labels: [{ name: "bug" }] },
-    ]);
-    const overview = parseOverview(prs, issues, { name: "o/r", folder: "api" });
+    });
+
+  it("maps the GraphQL answer, PRs and issues from one call", () => {
+    const overview = parseOverview(answer(true), { name: "o/r", folder: "api" });
     expect(overview?.prs[0]).toMatchObject({
       branch: "fix/x",
       draft: true,
       ci: "failing",
       repo: { name: "o/r", folder: "api" },
     });
+    expect(overview?.prs[1]).toMatchObject({ draft: false, ci: "none" });
     expect(overview?.issues[0]).toMatchObject({ labels: ["bug"], repo: { folder: "api" } });
   });
 
-  it("gives null on anything else", () => {
-    expect(parseOverview("oops", "[]", { name: "o/r", folder: "" })).toBeNull();
+  it("lists no issues for a repo that turned them off, and null on anything else", () => {
+    expect(parseOverview(answer(false), { name: "o/r", folder: "" })?.issues).toEqual([]);
+    expect(parseOverview("oops", { name: "o/r", folder: "" })).toBeNull();
   });
 });
 
@@ -121,6 +144,16 @@ describe("gh load", () => {
     expect(dueRepos(targets, { ...base, hot: many, lastAt: fresh }).length).toBeLessThan(
       targets.length,
     );
+  });
+
+  it("slows background polls near the rate limit and pauses them past it; the menu still asks", () => {
+    const hot = new Set(["r5"]);
+    const recent = () => base.now - 3 * MIN;
+    expect(dueRepos(targets, { ...base, hot, lastAt: recent, pace: "slow" })).toEqual([]);
+    expect(dueRepos(targets, { ...base, now: 3 * base.now, hot, pace: "slow" })).toHaveLength(2);
+    expect(dueRepos(targets, { ...base, hot, pace: "paused" })).toEqual([]);
+    expect(dueRepos(targets.slice(0, 1), { ...base, pace: "paused" })).toEqual([]);
+    expect(dueRepos(targets, { ...base, full: true, pace: "paused" })).toHaveLength(22);
   });
 
   it("refreshes the coldest repos first, once they pass 30 min", () => {
