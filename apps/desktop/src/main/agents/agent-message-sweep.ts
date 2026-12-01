@@ -5,7 +5,7 @@ import { logger } from "../lib/logger";
 import { getNotificationBus } from "../notifications/bus";
 import { isEchoingInjection } from "./agent-message-injection";
 import { draftNote, type HoldReason, holdReason, queuedAgentIds } from "./agent-message-queue";
-import { MESSAGE_DEPTH_CAP } from "./message-chain";
+import { CHAIN_WINDOW_MINUTES, MESSAGE_DEPTH_CAP } from "./message-chain";
 
 // Delivery waits for a turn boundary, but only providers with hooks (claude,
 // codex) reliably emit one — opencode's TUI produces nothing the scraper
@@ -57,7 +57,7 @@ const NOTICE: Partial<Record<HoldReason, { reason: string; body: string }>> = {
     body: "Answer the dialog in its terminal to let it through",
   },
   chain: {
-    reason: `A message waits: agents woke each other ${MESSAGE_DEPTH_CAP} times without you`,
+    reason: `A message waits: agents woke each other over ${MESSAGE_DEPTH_CAP} times in ${CHAIN_WINDOW_MINUTES} minutes without you`,
     body: "Write in its terminal or chat to let it through",
   },
 };

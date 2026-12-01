@@ -1,4 +1,4 @@
-import { MESSAGE_DEPTH_CAP } from "../agents/message-chain";
+import { CHAIN_WINDOW_MINUTES, MESSAGE_DEPTH_CAP } from "../agents/message-chain";
 import {
   BROWSER_READ_TOOLS,
   BROWSER_TOOL_DEFS,
@@ -93,8 +93,9 @@ const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
       "user. Set expects_reply=false on closing messages so the exchange can END instead " +
       "of ping-ponging forever. Pass request_id (any unique string you make up) so that " +
       "retrying after a timeout can never deliver the same message twice. After " +
-      `${MESSAGE_DEPTH_CAP} messages that woke sessions one after another with no word from the ` +
-      "person, the next waits in the queue (held_by says why) until the person writes there. " +
+      `more than ${MESSAGE_DEPTH_CAP} messages that woke sessions one after another within ` +
+      `${CHAIN_WINDOW_MINUTES} minutes with no word from the person, the next waits in the queue ` +
+      "(held_by says why) until the person writes there. " +
       "Returns {messageId, status: delivered|queued_for_next_turn_boundary, held_by?, duplicate?}.",
     inputSchema: {
       type: "object",
