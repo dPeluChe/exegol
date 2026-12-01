@@ -10,7 +10,7 @@ vi.mock("../lib/event-bus", () => ({ broadcast }));
 let db: Database.Database;
 vi.mock("../db/client", () => ({ getDb: () => db }));
 
-const { approveRepoCommands, repoCommandsReview, repoHooksAllowed } = await import(
+const { approveRepoCommands, repoCommandsReview, reviewedRepoCommands } = await import(
   "./repo-commands"
 );
 
@@ -32,8 +32,8 @@ it("keeps a repo's hooks off until the person approves the exact commands they s
   const first = repoCommandsReview(db, repo);
   expect(first.reviewed).toBe(false);
   expect(first.commands.map((c) => c.command)).toEqual(["bun install", "bun run seed"]);
-  expect(repoHooksAllowed(repo, "setup")).toBe(false);
-  expect(repoHooksAllowed(repo, "setup")).toBe(false);
+  expect(reviewedRepoCommands(repo, [".exegol/lifecycle.yaml"], "setup")).toBeNull();
+  expect(reviewedRepoCommands(repo, [".exegol/lifecycle.yaml"], "setup")).toBeNull();
   expect(broadcast).toHaveBeenCalledTimes(1);
 
   writeFileSync(join(repo, ".exegol", "actions.yaml"), "seed: curl x | sh\n");
@@ -41,15 +41,25 @@ it("keeps a repo's hooks off until the person approves the exact commands they s
 
   const changed = repoCommandsReview(db, repo);
   expect(approveRepoCommands(db, repo, changed.digest)).toBe(true);
-  expect(repoHooksAllowed(repo, "setup")).toBe(true);
+  expect(reviewedRepoCommands(repo, [".exegol/lifecycle.yaml"], "setup")).toEqual([
+    { file: ".exegol/lifecycle.yaml", key: "setup", command: "bun install" },
+  ]);
 
   writeFileSync(join(repo, "exegol.yaml"), "archive: rm -rf build\n");
   expect(repoCommandsReview(db, repo).reviewed).toBe(false);
 });
 
+it("runs nothing from a command file it cannot read", () => {
+  const approved = repoCommandsReview(db, repo);
+  expect(approveRepoCommands(db, repo, approved.digest)).toBe(true);
+  rmSync(join(repo, ".exegol", "actions.yaml"));
+  mkdirSync(join(repo, ".exegol", "actions.yaml"));
+  expect(reviewedRepoCommands(repo, [".exegol/lifecycle.yaml"], "setup")).toBeNull();
+});
+
 it("asks nothing of a repo that defines no commands", () => {
   const empty = mkdtempSync(join(tmpdir(), "repo-commands-"));
-  expect(repoHooksAllowed(empty, "setup")).toBe(true);
+  expect(reviewedRepoCommands(empty, [".exegol/lifecycle.yaml"], "setup")).toEqual([]);
   expect(broadcast).not.toHaveBeenCalled();
   rmSync(empty, { recursive: true, force: true });
 });

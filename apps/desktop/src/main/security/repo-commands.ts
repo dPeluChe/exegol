@@ -24,22 +24,19 @@ export const REPO_COMMAND_FILES = [
 
 const REVIEWED_KEY = "repo_commands_reviewed";
 
-function readText(path: string): string | null {
-  try {
-    return readFileSync(path, "utf-8");
-  } catch {
-    return null;
-  }
-}
-
-/** Read fresh on every call: an approval holds for the exact commands, so a cache could run stale ones */
-export function readRepoCommands(folder: string): RepoCommand[] {
+/** Null when a file exists but cannot be read: the review then fails closed */
+export function readRepoCommands(folder: string): RepoCommand[] | null {
   const commands: RepoCommand[] = [];
   let lifecycleSeen = false;
   for (const file of REPO_COMMAND_FILES) {
     if (file === ".exegol/lifecycle.yml" && lifecycleSeen) continue;
-    const content = readText(join(folder, file));
-    if (content === null) continue;
+    let content: string;
+    try {
+      content = readFileSync(join(folder, file), "utf-8");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
+      return null;
+    }
     if (file === ".exegol/lifecycle.yaml") lifecycleSeen = true;
     for (const [key, command] of parseFlatConfig(content)) commands.push({ file, key, command });
   }
@@ -63,11 +60,15 @@ export interface RepoCommandsReview {
   reviewed: boolean;
 }
 
+function approvedDigest(db: Database.Database, folder: string): string | undefined {
+  return getJsonSetting<Record<string, string>>(db, REVIEWED_KEY, {})[folderKey(folder)];
+}
+
 export function repoCommandsReview(db: Database.Database, folder: string): RepoCommandsReview {
-  const commands = readRepoCommands(folder);
+  const commands = readRepoCommands(folder) ?? [];
   const digest = commandsDigest(commands);
-  const approved = getJsonSetting<Record<string, string>>(db, REVIEWED_KEY, {})[folderKey(folder)];
-  return { commands, digest, reviewed: commands.length === 0 || approved === digest };
+  const reviewed = commands.length === 0 || approvedDigest(db, folder) === digest;
+  return { commands, digest, reviewed };
 }
 
 /** Approves what the person saw: a file changed since then is refused, never approved unseen */
@@ -76,7 +77,8 @@ export function approveRepoCommands(
   folder: string,
   digest: string,
 ): boolean {
-  if (commandsDigest(readRepoCommands(folder)) !== digest) return false;
+  const commands = readRepoCommands(folder);
+  if (!commands || commandsDigest(commands) !== digest) return false;
   const all = getJsonSetting<Record<string, string>>(db, REVIEWED_KEY, {});
   all[folderKey(folder)] = digest;
   setJsonSetting(db, REVIEWED_KEY, all);
@@ -85,21 +87,33 @@ export function approveRepoCommands(
 
 const asked = new Set<string>();
 
-/** Gate for the hooks a repo runs by itself. Unreviewed: skipped, and the person is asked once
- *  per set of commands per launch */
-export function repoHooksAllowed(folder: string, label: string): boolean {
-  let review: RepoCommandsReview;
-  try {
-    review = repoCommandsReview(getDb(), folder);
-  } catch {
-    return false;
+/** The commands of `files` from ONE read of the folder, only when that whole read is what the
+ *  person approved: what runs is what was checked. Null: unreviewed or unreadable, skip */
+export function reviewedRepoCommands(
+  folder: string,
+  files: readonly string[],
+  label: string,
+): RepoCommand[] | null {
+  const commands = readRepoCommands(folder);
+  if (!commands) {
+    logger.warn(`[RepoCommands] ${label} skipped: the repo's command files could not be read`);
+    return null;
   }
-  if (review.reviewed) return true;
+  const wanted = commands.filter((c) => files.includes(c.file));
+  if (wanted.length === 0) return [];
+  const digest = commandsDigest(commands);
+  let approved: string | undefined;
+  try {
+    approved = approvedDigest(getDb(), folder);
+  } catch {
+    return null;
+  }
+  if (approved === digest) return wanted;
   logger.warn(`[RepoCommands] ${label} skipped: the repo's commands are not reviewed`);
-  const once = `${folderKey(folder)}\u0000${review.digest}`;
+  const once = `${folderKey(folder)}\u0000${digest}`;
   if (!asked.has(once)) {
     asked.add(once);
     broadcast("repo:commands-review", { folder });
   }
-  return false;
+  return null;
 }

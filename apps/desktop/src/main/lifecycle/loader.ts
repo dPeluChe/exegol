@@ -7,13 +7,13 @@
  */
 
 import { exec } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { hookShell } from "../agents/shell-path";
 import { parseFlatConfig } from "../lib/flat-config";
 import { logger } from "../lib/logger";
 import { inspectCommand } from "../security/command-guard";
-import { repoHooksAllowed } from "../security/repo-commands";
+import { reviewedRepoCommands } from "../security/repo-commands";
+
+const LIFECYCLE_FILES = [".exegol/lifecycle.yaml", ".exegol/lifecycle.yml"] as const;
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -50,43 +50,30 @@ function markSetupRan(projectPath: string): void {
 
 // ─── Loader ────────────────────────────────────────────────────────────────
 
-/** .exegol/lifecycle.yaml, read fresh: what runs must be what the person reviewed. Null when
- *  missing, without keys, or not reviewed (`repoHooksAllowed`) */
+/** .exegol/lifecycle.yaml (or .yml), only as the person reviewed it. Null when missing, without
+ *  keys, unreviewed or unreadable */
 export function loadLifecycleConfig(projectPath: string, label: string): LifecycleConfig | null {
-  const dir = join(projectPath, ".exegol");
-  const yamlPath = existsSync(join(dir, "lifecycle.yaml"))
-    ? join(dir, "lifecycle.yaml")
-    : existsSync(join(dir, "lifecycle.yml"))
-      ? join(dir, "lifecycle.yml")
-      : null;
-  if (!yamlPath) return null;
-
-  let result: LifecycleConfig | null = null;
-  try {
-    const content = readFileSync(yamlPath, "utf-8");
-    result = parseLifecycleYaml(content);
-  } catch (err) {
-    logger.warn("[Lifecycle] Failed to read lifecycle config:", err);
-  }
-  if (!result || !repoHooksAllowed(projectPath, label)) return null;
-  return result;
+  const commands = reviewedRepoCommands(projectPath, LIFECYCLE_FILES, label);
+  if (!commands?.length) return null;
+  return lifecycleFromEntries(commands.map((c) => [c.key, c.command]));
 }
 
 /**
  * Simple line-based parser for flat key:value YAML.
  * Supports comments (#), quoted values, and trailing comment stripping.
  */
-export function parseLifecycleYaml(content: string): LifecycleConfig | null {
+export const parseLifecycleYaml = (content: string): LifecycleConfig | null =>
+  lifecycleFromEntries(parseFlatConfig(content));
+
+function lifecycleFromEntries(entries: Array<[string, string]>): LifecycleConfig | null {
   const config: LifecycleConfig = {};
   let hasKeys = false;
-
-  for (const [rawKey, value] of parseFlatConfig(content)) {
+  for (const [rawKey, value] of entries) {
     const canonicalKey = KEY_ALIASES[rawKey.toLowerCase()];
     if (!canonicalKey) continue;
     config[canonicalKey] = value;
     hasKeys = true;
   }
-
   return hasKeys ? config : null;
 }
 

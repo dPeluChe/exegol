@@ -2,13 +2,10 @@
 // Inspired by Orca's hook system: setup/archive scripts per project.
 
 import { exec } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { hookShell } from "../agents/shell-path";
-import { parseFlatConfig } from "../lib/flat-config";
 import { logger } from "../lib/logger";
 import { inspectCommand } from "../security/command-guard";
-import { repoHooksAllowed } from "../security/repo-commands";
+import { reviewedRepoCommands } from "../security/repo-commands";
 
 const HOOK_TIMEOUT_MS = 120_000; // 2 minutes
 
@@ -17,20 +14,13 @@ interface ProjectHooks {
   archive?: string; // Runs before worktree deletion
 }
 
-/** exegol.yaml's `setup` and `archive`, read fresh and only once the person reviewed them */
+/** exegol.yaml's `setup` and `archive`, only as the person reviewed them */
 function parseProjectHooks(projectPath: string, label: string): ProjectHooks | null {
-  let content: string;
-  try {
-    content = readFileSync(join(projectPath, "exegol.yaml"), "utf-8");
-  } catch {
-    return null;
-  }
   const hooks: ProjectHooks = {};
-  for (const [key, value] of parseFlatConfig(content)) {
-    if (key === "setup" || key === "archive") hooks[key] = value;
+  for (const c of reviewedRepoCommands(projectPath, ["exegol.yaml"], label) ?? []) {
+    if (c.key === "setup" || c.key === "archive") hooks[c.key] = c.command;
   }
-  if (!hooks.setup && !hooks.archive) return null;
-  return repoHooksAllowed(projectPath, label) ? hooks : null;
+  return hooks.setup || hooks.archive ? hooks : null;
 }
 
 /**
