@@ -24,10 +24,10 @@ import { type QuietAgent, QuietControls } from "../common/QuietControls";
 import { SessionAlias } from "../common/SessionAlias";
 import { WatchToggle } from "../common/WatchToggle";
 import { PaneDragHandle } from "../workspace/PaneDragHandle";
+import { BranchMenu } from "./BranchMenu";
 import { CliUpdateControl } from "./CliUpdateControl";
 import { FollowUpControl } from "./FollowUpControl";
 import { MainSessionControl } from "./MainSessionControl";
-import { PrWatchControl } from "./PrWatchControl";
 import { TurnChangesChip } from "./TurnChanges";
 
 interface TerminalToolbarProps {
@@ -83,16 +83,17 @@ export function TerminalToolbar({
         <McpStatusIndicator agentId={agent.id} accessMode={accessMode} />
       )}
       {isolationMode && <IsolationModeBadge mode={isolationMode} branchName={branchName} />}
-      {branchName && (
-        <span
-          className="flex min-w-0 items-center gap-1 text-[9px] text-text-secondary"
-          title={`Branch: ${branchName}`}
-        >
-          <GitBranch className="h-2.5 w-2.5 shrink-0 text-accent/80" />
-          <span className="max-w-36 truncate">{branchName}</span>
-        </span>
+      {branchName || dirtyCount > 0 || agent?.prWatch ? (
+        <BranchMenu
+          agent={agent ?? null}
+          branchName={branchName ?? null}
+          dirtyCount={dirtyCount}
+          repoUrl={repoUrl}
+          onOpenInPane={onOpenRepo}
+        />
+      ) : (
+        repoUrl && <RepoLink url={repoUrl} onOpenInPane={onOpenRepo} />
       )}
-      {repoUrl && <RepoLink url={repoUrl} onOpenInPane={onOpenRepo} />}
       {onToggleFiles && (
         <button
           type="button"
@@ -110,14 +111,6 @@ export function TerminalToolbar({
           <FolderTree className="h-2.5 w-2.5" />
           <ChipLabel>Files</ChipLabel>
         </button>
-      )}
-      {dirtyCount > 0 && (
-        <span
-          className="rounded bg-yellow-500/15 px-1 py-0.5 text-[9px] tabular-nums text-yellow-400"
-          title={`${dirtyCount} uncommitted file${dirtyCount === 1 ? "" : "s"}`}
-        >
-          ±{dirtyCount}
-        </span>
       )}
       {accessMode && accessMode !== "write" && <AccessModeBadge mode={accessMode} />}
       <TerminalViewToggle viewMode={viewMode} onToggle={onToggleView} />
@@ -360,7 +353,6 @@ function SessionControls({ agent }: { agent: QuietAgent }) {
         <>
           <QuietControls agent={agent} className="py-0 text-[9px]" />
           <MainSessionControl agentId={agent.id} />
-          <PrWatchControl agent={agent} />
           <CliUpdateControl agentId={agent.id} />
           <TurnChangesChip agentId={agent.id} />
         </>
