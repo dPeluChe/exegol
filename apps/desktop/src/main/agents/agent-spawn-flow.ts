@@ -330,7 +330,8 @@ export function buildPtyInvocation(
     if (claudeHooksFile) env[HOOKS_FILE_ENV] = claudeHooksFile;
     if (mcpToken) {
       env.EXEGOL_MCP_TOKEN = mcpToken;
-      env[SESSION_ALIAS_ENV] = mcpToken;
+      // Only Gemini strips the TOKEN name; elsewhere a second copy only widens who can read it
+      if (agent.cliType === "gemini") env[SESSION_ALIAS_ENV] = mcpToken;
     }
   }
 

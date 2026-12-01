@@ -743,7 +743,9 @@ Left:
 1. Devin and Antigravity: not measured (Devin showed nothing in the probe; agy is not run from
    here). Same probe: two sessions in one folder, each with its own token in the env.
 2. Gemini live: two sessions in one trusted folder, each reaches Exegol as itself.
-3. Then close the forgery hole (was T182.1): `ppid` is client-supplied, so `resolveContext` can
+3. Continue in a shell (`agents-resume.ts`) writes `opencode -s <id>` without `--standalone` and a
+   typed CLI has no session token: out of scope for now, decide whether to wire it.
+4. Then close the forgery hole (was T182.1): `ppid` is client-supplied, so `resolveContext` can
    take the identity of a sibling whose CLI pid the caller names (access capped at its own
    token). Once every wired CLI carries its own token, require `resolveByParentPid` to land inside
    the token's own bindings and delete the fallback, the multi-binding registry, the `ps` walk and
