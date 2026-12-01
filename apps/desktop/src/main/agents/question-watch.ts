@@ -3,7 +3,11 @@ import type Database from "libsql";
 import { logger } from "../lib/logger";
 import { getNotificationBus } from "../notifications/bus";
 import { getPtyHost } from "../terminal/pty-host";
-import { isAgentAwaitingApproval, setAgentAwaitingApproval } from "./agent-message-queue";
+import {
+  approvalStamp,
+  isAgentAwaitingApproval,
+  setAgentAwaitingApproval,
+} from "./agent-message-queue";
 import { lastAgentOutput } from "./agent-message-sweep";
 import { questionStep, type Watched } from "./question-step";
 import { broadcastAgentStatus } from "./spawn-env";
@@ -18,7 +22,6 @@ type Row = {
   project_id: string;
   cli_type: string;
   status: AgentStatus;
-  current_step: string | null;
   muted: number | null;
 };
 
@@ -27,7 +30,7 @@ const watched = new Map<string, Watched>();
 function liveSessions(db: Database.Database): Row[] {
   return db
     .prepare(
-      `SELECT id, project_id, cli_type, status, current_step, muted FROM agents
+      `SELECT id, project_id, cli_type, status, muted FROM agents
        WHERE archived_at IS NULL AND suspended_at IS NULL AND cli_type != 'shell'
          AND status IN ('running', 'idle', 'waiting_input')`,
     )
@@ -49,8 +52,11 @@ function push(row: Row, status: AgentStatus, step: string, needsAttention: boole
 function alert(db: Database.Database, row: Row, state: Watched, dialog: ScreenDialog): void {
   const shape = `${dialog.picked ? "picker" : "list"}, ${dialog.options.length} option(s)${dialog.question ? ", a question" : ""}`;
   logger.info(`[QuestionWatch] ${row.id} ${row.cli_type} question on screen (${shape})`);
-  state.movedStatus = row.status !== "waiting_input";
-  if (state.movedStatus) writeAgentStatus(db, row.id, "waiting_input", ASKED_STEP);
+  // A picker replaced by another keeps the status move of the first
+  if (row.status !== "waiting_input") {
+    state.movedStatus = true;
+    writeAgentStatus(db, row.id, "waiting_input", ASKED_STEP);
+  }
   getNotificationBus().emit({
     type: "agent:attention",
     title: "Agent needs your attention",
@@ -60,21 +66,23 @@ function alert(db: Database.Database, row: Row, state: Watched, dialog: ScreenDi
     at: Date.now(),
   });
   push(row, "waiting_input", ASKED_STEP, true);
+  state.stamp = approvalStamp(row.id);
 }
 
-/** The flag this watch raised goes with the dialog, also for a session that was already waiting:
- *  a status push alone keeps it while the session stays in waiting_input */
+/** The flag this watch raised goes with the dialog, also for a session that was already waiting
+ *  (a status push alone keeps it there); one a hook raised since stays. The sweep then delivers */
 function release(db: Database.Database, row: Row, state: Watched): void {
   const moved = state.movedStatus;
   state.movedStatus = false;
-  setAgentAwaitingApproval(row.id, false);
+  const own = approvalStamp(row.id) === state.stamp;
+  state.stamp = undefined;
   logger.info(`[QuestionWatch] ${row.id} ${row.cli_type} question left the screen`);
+  if (!own) return;
+  setAgentAwaitingApproval(row.id, false);
   if (moved && row.status === "waiting_input") {
     writeAgentStatus(db, row.id, "running", ANSWERED_STEP);
     push(row, "running", ANSWERED_STEP, false);
-    return;
   }
-  push(row, row.status, row.current_step ?? "", false);
 }
 
 /** CLIs ask in their own screen, most with no hook for it: the picker itself is the signal.
