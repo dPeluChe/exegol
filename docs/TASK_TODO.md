@@ -32,11 +32,26 @@
 
 Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 
-**After, to decide** (Antonio, once A and B are moving and the reviewer's resource and feature
-proposals are in): what stays of Pipelines, Parallel Runs, QA Tests and Prompts (T213); Ollama and
-project search (T226); the next large feature (T208 database, T207 Docker, T206 API client, T203
-Simulator). Then C: T181 retention, T227 resumes under load, T175.4 claims (in T165), T183.2
-background opt-in.
+**After, to decide** (Antonio, once A and B are moving):
+- T213: hide Pipelines, Parallel Runs, QA Tests and Prompts by default, data and a way back kept
+  (S), or remove them (M, dependencies and migrations); 0 rows on one DB is not proof of no use
+- T226: Ollama and project search, wire or remove
+- The next large feature. Reviewer's order (use is a guess, no telemetry): T228 Views phase 2 (notes
+  on a capture to a session, M), T207 Docker (status, logs, ports, M), T208 database starting with
+  read-only SQLite (M, L in full), T230 scheduler UI for the Commander (M), T203 Simulator as a
+  limited prototype first (L, private API), T206 API client starting with `.http` files (L)
+
+**C. Resources and performance** (exegolreviewer's proposals, 2026-12-01; estimates, not benchmarks)
+- T185.10 git and PR polls: refresh on turn end, commit and push, share state per repo, PR every 2-5
+  min, pause hidden panes and an unfocused window (M, medium-high with many panes)
+- T227: instrument the startup recovery block first (S), then C2 resumes under load (S-M) or C3
+  resume only what is on screen, pinned and the Commander (M, changes behaviour)
+- T227 D3: move third-party stdio MCP servers to the projects that use them (Edit project > MCP); they
+  held 4.9 GB on 2026-11-12. A setting to review, then verify live
+- T213 Company: `deskFacts` dirty by event instead of git, lsof and ps every 60 s; transcript parsing
+  off the main thread; cap the chat history in the renderer (M-L, profile first)
+- T185.8 replay of visible panes (up to 8 MB, ~285 ms each) or renderer-acked flow control (M-L)
+- Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
 
 > **Docs to review before Wave 3 design** (merged with PR #82, pending review, Antonio 2026-08-11):
 > `docs/ARCHITECTURE/COUNCIL_BASE.md` (council mode, backs the parked T188/T189)
@@ -451,6 +466,9 @@ Phase 1 is built (2026-11-18): the Views pane, routes from page files, sitemap a
 
 A reboot brought back 65 sessions in two minutes: no errors, but the main process blocked twice and 13 shells timed out on their ready marker. Exegol's MCP is one server with a 17 MB bridge per session (0.8 GB of about 16 GB of own memory under the sidecar); the third-party stdio servers each session starts hold 4.9 GB. C1 is done (2026-11-12); the rest wait for Antonio's decisions.
 - C2: hold resumes while the machine's load is above a limit
+- Startup recovery after a reboot (2026-12-01, 72 sessions): `[Main] event loop blocked for 4.1s` during
+  `[Recovery] done in 5131ms`, and the resumes took 154 s. Log each recovery stage's time (counts only,
+  no commands) so a block points at its stage before choosing C2 or C3
 - C3 (decision): a restart resumes only what is on screen, the pinned sessions and the Commander; the rest on demand
 - D3 done (2026-11-12): Edit project > MCP. Left: verify live that a strict session leaves out plugin servers and claude.ai connectors, and whether other CLIs can take a list
 - D4 done (2026-11-12): Processes by session in Monitor > Resources. Left: see it live with real MCP servers named
@@ -534,7 +552,6 @@ Moved here from T185 on 2026-12-01 (apply only if search is kept):
     - Polls keep running while the window is unfocused and hidden tabs stay mounted (panes of a
       hidden kept project already stop: `shown` from `ProjectScope`, 2026-10-21): wire
       TanStack `focusManager` to window blur/focus and `enabled: isVisible` on pane queries
-    - `FloatingBrowser` polls `agents.list` every 5s (shared key makes it win over 30s)
 
 **Left from the PR simplify pass** (P2)
 16. **Settings defined three times**: the `Settings` type, `settingsSchema` defaults and
