@@ -162,6 +162,7 @@ Audit (2026-10-27, real DB read-only): only History (288 sessions) and Scoring (
 use; Prompts, Memory, Pipelines, Parallel Runs, QA Tests, Token Usage and Budgets have 0 rows,
 Knowledge is initialized in no project. Every section is filtered by the active project. All renderer
 tRPC calls resolve; no section has a renderer test (backend tests exist for most).
+Memory and Knowledge were retired for notes since (T217, 0.6.0): only the other sections are left to decide.
 - [ ] Fix: the Skills enable switch has no effect (`skills_state` is never read at spawn,
   `skills.getEnabledForSpawn` unused; `SpawnOptions.tsx` lists every available skill)
 - [ ] Fix: `budgets.delete` has no UI (budgets warn since `tokens/budget-check.ts`; `hardStop`
@@ -352,6 +353,7 @@ the keyboard during a `spark pull all` (only a reboot fixed it). Items 1-5 and 7
    queue
 
 ### T201: Local voice dictation `added: 2026-10-07`
+> Absorbed T214 (dictation accuracy) on 2026-12-01; speech out is T222.
 **Priority**: P1 | **Effort**: L | **Source**: user request 2026-10-07. Speech to text that runs
 on the machine (no audio leaves it), typed into the focused pane.
 
@@ -371,6 +373,13 @@ Phases 1 (models + storage) and 2 (dictation) and the scoped global hooks shippe
      no sherpa-onnx support found. Its numbers are its own. Bench it on T214's clips before adding
      it. Gradium's speech to text is a cloud API, and dictation stays on the machine
 
+#### Accuracy (was T214, `added: 2026-11-05`, merged 2026-12-01)
+**Priority**: P2 | **Effort**: M | **Source**: read of Infatoshi/phonon (GPL-3.0, a dictation app, unrelated to Gradium's Phonon TTS or Fermion's Phonon-2) and anomalyco/hex (MIT). Their numbers are theirs, unverified. First correct about 30 clips with `scripts/dictation-review.ts`: without references none of this can be measured.
+- [ ] Silero VAD through sherpa-onnx's `Vad` instead of the fixed `SPEECH_RMS` gate in `phrases.ts`, against an adaptive floor + 12 dB; bench both on clips attenuated by 12 dB. Keep the phrase cuts: whole-clip decoding lost text on long clips
+- [ ] "Heard as" aliases after decoding, in `cleanDictation` and the vocabulary settings, for models with no vocabulary path (Whisper, Canary, Nemotron); `parseVocabulary` treats `,` `/` `:` as spaces, so it needs its own syntax
+- [ ] Raw capture test: `capture.ts` turns on echo cancellation, noise suppression and auto gain. Record raw and processed pairs behind a dev flag; `SPEECH_RMS` assumes auto gain
+- Skipped, with reasons in `docs/TASK_COMPLETED/2611.md`: Metal/GGUF, CoreML, more threads, LLM refiner, full pass at stop
+
 ### T231: Agent browser leftovers `added: 2026-10-05`
 **Priority**: P2 | **Effort**: S-M each | **Source**: `feat/agent-browser` (2026-10-05); was a section
 of the Priority Order until 2026-12-01. Its live checks are under Verify live.
@@ -384,6 +393,20 @@ of the Priority Order until 2026-12-01. Its live checks are under Verify live.
   is allowed, or a CSP.
 - Clear a project's partition (cookies, storage) when the project is deleted.
 - Follower views of the floating Sizes compare are not registered (only the leading one).
+
+### T232: Question watch sees a question on an idle Codex `added: 2026-12-01`
+**Priority**: P1 | **Effort**: S | **Source**: live, 2026-12-01. A Codex session with an empty chat
+logged `[QuestionWatch] ... codex question on screen` 7 s after it started and never logged the
+question leaving, so an `agent_send` to it waited 10 minutes as `held_by: approval` until the person
+typed "hola"; the delivery then logged `not submitted: no turn started after 2 extra Enter` although
+Codex answered. Nothing was on screen for the person.
+- [ ] Log the shape of what `readScreenDialog` matched (option count, picked row from the bottom,
+  plain list or picker, never the text) so the next case can be read
+- [ ] Suspect: rows left by a menu Codex draws at start (update prompt) in its inline viewport, read
+  as a picker (`PICKED` takes `›`, Codex's own prompt glyph). Reproduce on a fresh Codex start
+- [ ] A question that a CLI reporting its own status (OSC 7501, hooks) contradicts by staying at its
+  prompt should expire instead of holding the queue until the next turn
+- [ ] Check why the submit watch missed Codex's turn start after the paste (`watchSubmit`)
 
 ---
 
@@ -443,20 +466,11 @@ Moved here from T185 on 2026-12-01 (apply only if search is kept):
 - (was T185.13) **Indexer ignores `.gitignore`** (#6): `walkDir` (`project-indexer.ts`) only applies its own
     exclude list. Symlinks are no longer followed (fe7e264). Use git-aware enumeration.
 
-### T214: Dictation accuracy, ideas from phonon and hex `added: 2026-11-05`
-**Priority**: P2 | **Effort**: M | **Source**: read of Infatoshi/phonon (GPL-3.0, a dictation app, unrelated to Gradium's Phonon TTS or Fermion's Phonon-2) and anomalyco/hex (MIT). Their numbers are theirs, unverified. First correct about 30 clips with `scripts/dictation-review.ts`: without references none of this can be measured.
-- [ ] Silero VAD through sherpa-onnx's `Vad` instead of the fixed `SPEECH_RMS` gate in `phrases.ts`, against an adaptive floor + 12 dB; bench both on clips attenuated by 12 dB. Keep the phrase cuts: whole-clip decoding lost text on long clips
-- [ ] "Heard as" aliases after decoding, in `cleanDictation` and the vocabulary settings, for models with no vocabulary path (Whisper, Canary, Nemotron); `parseVocabulary` treats `,` `/` `:` as spaces, so it needs its own syntax
-- [ ] Raw capture test: `capture.ts` turns on echo cancellation, noise suppression and auto gain. Record raw and processed pairs behind a dev flag; `SPEECH_RMS` assumes auto gain
-- Skipped, with reasons in `docs/TASK_COMPLETED/2611.md`: Metal/GGUF, CoreML, more threads, LLM refiner, full pass at stop
-
 ### T216: Follow-ups from Grok, Cursor and GitHub sub repos `added: 2026-11-05`
 
 - [ ] One trait table for TUI CLIs in `packages/shared/src/types/agent.ts`: `SKIP_PARSING`, `INTERACTIVE_CLI_TYPES` and `CANVAS_ONLY_CLI_TYPES` are kept by hand
 - [ ] Grok and Cursor, once tried in a live session: release source, interrupt key, model roles, Cursor history, MCP
-- [ ] GitHub token in Settings: `apikey_github` is read but nothing saves it, and PR watch and agents never get `GH_TOKEN`
 - [ ] `listIssues` (Tasks section) reads only the root remote
-- [ ] One `gh api graphql` query per poll instead of two `gh` processes per repo
 - [ ] Inner repos: a new session from an ended pane whose worktree row is gone starts at the project root; `beforeAgent` reads the root while teardown reads the repo
 
 ---
@@ -1254,6 +1268,9 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
   serves all) and background worktree deletion: removing a `node_modules` tree synchronously
   blocked Orca's IPC 8-35s
 
+- (was T216, moved 2026-12-01) GitHub token in Settings: `apikey_github` is read but nothing saves it, and PR watch and agents never get `GH_TOKEN`
+- (was T216, moved 2026-12-01) One `gh api graphql` query per poll instead of two `gh` processes per repo
+
 **Likely files**
 - New: `apps/desktop/src/main/integrations/*`, migration (pr_links table)
 - `apps/desktop/src/main/ipc/procedures/github.ts`, `GitPane.tsx`, `SmartGitAction.tsx`, settings UI
@@ -1280,7 +1297,7 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
   (agents cannot call tools outside their own MCP config). Rebuild on `@modelcontextprotocol/sdk`
   when there is a real consumer (e.g. a pipeline step calling a tool without an agent).
 - **Orphaned tRPC procedures** (in `preload/capabilities.json`, no caller in `apps/desktop/src`, scan 2026-09-29):
-  - Decided: `scheduler.*` (T185.1, no UI, kept until decided); `indexer.*` and `search.*` (T185.2, kept on purpose); `mcp.*` host procedures (MCP HOST note, kept on purpose); `queue.*` (T185.4); `budgets.list/delete` (budgets cannot be deleted from the UI, 2026-09-28 audit); `messages.conversation` (kept, read-only)
+  - Decided: `scheduler.*` (T185.1, no UI, kept until decided); `indexer.*` and `search.*` (T185.2, kept on purpose); `mcp.*` host procedures (MCP HOST note, kept on purpose); `queue.*` (T185.4); `budgets.list/delete` (budgets cannot be deleted from the UI, 2026-09-28 audit; the fix is in T213); `messages.conversation` (kept, read-only)
   - Undecided, wire or delete one by one: `projects.open`, `agents.getStatus/updateStatus/getParallelRun/cancelParallelRun/preflight` (cancel: T185.3), `tokenUsage.history/pipelineRunCost`, `apiKeys.test`, `diff.structuredDiff`, `scrollback.exists`, `oplog.listAgent`, `skills.getContent/getEnabledForSpawn`, `skillInstaller.lockFile`, `qaTests.get`, `fsSearch.fuzzyFind/grep`, `projectGroups.reorder`
 - ~~Recovery half-wiring~~ resolved 2026-07: `invalidatePane`/`getRecoveryToken`/`RecoveryToken` removed (`invalidReason` stays — set via `updatePane`, rendered in WorkspacePane); unused deps removed (`@radix-ui/react-dialog` in desktop+ui, `react-dropdown-menu` + `lucide-react` in ui)
 
