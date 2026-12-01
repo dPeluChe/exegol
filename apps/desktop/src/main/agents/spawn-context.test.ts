@@ -62,4 +62,16 @@ describe("buildSkillContext (T127 progressive disclosure)", () => {
     expect(context).toContain("## Skill: test-always");
     expect(context).toContain("Critical inline body");
   });
+
+  it("leaves out skills switched off for the project, always-on ones too", () => {
+    writeSkill(
+      projectPath,
+      "test-off",
+      "name: test-off\ndescription: Off\nalways: true",
+      "Off body",
+    );
+    writeSkill(projectPath, "test-picked", "name: test-picked\ndescription: Picked", "Body");
+    const off = new Set(["test-off", "test-picked"]);
+    expect(buildSkillContext(projectPath, ["test-picked"], off)).toBe("");
+  });
 });

@@ -123,7 +123,7 @@ export function buildPtyInvocation(
       EXEGOL_AGENT_ID: agent.id,
     } as Record<string, string>;
   } else {
-    const contextPrefix = buildSpawnContext(config, projectPath);
+    const contextPrefix = buildSpawnContext(db, config, projectPath);
     let fullCommand = buildShellCommand(
       registry,
       agent,

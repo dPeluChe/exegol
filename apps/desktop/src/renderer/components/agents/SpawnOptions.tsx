@@ -163,7 +163,8 @@ export function SkillPicker({
   const [showSkills, setShowSkills] = useState(false);
   const { data: project } = useProject(projectId);
   const { data: skills = [] } = useSkills(projectId, project?.path ?? null);
-  const availableSkills = skills.filter((s) => s.available);
+  // Switched off in Prompts & Skills: the spawn would leave it out
+  const availableSkills = skills.filter((s) => s.available && s.enabled);
 
   if (availableSkills.length === 0) return null;
   return (

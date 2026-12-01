@@ -10,6 +10,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- Switching a skill off in Prompts & Skills now keeps it out of the sessions the project starts, an always-on skill too, and the launcher no longer offers it
 - The terminal host no longer leaves idle terminal history on disk: a session that ended, or a terminal host that stopped (a reboot, Restart Terminals), kept its saved buffer in `~/.exegol/ring-evicted` for good, 187 MB over a month on one machine. A session now takes its file with it, and a new terminal host removes what an ended one left. Terminal host 1.7.2, compatible: live terminals keep running and it loads on the first launch with none
 
 ## [0.6.0] — 2026-11-30 — Commander, colabs with inbox and notes, Company dashboard

@@ -229,7 +229,6 @@
     ],
     "skills": [
       "getContent",
-      "getEnabledForSpawn",
       "list",
       "toggle"
     ],

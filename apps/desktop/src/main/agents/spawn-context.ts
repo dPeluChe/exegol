@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Agent, AgentAccessMode, AgentCreate } from "@exegol/shared";
+import type Database from "libsql";
+import { listSkillStates } from "../db/queries/skills";
 import { logger } from "../lib/logger";
 import { getMcpHost } from "../mcp/host";
 import { discoverSkills } from "../skills/discovery";
@@ -21,9 +23,14 @@ const ACCESS_MODE_PREFIXES: Record<string, string> = {
 // file on demand when the task matches. `always: true` in a skill's
 // frontmatter is the escape hatch for tiny critical skills that should
 // always be fully inlined (e.g. a 10-line house-style reminder).
-export function buildSkillContext(projectPath: string, requestedNames?: string[]): string {
+// `off`: skills switched off for the project in Prompts & Skills, always-on ones included
+export function buildSkillContext(
+  projectPath: string,
+  requestedNames?: string[],
+  off: ReadonlySet<string> = new Set(),
+): string {
   const requested = new Set(requestedNames ?? []);
-  const available = discoverSkills(projectPath).filter((s) => s.available);
+  const available = discoverSkills(projectPath).filter((s) => s.available && !off.has(s.name));
 
   // always-on skills bypass selection entirely — that's the point of the escape hatch.
   const always = available.filter((s) => s.always);
@@ -59,7 +66,11 @@ export function buildSkillContext(projectPath: string, requestedNames?: string[]
  * picker in SpawnAgentModal and the injected content always agree, regardless
  * of the worktree the agent runs in.
  */
-export function buildSpawnContext(config: AgentCreate, projectPath: string): string {
+export function buildSpawnContext(
+  db: Database.Database,
+  config: AgentCreate,
+  projectPath: string,
+): string {
   let mcpContext = "";
   let skillContext = "";
 
@@ -70,7 +81,12 @@ export function buildSpawnContext(config: AgentCreate, projectPath: string): str
   }
 
   try {
-    skillContext = buildSkillContext(projectPath, config.skillNames);
+    const off = new Set(
+      listSkillStates(db, config.projectId)
+        .filter((s) => !s.enabled)
+        .map((s) => s.skillName),
+    );
+    skillContext = buildSkillContext(projectPath, config.skillNames, off);
   } catch (err) {
     logger.warn("[SpawnContext] Failed to build skill context:", err);
   }
