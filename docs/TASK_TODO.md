@@ -21,7 +21,7 @@
 2. T212 find widget in the terminal file window
 3. T213 fixes: the Skills switch and budgets (delete, `hardStop`): done
 4. T211 browser cache with no cap
-5. T142 GitHub token that nothing saves (was T216)
+5. T142 GitHub token that nothing saves (was T216): done; agents still do not get it
 
 **B. Before the next release**
 6. Verify live on Windows and Linux (Rigo and Neptali, on a test build of A and B) and the opencode
@@ -1290,7 +1290,7 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
   serves all) and background worktree deletion: removing a `node_modules` tree synchronously
   blocked Orca's IPC 8-35s
 
-- (was T216, moved 2026-12-01) GitHub token in Settings: `apikey_github` is read but nothing saves it, and PR watch and agents never get `GH_TOKEN`
+- Decide: should agents get the saved GitHub token as `GH_TOKEN`? Today only Exegol's own `gh` calls use it (`ghEnv`, `integrations/github/gh.ts`); an agent's `gh` uses the person's login
 - (was T216, moved 2026-12-01) One `gh api graphql` query per poll instead of two `gh` processes per repo
 
 **Likely files**

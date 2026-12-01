@@ -1,6 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { detectGhCli } from "../../integrations/github/gh";
+import { detectGhCli, ghEnv } from "../../integrations/github/gh";
 import { execFileAsync } from "../../lib/exec-file";
 import { publicProcedure } from "../trpc";
 import { invalidateProjectDiff, resolveProjectPath } from "./diff-helpers";
@@ -35,7 +35,7 @@ export const prProcedures = {
       }
       if (input.draft) args.push("--draft");
       try {
-        const { stdout } = await execFileAsync("gh", args, { cwd, timeout: 30_000 });
+        const { stdout } = await execFileAsync("gh", args, { cwd, timeout: 30_000, env: ghEnv() });
         forgetPrState(cwd);
         invalidateProjectDiff(input.projectId);
         return { url: stdout.trim() };
@@ -68,7 +68,7 @@ export const prProcedures = {
       const args = ["pr", "merge", `--${input.strategy}`];
       if (input.deleteBranch) args.push("--delete-branch");
       try {
-        const { stdout } = await execFileAsync("gh", args, { cwd, timeout: 60_000 });
+        const { stdout } = await execFileAsync("gh", args, { cwd, timeout: 60_000, env: ghEnv() });
         forgetPrState(cwd);
         invalidateProjectDiff(input.projectId);
         return { output: stdout.trim() || "Merged successfully" };

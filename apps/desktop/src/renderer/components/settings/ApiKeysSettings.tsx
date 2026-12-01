@@ -12,6 +12,7 @@ const PROVIDERS = [
   { id: "anthropic", label: "Anthropic", envVar: "ANTHROPIC_API_KEY" },
   { id: "openai", label: "OpenAI", envVar: "OPENAI_API_KEY" },
   { id: "google", label: "Google", envVar: "GOOGLE_API_KEY" },
+  { id: "github", label: "GitHub", envVar: "GH_TOKEN (Exegol's gh calls only)" },
 ];
 
 function ProviderRow({

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createGhDetector } from "./gh";
+import { createGhDetector, ghEnv } from "./gh";
+
+const key = vi.hoisted(() => ({ github: null as string | null }));
+vi.mock("../../db/client", () => ({ getDb: () => ({}) }));
+vi.mock("../../security/keystore", () => ({ getApiKey: () => key.github }));
 
 const PATH = process.env.PATH;
 afterEach(() => {
@@ -36,5 +40,15 @@ describe("createGhDetector", () => {
     const detect = createGhDetector(probe);
     expect(await Promise.all([detect(), detect(), detect()])).toEqual([true, true, true]);
     expect(probe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ghEnv", () => {
+  it("adds the saved token for gh, and leaves gh's own login otherwise", () => {
+    key.github = null;
+    expect(ghEnv().GH_TOKEN).toBe(process.env.GH_TOKEN);
+    key.github = "saved";
+    expect(ghEnv().GH_TOKEN).toBe("saved");
+    expect(process.env.GH_TOKEN).not.toBe("saved");
   });
 });
