@@ -7,8 +7,10 @@ const lastInputAt = new Map<string, number>();
 const lastPersistedAt = new Map<string, number>();
 /** The person's own: keys in its terminal or a line from its chat, never what Exegol types */
 const personInputAt = new Map<string, number>();
-/** Send times of the agent messages chained into the session since the person last wrote (message-chain.ts) */
-const chainHops = new Map<string, readonly number[]>();
+/** Chains of agent messages (their send times) that reached the session since the person last
+ *  wrote (message-chain.ts). Several are kept: a shorter, newer one can outlast a longer one */
+const chainHops = new Map<string, readonly (readonly number[])[]>();
+const CHAINS_KEPT = 8;
 let persist: ((agentId: string, at: number) => void) | null = null;
 
 export function setActivityPersister(fn: (agentId: string, at: number) => void): void {
@@ -32,13 +34,21 @@ export function notePersonInput(agentId: string): void {
   chainHops.delete(agentId);
 }
 
-export const chainHopsOf = (agentId: string, now = Date.now()): number[] =>
-  recentHops(chainHops.get(agentId) ?? [], now);
+export function chainHopsOf(agentId: string, now = Date.now()): number[] {
+  const live = (chainHops.get(agentId) ?? []).map((c) => recentHops(c, now));
+  return live.reduce<number[]>((longest, c) => (c.length > longest.length ? c : longest), []);
+}
 
-/** Of the chains that reach a session it keeps the longest still inside the window */
+/** Hops sent before the person last wrote here no longer count, even when they arrive later */
 export function noteChainHops(agentId: string, hops: readonly number[], now = Date.now()): void {
-  const incoming = recentHops(hops, now);
-  if (incoming.length > chainHopsOf(agentId, now).length) chainHops.set(agentId, incoming);
+  const since = personInputAt.get(agentId) ?? Number.NEGATIVE_INFINITY;
+  const incoming = recentHops(hops, now).filter((t) => t > since);
+  if (incoming.length === 0) return;
+  const kept = (chainHops.get(agentId) ?? [])
+    .map((c) => recentHops(c, now))
+    .filter((c) => c.length > 0);
+  const newestFirst = [incoming, ...kept].sort((x, y) => (y.at(-1) ?? 0) - (x.at(-1) ?? 0));
+  chainHops.set(agentId, newestFirst.slice(0, CHAINS_KEPT));
 }
 
 export function msSincePersonInput(agentId: string): number | null {

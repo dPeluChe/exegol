@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CHAIN_WINDOW_MS, chainHolds, hopsReached, MESSAGE_DEPTH_CAP } from "./message-chain";
 import { chainHopsOf, noteChainHops, notePersonInput } from "./session-activity";
 
@@ -33,6 +33,25 @@ describe("a session's chain", () => {
     noteChainHops("fast", hops(MESSAGE_DEPTH_CAP + 1, start), start + 60_000);
     expect(chainHopsOf("fast", start + 60_000)).toHaveLength(MESSAGE_DEPTH_CAP + 1);
     expect(chainHopsOf("fast", start + CHAIN_WINDOW_MS + 60_000)).toEqual([]);
+  });
+
+  it("a newer, shorter chain outlasts an older, longer one", () => {
+    const t0 = 50_000_000;
+    noteChainHops("s2", hops(6, t0), t0 + 10);
+    const later = t0 + CHAIN_WINDOW_MS - 60_000;
+    noteChainHops("s2", hops(5, later), later + 10);
+    expect(chainHopsOf("s2", later + 10)).toHaveLength(6);
+    expect(chainHopsOf("s2", t0 + CHAIN_WINDOW_MS + 10)).toHaveLength(5);
+  });
+
+  it("a pointer pulled after the person wrote brings no old hops back", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(80_000_000);
+    const sent = hops(5, Date.now() - 1_000);
+    notePersonInput("s3");
+    noteChainHops("s3", sent);
+    expect(chainHopsOf("s3")).toEqual([]);
+    vi.useRealTimers();
   });
 
   it("keeps the longest chain that reached it and starts over when the person writes", () => {
