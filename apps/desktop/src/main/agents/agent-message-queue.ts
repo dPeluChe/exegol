@@ -57,6 +57,14 @@ export function setAgentAwaitingApproval(agentId: string, awaiting: boolean): vo
   else agentsAwaitingApproval.delete(agentId);
 }
 
+// Counts each raise: a holder drops the flag only if no other approval raised it since its own
+let approvalRaises = 0;
+const approvalRaisedAt = new Map<string, number>();
+
+export function approvalStamp(agentId: string): number | undefined {
+  return approvalRaisedAt.get(agentId);
+}
+
 export function isAgentAwaitingApproval(agentId: string): boolean {
   return agentsAwaitingApproval.has(agentId);
 }
@@ -68,6 +76,7 @@ export function noteApprovalStatus(
   event: { status: string; needsAttention?: boolean; turnEnded?: number },
 ): void {
   const mayKeep = event.status === "waiting_input" && !event.turnEnded;
+  if (event.needsAttention === true) approvalRaisedAt.set(agentId, ++approvalRaises);
   setAgentAwaitingApproval(
     agentId,
     event.needsAttention === true || (mayKeep && agentsAwaitingApproval.has(agentId)),

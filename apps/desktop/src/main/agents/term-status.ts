@@ -86,12 +86,20 @@ export function restsAtPrompt(agentId: string): boolean {
 
 /** The signals a chunk's reports mean for this agent, whether it asked for the 7501 reply,
  *  whether it reports every turn (OSC 7501 does, OSC 9;4 progress only some), and whether it
- *  just started at its prompt: a resumed session ends no turn, so nothing else says so */
+ *  just started at its prompt: a resumed session ends no turn, so nothing else says so.
+ *  `withheldTurnStart`: a turn start the hooks speak for; Codex's hooks report none, so the
+ *  submit watch still needs it */
 export function takeTermStatus(
   agentId: string,
   cliType: string,
   reports: readonly TermReport[],
-): { signals: AgentSignalType[]; reply: boolean; everyTurn: boolean; startedIdle: boolean } {
+): {
+  signals: AgentSignalType[];
+  reply: boolean;
+  everyTurn: boolean;
+  startedIdle: boolean;
+  withheldTurnStart: boolean;
+} {
   const reply = reports.some((r) => r.kind === "query");
   if (reply && !answered.has(agentId)) {
     answered.add(agentId);
@@ -110,6 +118,7 @@ export function takeTermStatus(
     reply,
     everyTurn: state.reportsStatus,
     startedIdle: prev.phase === "none" && state.phase === "idle" && !hooked.has(agentId),
+    withheldTurnStart: hooked.has(agentId) && signals.includes("turn_started"),
   };
 }
 

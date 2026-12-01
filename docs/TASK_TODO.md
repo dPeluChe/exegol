@@ -424,17 +424,12 @@ of the Priority Order until 2026-12-01. Its live checks are under Verify live.
 
 ### T232: Question watch sees a question on an idle Codex `added: 2026-12-01`
 **Priority**: P1 | **Effort**: S | **Source**: live, 2026-12-01. A Codex session with an empty chat
-logged `[QuestionWatch] ... codex question on screen` 7 s after it started and never logged the
-question leaving, so an `agent_send` to it waited 10 minutes as `held_by: approval` until the person
-typed "hola"; the delivery then logged `not submitted: no turn started after 2 extra Enter` although
-Codex answered. Nothing was on screen for the person.
-- [ ] Log the shape of what `readScreenDialog` matched (option count, picked row from the bottom,
-  plain list or picker, never the text) so the next case can be read
-- [ ] Suspect: rows left by a menu Codex draws at start (update prompt) in its inline viewport, read
-  as a picker (`PICKED` takes `›`, Codex's own prompt glyph). Reproduce on a fresh Codex start
-- [ ] A question that a CLI reporting its own status (OSC 7501, hooks) contradicts by staying at its
-  prompt should expire instead of holding the queue until the next turn
-- [ ] Check why the submit watch missed Codex's turn start after the paste (`watchSubmit`)
+logged `[QuestionWatch] ... codex question on screen` 7 s after it started. The hold it caused and the
+extra Enter after the delivery are fixed (#627, `TASK_COMPLETED/2612.md`). Left:
+- [ ] Why the watch read a picker on an empty Codex. The alert now logs the dialog's shape (picker or
+  list, option count, a question or not) and `question left the screen`: read them on the next case.
+  Suspect: rows left by a menu Codex draws at start (update prompt), `PICKED` takes `›`, Codex's
+  own prompt glyph. Reproduce on a fresh Codex start
 
 ---
 

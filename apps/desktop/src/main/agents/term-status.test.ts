@@ -83,6 +83,7 @@ describe("takeTermStatus", () => {
       reply: true,
       everyTurn: false,
       startedIdle: false,
+      withheldTurnStart: false,
     });
     noteHookSignal("a1");
     expect(takeTermStatus("a1", "pi", [query]).reply).toBe(true);
@@ -112,6 +113,12 @@ describe("takeTermStatus", () => {
     ]);
     noteHookSignal("a2");
     expect(takeTermStatus("a2", "claude-code", [status("done")]).signals).toEqual([]);
+    // The turn start still reaches the submit watch: Codex's hooks report none
+    expect(takeTermStatus("a2", "codex", [status("working")])).toMatchObject({
+      signals: [],
+      withheldTurnStart: true,
+    });
+    takeTermStatus("a2", "claude-code", [status("done")]);
     forgetTermStatus("a2");
     expect(takeTermStatus("a2", "claude-code", [status("working")]).signals).toEqual([
       "turn_started",

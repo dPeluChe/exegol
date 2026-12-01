@@ -46,6 +46,7 @@ const flags = vi.hoisted(() => ({
   output: 0,
   dialog: null as ScreenDialog | null,
   status: "running",
+  raises: 0,
 }));
 const bus = vi.hoisted(() => ({ emit: vi.fn() }));
 vi.mock("electron", () => ({}));
@@ -53,7 +54,13 @@ vi.mock("../notifications/bus", () => ({ getNotificationBus: () => bus }));
 vi.mock("../terminal/pty-host", () => ({
   getPtyHost: () => ({ isAlive: () => true, screenDialog: () => flags.dialog }),
 }));
-vi.mock("./agent-message-queue", () => ({ isAgentAwaitingApproval: () => flags.awaiting }));
+vi.mock("./agent-message-queue", () => ({
+  approvalStamp: () => flags.raises,
+  isAgentAwaitingApproval: () => flags.awaiting,
+  setAgentAwaitingApproval: (_id: string, awaiting: boolean) => {
+    flags.awaiting = awaiting;
+  },
+}));
 vi.mock("./agent-message-sweep", () => ({ lastAgentOutput: () => flags.output }));
 vi.mock("./status-writes", () => ({
   writeAgentStatus: (_db: unknown, _id: string, status: string) => {
@@ -63,6 +70,7 @@ vi.mock("./status-writes", () => ({
 vi.mock("./spawn-env", () => ({
   // As the real one: an attention push raises the approval flag, leaving waiting_input drops it
   broadcastAgentStatus: (event: { status: string; needsAttention?: boolean }) => {
+    if (event.needsAttention) flags.raises++;
     flags.awaiting = !!event.needsAttention || (flags.awaiting && event.status === "waiting_input");
   },
 }));
@@ -92,6 +100,43 @@ describe("checkQuestions", () => {
     check();
     expect(bus.emit).toHaveBeenCalledTimes(1);
     expect(flags.status).toBe("waiting_input");
+    flags.dialog = null;
+    check();
+    expect(flags.status).toBe("running");
+    expect(flags.awaiting).toBe(false);
+  });
+
+  it("drops its approval flag when the picker leaves a session that was already waiting", () => {
+    flags.status = "waiting_input";
+    flags.dialog = dialog("c");
+    check();
+    check();
+    expect(flags.awaiting).toBe(true);
+    flags.dialog = null;
+    check();
+    expect(flags.awaiting).toBe(false);
+    expect(flags.status).toBe("waiting_input");
+  });
+
+  it("keeps an approval a hook raised after its alert", () => {
+    flags.dialog = dialog("d");
+    check();
+    check();
+    flags.raises++;
+    flags.dialog = null;
+    check();
+    expect(flags.awaiting).toBe(true);
+    expect(flags.status).toBe("waiting_input");
+  });
+
+  it("a picker replaced by another still moves the session back once both leave", () => {
+    flags.dialog = dialog("e");
+    check();
+    check();
+    flags.dialog = dialog("f");
+    check();
+    check();
+    expect(bus.emit).toHaveBeenCalledTimes(2);
     flags.dialog = null;
     check();
     expect(flags.status).toBe("running");

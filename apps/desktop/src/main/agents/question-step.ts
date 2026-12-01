@@ -8,6 +8,8 @@ export interface Watched {
   /** The dialog already alerted, and whether this watch moved the status for it */
   alerted?: string;
   movedStatus?: boolean;
+  /** The approval raise its alert made: a later one is another's and stays */
+  stamp?: number;
 }
 
 export type QuestionStep = "none" | "alert" | "resolved";
