@@ -51,6 +51,17 @@ export function ghEnv(): NodeJS.ProcessEnv {
   return token ? { ...process.env, GH_TOKEN: token } : process.env;
 }
 
+/** A token gh refuses is never saved: it would replace a working gh login on every call */
+export async function ghTokenWorks(token: string): Promise<boolean> {
+  try {
+    const env = { ...process.env, GH_TOKEN: token };
+    await execFileAsync("gh", ["api", "user", "--jq", ".login"], { timeout: 10_000, env });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function ghSignedIn(): Promise<boolean> {
   try {
     await execFileAsync("gh", ["auth", "status"], { timeout: 5_000, env: ghEnv() });

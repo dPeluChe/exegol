@@ -1,5 +1,6 @@
 import { safeStorage } from "electron";
 import { z } from "zod";
+import { ghTokenWorks } from "../../integrations/github/gh";
 import { deleteApiKey, getApiKey, listApiKeys, storeApiKey } from "../../security/keystore";
 import { publicProcedure, router } from "../trpc";
 
@@ -13,7 +14,10 @@ export const apiKeysRouter = router({
 
   set: publicProcedure
     .input(z.object({ provider: z.string().min(1), key: z.string().min(1) }))
-    .mutation(({ ctx, input }) => {
+    .mutation(async ({ ctx, input }) => {
+      if (input.provider === "github" && !(await ghTokenWorks(input.key))) {
+        throw new Error("gh refused this token (or gh is not installed): nothing was saved");
+      }
       storeApiKey(ctx.db, input.provider, input.key);
       return { success: true };
     }),

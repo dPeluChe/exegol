@@ -54,6 +54,9 @@ function ProviderRow({
       <div className="flex-1">
         <div className="text-sm font-medium text-text-primary">{provider.label}</div>
         <div className="text-[10px] text-text-muted">{provider.envVar}</div>
+        {editing && setApiKey.error && (
+          <div className="text-[10px] text-error">{setApiKey.error.message}</div>
+        )}
       </div>
 
       {editing ? (
@@ -151,7 +154,8 @@ export function ApiKeysSettings() {
     <div className="space-y-4 rounded-lg border border-border bg-bg-secondary p-4">
       <p className="text-xs text-text-muted">
         Keys are encrypted using your OS keychain and injected as environment variables when
-        spawning agents.
+        spawning agents. The GitHub token is the exception: only Exegol's own gh calls use it, in
+        place of gh's login.
       </p>
 
       {encryptionAvailable === false && (
