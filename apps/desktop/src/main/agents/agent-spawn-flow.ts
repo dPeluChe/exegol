@@ -278,11 +278,6 @@ export function buildPtyInvocation(
     } catch (err) {
       logger.warn("[AgentManager] Failed to wire Exegol MCP config:", err);
     }
-    // opencode 2's shared background service starts every session's MCP servers with the env and
-    // config of the session that started it: a private server keeps each session's own
-    if (agent.cliType === "opencode" && !/--(standalone|server)\b/.test(fullCommand)) {
-      fullCommand += " --standalone";
-    }
 
     const verdict = inspectCommand(`${hookPrefix}${fullCommand}`);
     if (!verdict.ok) {

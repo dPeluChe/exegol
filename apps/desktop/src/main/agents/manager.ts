@@ -38,6 +38,7 @@ import { inheritClaudeTrust, trustOwnFolder } from "./claude-trust";
 import { noteEnterForName } from "./cli-name";
 import { applyLaunchModel } from "./launch-model";
 import { noteAgentInput, noteBlindResume, takeMissedResume } from "./missed-resume";
+import { opencodeArgs } from "./opencode-launch";
 import { attachOutputPipeline } from "./output-pipeline";
 import { runPreflight } from "./preflight";
 import {
@@ -150,6 +151,10 @@ export class AgentManager {
       void installedCliVersion(agent.cliType)
         .then((v) => v && setAgentCliVersion(db, agent.id, v))
         .catch(() => {});
+    }
+    if (agent.cliType === "opencode") {
+      const version = await installedCliVersion("opencode").catch(() => null);
+      cliConfig.args = opencodeArgs(cliConfig.args, version);
     }
     // Like YOLO, a resume or re-launch keeps the model the session was launched with
     const model = config.model ?? resumed?.model;
