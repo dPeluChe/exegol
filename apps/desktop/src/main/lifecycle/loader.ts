@@ -7,12 +7,13 @@
  */
 
 import { exec } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { hookShell } from "../agents/shell-path";
 import { parseFlatConfig } from "../lib/flat-config";
 import { logger } from "../lib/logger";
 import { inspectCommand } from "../security/command-guard";
+import { reviewedRepoCommands } from "../security/repo-commands";
+
+const LIFECYCLE_FILES = [".exegol/lifecycle.yaml", ".exegol/lifecycle.yml"] as const;
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -35,12 +36,6 @@ const KEY_ALIASES: Record<string, keyof LifecycleConfig> = {
 
 const HOOK_TIMEOUT_MS = 120_000; // 2 minutes
 
-// ─── Per-path lifecycle config cache (session-scoped) ──────────────────────
-// lifecycle.yaml is read twice per spawn (runSetupIfNeeded + manager explicit call).
-// Cache eliminates the duplicate existsSync+readFileSync on subsequent calls.
-
-const lifecycleConfigCache = new Map<string, LifecycleConfig | null>();
-
 // ─── Track which projects have had setup run this session ──────────────────
 
 const setupRanThisSession = new Set<string>();
@@ -55,52 +50,30 @@ function markSetupRan(projectPath: string): void {
 
 // ─── Loader ────────────────────────────────────────────────────────────────
 
-/**
- * Load .exegol/lifecycle.yaml from the given project path.
- * Returns null if the file doesn't exist or has no valid keys.
- * Result is cached for the session lifetime (file rarely changes at runtime).
- */
-export function loadLifecycleConfig(projectPath: string): LifecycleConfig | null {
-  if (lifecycleConfigCache.has(projectPath)) {
-    return lifecycleConfigCache.get(projectPath) ?? null;
-  }
-  const dir = join(projectPath, ".exegol");
-  const yamlPath = existsSync(join(dir, "lifecycle.yaml"))
-    ? join(dir, "lifecycle.yaml")
-    : existsSync(join(dir, "lifecycle.yml"))
-      ? join(dir, "lifecycle.yml")
-      : null;
-  if (!yamlPath) {
-    lifecycleConfigCache.set(projectPath, null);
-    return null;
-  }
-
-  let result: LifecycleConfig | null = null;
-  try {
-    const content = readFileSync(yamlPath, "utf-8");
-    result = parseLifecycleYaml(content);
-  } catch (err) {
-    logger.warn("[Lifecycle] Failed to read lifecycle config:", err);
-  }
-  lifecycleConfigCache.set(projectPath, result);
-  return result;
+/** .exegol/lifecycle.yaml (or .yml), only as the person reviewed it. Null when missing, without
+ *  keys, unreviewed or unreadable */
+export function loadLifecycleConfig(projectPath: string, label: string): LifecycleConfig | null {
+  const commands = reviewedRepoCommands(projectPath, LIFECYCLE_FILES, label);
+  if (!commands?.length) return null;
+  return lifecycleFromEntries(commands.map((c) => [c.key, c.command]));
 }
 
 /**
  * Simple line-based parser for flat key:value YAML.
  * Supports comments (#), quoted values, and trailing comment stripping.
  */
-export function parseLifecycleYaml(content: string): LifecycleConfig | null {
+export const parseLifecycleYaml = (content: string): LifecycleConfig | null =>
+  lifecycleFromEntries(parseFlatConfig(content));
+
+function lifecycleFromEntries(entries: Array<[string, string]>): LifecycleConfig | null {
   const config: LifecycleConfig = {};
   let hasKeys = false;
-
-  for (const [rawKey, value] of parseFlatConfig(content)) {
+  for (const [rawKey, value] of entries) {
     const canonicalKey = KEY_ALIASES[rawKey.toLowerCase()];
     if (!canonicalKey) continue;
     config[canonicalKey] = value;
     hasKeys = true;
   }
-
   return hasKeys ? config : null;
 }
 
@@ -118,19 +91,19 @@ export function runLifecycleScript(
   return new Promise((resolve) => {
     const verdict = inspectCommand(script);
     if (!verdict.ok) {
-      logger.error(`[Lifecycle] ${label} refused by safety guard (${verdict.reason}): ${script}`);
+      logger.error(`[Lifecycle] ${label} refused by safety guard (${verdict.reason})`);
       resolve({ success: false, output: `Refused by safety guard: ${verdict.reason}` });
       return;
     }
 
-    logger.info(`[Lifecycle] Running ${label}: ${script}`, { cwd });
+    logger.info(`[Lifecycle] Running ${label}`);
 
     exec(
       script,
       { cwd, timeout: HOOK_TIMEOUT_MS, maxBuffer: 1024 * 1024, ...hookShell() },
       (err, stdout, stderr) => {
         if (err) {
-          logger.warn(`[Lifecycle] ${label} failed:`, { error: err.message, stderr });
+          logger.warn(`[Lifecycle] ${label} failed (exit ${err.code ?? "?"})`);
           resolve({ success: false, output: stderr || err.message });
         } else {
           logger.info(`[Lifecycle] ${label} completed`);
@@ -148,7 +121,7 @@ export function runLifecycleScript(
 export async function runSetupIfNeeded(projectPath: string): Promise<void> {
   if (hasRunSetup(projectPath)) return;
 
-  const config = loadLifecycleConfig(projectPath);
+  const config = loadLifecycleConfig(projectPath, "setup");
   if (!config?.setup) return;
 
   markSetupRan(projectPath);

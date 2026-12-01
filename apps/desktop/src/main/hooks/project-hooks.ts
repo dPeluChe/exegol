@@ -2,11 +2,10 @@
 // Inspired by Orca's hook system: setup/archive scripts per project.
 
 import { exec } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { hookShell } from "../agents/shell-path";
 import { logger } from "../lib/logger";
 import { inspectCommand } from "../security/command-guard";
+import { reviewedRepoCommands } from "../security/repo-commands";
 
 const HOOK_TIMEOUT_MS = 120_000; // 2 minutes
 
@@ -15,34 +14,13 @@ interface ProjectHooks {
   archive?: string; // Runs before worktree deletion
 }
 
-/**
- * Parse exegol.yaml from a project root directory.
- * Supports simple YAML: `setup: "command"` and `archive: "command"`.
- */
-function parseProjectHooks(projectPath: string): ProjectHooks | null {
-  const yamlPath = join(projectPath, "exegol.yaml");
-  if (!existsSync(yamlPath)) return null;
-
-  try {
-    const content = readFileSync(yamlPath, "utf-8");
-    const hooks: ProjectHooks = {};
-
-    for (const line of content.split("\n")) {
-      const trimmed = line.trim();
-      if (trimmed.startsWith("#") || !trimmed) continue;
-
-      // Simple YAML: key: value (supports quotes, strips trailing comments)
-      const setupMatch = trimmed.match(/^setup:\s*["']?(.+?)["']?\s*(?:#.*)?$/);
-      if (setupMatch?.[1]) hooks.setup = setupMatch[1].trim();
-
-      const archiveMatch = trimmed.match(/^archive:\s*["']?(.+?)["']?\s*(?:#.*)?$/);
-      if (archiveMatch?.[1]) hooks.archive = archiveMatch[1].trim();
-    }
-
-    return hooks.setup || hooks.archive ? hooks : null;
-  } catch {
-    return null;
+/** exegol.yaml's `setup` and `archive`, only as the person reviewed them */
+function parseProjectHooks(projectPath: string, label: string): ProjectHooks | null {
+  const hooks: ProjectHooks = {};
+  for (const c of reviewedRepoCommands(projectPath, ["exegol.yaml"], label) ?? []) {
+    if (c.key === "setup" || c.key === "archive") hooks[c.key] = c.command;
   }
+  return hooks.setup || hooks.archive ? hooks : null;
 }
 
 /**
@@ -68,22 +46,22 @@ function runHook(
 
     const verdict = inspectCommand(script);
     if (!verdict.ok) {
-      logger.error(`[Hooks] Refused by safety guard (${verdict.reason}): ${script}`);
+      logger.error(`[Hooks] Refused by safety guard (${verdict.reason})`);
       resolve({ success: false, output: `Refused by safety guard: ${verdict.reason}` });
       return;
     }
 
-    logger.info(`[Hooks] Running: ${script}`, { cwd: opts.cwd });
+    logger.info("[Hooks] Running");
 
     exec(
       script,
       { cwd: opts.cwd, env, timeout: HOOK_TIMEOUT_MS, maxBuffer: 1024 * 1024, ...hookShell() },
       (err, stdout, stderr) => {
         if (err) {
-          logger.warn(`[Hooks] Failed: ${script}`, { error: err.message, stderr });
+          logger.warn(`[Hooks] Failed (exit ${err.code ?? "?"})`);
           resolve({ success: false, output: stderr || err.message });
         } else {
-          logger.info(`[Hooks] Completed: ${script}`);
+          logger.info("[Hooks] Completed");
           resolve({ success: true, output: stdout });
         }
       },
@@ -100,7 +78,7 @@ export async function runSetupHook(
   worktreePath: string,
   branchName: string,
 ): Promise<void> {
-  const hooks = parseProjectHooks(projectPath);
+  const hooks = parseProjectHooks(projectPath, "exegol.yaml setup");
   if (!hooks?.setup) return;
 
   await runHook(hooks.setup, {
@@ -120,7 +98,7 @@ export async function runArchiveHook(
   worktreePath: string,
   branchName: string,
 ): Promise<void> {
-  const hooks = parseProjectHooks(projectPath);
+  const hooks = parseProjectHooks(projectPath, "exegol.yaml archive");
   if (!hooks?.archive) return;
 
   await runHook(hooks.archive, {

@@ -1,8 +1,10 @@
-import { PREFERRED_PORTS_KEY, type ProjectDetect } from "@exegol/shared";
+import { type LauncherFolder, PREFERRED_PORTS_KEY, type ProjectDetect } from "@exegol/shared";
 import type Database from "libsql";
 import { z } from "zod";
 import { getProject } from "../../db/queries";
 import { getAppSettings, getJsonSetting, setJsonSetting } from "../../db/queries/settings";
+import { inspectCommand } from "../../security/command-guard";
+import { repoCommandsReview } from "../../security/repo-commands";
 import { killDevServer, listDevServers } from "../../system/dev-servers";
 import { getProjectPorts } from "../../system/ports";
 import { detectProject } from "../../system/project-detect";
@@ -21,11 +23,11 @@ const RUN_PINS_KEY = "project_run_pins";
 
 const EMPTY_DETECT: ProjectDetect = { folders: [], editor: null, fileManager: "" };
 
-function launcherDetect(db: Database.Database, projectId: string, fresh: boolean) {
+async function launcherDetect(db: Database.Database, projectId: string, fresh: boolean) {
   const project = getProject(db, projectId);
-  if (!project) return Promise.resolve(EMPTY_DETECT);
+  if (!project) return EMPTY_DETECT;
   const settings = getAppSettings(db);
-  return detectProject(
+  const detect = await detectProject(
     {
       projectPath: project.path,
       ide: project.ide ?? settings.defaultIde,
@@ -33,6 +35,21 @@ function launcherDetect(db: Database.Database, projectId: string, fresh: boolean
     },
     fresh,
   );
+  return { ...detect, folders: detect.folders.map((f) => withReview(db, f)) };
+}
+
+const ACTIONS_FILE = ".exegol/actions.yaml";
+
+/** Actions come from the same reviewed read, never the 60 s script cache: a set changed and
+ *  approved since that cache would otherwise offer commands nobody saw */
+function withReview(db: Database.Database, folder: LauncherFolder): LauncherFolder {
+  const review = repoCommandsReview(db, folder.path);
+  const scripts = folder.scripts.filter((s) => s.source !== ACTIONS_FILE);
+  if (!review.reviewed) return { ...folder, scripts, unreviewed: review.commands.length };
+  const actions = review.commands
+    .filter((c) => c.file === ACTIONS_FILE && inspectCommand(c.command).ok)
+    .map((c) => ({ name: c.key, command: c.command, source: ACTIONS_FILE }));
+  return { ...folder, scripts: [...scripts, ...actions] };
 }
 
 export const resourcesRouter = router({

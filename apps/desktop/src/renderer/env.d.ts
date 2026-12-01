@@ -132,6 +132,7 @@ interface Window {
       }) => void,
     ) => () => void;
     onProjectsChanged: (callback: () => void) => () => void;
+    onRepoCommandsReview: (callback: (event: { folder: string }) => void) => () => void;
     onCommanderAlert: (
       callback: (event: { message: string; sound: boolean }) => void,
     ) => () => void;
