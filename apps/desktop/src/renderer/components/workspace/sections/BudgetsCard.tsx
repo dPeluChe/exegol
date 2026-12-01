@@ -1,7 +1,7 @@
 import type { BudgetLimitType, BudgetPeriod } from "@exegol/shared";
 import { Button, cn, Input } from "@exegol/ui";
 import { useState } from "react";
-import { useBudgetStatus, useUpsertBudget } from "../../../hooks/use-trpc";
+import { useBudgetStatus, useDeleteBudget, useUpsertBudget } from "../../../hooks/use-trpc";
 import { formatCost, formatTokens } from "../../../lib/format";
 import { limitBarColor, limitTextColor } from "./resource-format";
 
@@ -12,6 +12,8 @@ function formatByType(value: number, limitType: BudgetLimitType): string {
 function BudgetRow({ projectId, period }: { projectId: string; period: BudgetPeriod }) {
   const { data: status } = useBudgetStatus(projectId, period);
   const upsertBudget = useUpsertBudget();
+  const deleteBudget = useDeleteBudget();
+  const budgetId = status?.budget?.id;
   const [editing, setEditing] = useState(false);
   const [limitType, setLimitType] = useState<BudgetLimitType>("dollars");
   const [limitValue, setLimitValue] = useState("");
@@ -76,9 +78,23 @@ function BudgetRow({ projectId, period }: { projectId: string; period: BudgetPer
               checked={hardStop}
               onChange={(e) => setHardStop(e.target.checked)}
             />
-            Hard-stop scheduled/automation runs at 100%
+            Skip scheduled runs at 100%
           </label>
           <div className="flex justify-end gap-2">
+            {budgetId && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  deleteBudget.mutate(budgetId, { onSuccess: () => setEditing(false) })
+                }
+                disabled={deleteBudget.isPending}
+                className="mr-auto h-7 text-xs text-error"
+              >
+                Remove
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -116,7 +132,7 @@ function BudgetRow({ projectId, period }: { projectId: string; period: BudgetPer
           </div>
           <p className={cn("mt-1 text-[10px]", limitTextColor(percent))}>
             {percent.toFixed(0)}% used
-            {status.budget.hardStop && percent >= 100 ? " · scheduled runs blocked" : ""}
+            {status.budget.hardStop && percent >= 100 ? " · scheduled runs skipped" : ""}
           </p>
         </>
       ) : (
