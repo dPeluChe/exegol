@@ -5,7 +5,7 @@ import { sanitizeAgentMessage } from "../../agents/agent-message-injection";
 import { queueFollowUp } from "../../agents/follow-up-queue";
 import { getAgent } from "../../db/queries";
 import { getProject } from "../../db/queries/projects";
-import { detectGhCli } from "../../integrations/github/gh";
+import { detectGhCli, ghEnv } from "../../integrations/github/gh";
 import {
   buildTask,
   type GhTarget,
@@ -21,22 +21,10 @@ import {
 } from "../../integrations/github/repos";
 import { execFileAsync } from "../../lib/exec-file";
 import { logger } from "../../lib/logger";
-import { getApiKey } from "../../security/keystore";
 import { liveSessionsByRepo } from "../../system/session-repos";
 import { publicProcedure, router } from "../trpc";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-/** Build env with optional GH_TOKEN from keystore */
-function buildGhEnv(db: Parameters<typeof getApiKey>[0]): Record<string, string | undefined> {
-  const env = { ...process.env };
-  // Try keystore first, then fall back to existing env
-  const storedToken = getApiKey(db, "github");
-  if (storedToken) {
-    env.GH_TOKEN = storedToken;
-  }
-  return env;
-}
 
 /** Resolve project and parse owner/repo, throwing tRPC errors on failure */
 function resolveProjectRepo(
@@ -96,12 +84,11 @@ const taskInput = z.object({
 });
 
 async function taskText(
-  db: Parameters<typeof getProject>[0],
   { projectId, ...ref }: z.infer<typeof taskInput>,
   repo: ProjectRepo,
   options: { withLog: boolean; runIn?: string | null },
 ): Promise<string> {
-  const text = await buildTask(ref, targetOf(repo, buildGhEnv(db)), options);
+  const text = await buildTask(ref, targetOf(repo, ghEnv()), options);
   if (!text) {
     throw new TRPCError({ code: "NOT_FOUND", message: `#${ref.number} is no longer open` });
   }
@@ -121,7 +108,7 @@ export const githubRouter = router({
       if (project && input.full) forgetProjectRepos(project.path);
       const repos = project ? await projectRepos(project.path) : [];
       if (repos.length === 0) return noOverview("no-remote");
-      const env = buildGhEnv(ctx.db);
+      const env = ghEnv();
       return projectOverview(
         repos.map((r) => targetOf(r, env)),
         liveSessionsByRepo(ctx.db, input.projectId, repos),
@@ -132,7 +119,7 @@ export const githubRouter = router({
   /** The prompt for a new session; built here so what runs comes from gh, not the renderer */
   taskPrompt: publicProcedure.input(taskInput).mutation(async ({ ctx, input }) => {
     const repo = await repoOfTask(ctx.db, input.projectId, input.repo);
-    const text = await taskText(ctx.db, input, repo, { withLog: false });
+    const text = await taskText(input, repo, { withLog: false });
     return {
       prompt: sanitizeAgentMessage(text).trim(),
       branch: taskBranch(repo.folder, input.kind, input.number),
@@ -152,7 +139,7 @@ export const githubRouter = router({
       const repo = await repoOfTask(ctx.db, task.projectId, task.repo);
       const inRepo = liveSessionsByRepo(ctx.db, task.projectId, [repo]).get(repo.folder);
       const runIn = inRepo?.includes(agentId) ? null : repo.path;
-      const text = await taskText(ctx.db, task, repo, { withLog: true, runIn });
+      const text = await taskText(task, repo, { withLog: true, runIn });
       return { delivered: queueFollowUp(ctx.db, agentId, text).delivered };
     }),
 
@@ -179,7 +166,7 @@ export const githubRouter = router({
           ],
           {
             cwd: projectPath,
-            env: buildGhEnv(ctx.db),
+            env: ghEnv(),
             maxBuffer: 5 * 1024 * 1024,
           },
         );
@@ -237,7 +224,7 @@ export const githubRouter = router({
           ["issue", action, String(input.issueNumber), "--repo", repoSlug],
           {
             cwd: projectPath,
-            env: buildGhEnv(ctx.db),
+            env: ghEnv(),
           },
         );
         return { success: true };
@@ -274,7 +261,7 @@ export const githubRouter = router({
       try {
         await execFileAsync("gh", args, {
           cwd: projectPath,
-          env: buildGhEnv(ctx.db),
+          env: ghEnv(),
         });
         return { success: true };
       } catch (err) {
