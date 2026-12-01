@@ -53,7 +53,12 @@ vi.mock("../notifications/bus", () => ({ getNotificationBus: () => bus }));
 vi.mock("../terminal/pty-host", () => ({
   getPtyHost: () => ({ isAlive: () => true, screenDialog: () => flags.dialog }),
 }));
-vi.mock("./agent-message-queue", () => ({ isAgentAwaitingApproval: () => flags.awaiting }));
+vi.mock("./agent-message-queue", () => ({
+  isAgentAwaitingApproval: () => flags.awaiting,
+  setAgentAwaitingApproval: (_id: string, awaiting: boolean) => {
+    flags.awaiting = awaiting;
+  },
+}));
 vi.mock("./agent-message-sweep", () => ({ lastAgentOutput: () => flags.output }));
 vi.mock("./status-writes", () => ({
   writeAgentStatus: (_db: unknown, _id: string, status: string) => {
@@ -96,6 +101,18 @@ describe("checkQuestions", () => {
     check();
     expect(flags.status).toBe("running");
     expect(flags.awaiting).toBe(false);
+  });
+
+  it("drops its approval flag when the picker leaves a session that was already waiting", () => {
+    flags.status = "waiting_input";
+    flags.dialog = dialog("c");
+    check();
+    check();
+    expect(flags.awaiting).toBe(true);
+    flags.dialog = null;
+    check();
+    expect(flags.awaiting).toBe(false);
+    expect(flags.status).toBe("waiting_input");
   });
 
   it("leaves a hook-reported approval to the hook", () => {

@@ -15,6 +15,7 @@ import {
   hasVisibleViewer,
   noteOutputDropped,
 } from "../terminal/pty-visibility";
+import { noteTurnStarted } from "./agent-message-injection";
 import { noteAgentOutput } from "./agent-message-sweep";
 import { clearAgentLinks, clearAgentMessageQueue, isEchoingInjection } from "./agent-messaging";
 import { handleParallelAgentExit } from "./agent-parallel-orchestration";
@@ -110,6 +111,7 @@ export function createSpawnCallbacks(
         if (signals.length) {
           applyAgentSignals(db, agent, maps, signals, null, "terminal", term.everyTurn);
         }
+        if (term.withheldTurnStart) noteTurnStarted(agent.id, term.everyTurn);
         if (term.startedIdle) {
           // A resumed session ends no turn, so nothing else says it is at its prompt. The wait
           // leaves a prompt given at launch time to start its turn
