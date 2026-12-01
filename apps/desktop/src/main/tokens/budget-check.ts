@@ -4,6 +4,7 @@ import type Database from "libsql";
 import {
   getAllBudgets,
   getBudget,
+  getBudgets,
   getBudgetUsage,
   hasAlertFired,
   recordAlertFired,
@@ -40,6 +41,14 @@ export function budgetStatus(
     periodEnd: Math.floor(Date.now() / 1000),
     percentUsed,
   };
+}
+
+/** The period of a hard-stop budget the project has used up: its scheduled runs are skipped */
+export function budgetStop(db: Database.Database, projectId: string): BudgetPeriod | null {
+  const spent = getBudgets(db, projectId).find(
+    (b) => b.hardStop && measure(db, b).percentUsed >= 100,
+  );
+  return spent?.period ?? null;
 }
 
 /** One notification per (budget, threshold, period), deduped in `budget_alerts` */

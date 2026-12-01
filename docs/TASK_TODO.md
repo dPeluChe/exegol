@@ -19,7 +19,7 @@
 **A. Quick fixes**
 1. T232 question watch holding messages to an idle Codex
 2. T212 find widget in the terminal file window
-3. T213 fixes: budgets delete and the `hardStop` the UI promises (the Skills switch: done)
+3. T213 fixes: the Skills switch and budgets (delete, `hardStop`): done
 4. T211 browser cache with no cap
 5. T142 GitHub token that nothing saves (was T216)
 
@@ -195,6 +195,8 @@ tRPC calls resolve; no section has a renderer test (backend tests exist for most
 Memory and Knowledge were retired for notes since (T217, 0.6.0): only the other sections are left to decide.
 - [ ] Fix: `budgets.delete` has no UI (budgets warn since `tokens/budget-check.ts`; `hardStop`
   is under Usage follow-ups)
+- [ ] Fix: the Skills enable switch has no effect (`skills_state` is never read at spawn,
+  `skills.getEnabledForSpawn` unused; `SpawnOptions.tsx` lists every available skill)
 - [ ] App-wide by nature, today inside a project: system metrics + PTY memory, dev servers of all
   projects, model price table, the Skills library, the scheduler (no UI at all)
 - [ ] Need both views: Token Usage + Budgets, Scoring (compare CLIs across projects)
@@ -206,8 +208,7 @@ Design approved 2026-11-05 (prototype artifact "Exegol: nueva estructura de vist
 (top bar, GitHub in the bar, Monitor > Usage, Company, chat panel, project signals) shipped:
 `TASK_COMPLETED/2611.md`, 2026-11-04 and 2026-11-05. Left from them:
 - [ ] Usage follow-ups: merge `usage_limits` (setting) into `budgets` (needs a table rebuild, the
-  project column is NOT NULL; 0 budget rows in the real DB today); `budgets.hardStop` has no effect
-  while `BudgetsCard` shows "scheduled runs blocked"; budget windows are UTC, usage days are local
+  project column is NOT NULL; 0 budget rows in the real DB today); budget windows are UTC, usage days are local
 - [ ] Company chat follow-ups: `terminalTurns` and `parseTerminalToChat` stay apart for now (one cuts
   by turn boundary, the other guesses roles from prompts) and could share a base; persist the Codex
   hook session id (`storeHookSessionId` is Claude only), so a Codex chat works before its next event
