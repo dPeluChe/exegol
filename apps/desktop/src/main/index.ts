@@ -18,6 +18,7 @@ import { installSignalHandlers, runTeardown } from "./bootstrap/shutdown";
 import { endMark, startMark } from "./bootstrap/startup-timings";
 import { createWindow, showMainWindow } from "./bootstrap/window";
 import { migrateBrowserCookies } from "./browser/browser-cookies";
+import { clearBrowserCachesAtStart } from "./browser/cache-at-start";
 import { installAgentBrowser } from "./browser/electron-host";
 import { startCommanderFeed } from "./commander/feed-sweep";
 import { closeDatabase, getDb, initializeDatabase } from "./db/client";
@@ -167,6 +168,7 @@ app.whenReady().then(async () => {
   void runStartupRecovery().finally(() => {
     getSchedulerEngine().start(getDb());
     scheduleHousekeeping(getDb());
+    void clearBrowserCachesAtStart(getDb());
     scheduleUsageImport(getDb());
     startIdleSuspend(getDb());
     startStuckTurnSweep(getDb());

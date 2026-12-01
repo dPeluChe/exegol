@@ -243,6 +243,17 @@ export function GeneralSettings({ settings, onChange }: GeneralSettingsProps) {
         />
       </div>
 
+      <div>
+        <h3 className={SECTION_HEADING}>Browser</h3>
+        <SwitchRow
+          label="Keep browser cache between launches"
+          description="Off: each launch empties the HTTP and code caches of every project's browser panes, which Chromium never caps. Logins, cookies and site data stay. Settings > Storage shows each project's cache"
+          icon={HardDrive}
+          value={settings.keepBrowserCache}
+          onToggle={() => onChange({ keepBrowserCache: !settings.keepBrowserCache })}
+        />
+      </div>
+
       <SessionsSection settings={settings} onChange={onChange} />
 
       {/* Ollama / Project Indexing status */}
