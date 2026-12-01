@@ -14,6 +14,7 @@ import {
   writeAgentMcpConfigFor,
   writePerAgentMcpConfig,
 } from "../mcp/exegol-mcp-config";
+import { SESSION_ALIAS_ENV } from "../mcp/exegol-mcp-token-file";
 import { ensureExegolMcpServerStarted, registerAgentMcpToken } from "../mcp/exegol-server";
 import { inspectCommand } from "../security/command-guard";
 import {
@@ -327,7 +328,11 @@ export function buildPtyInvocation(
     } as Record<string, string>;
     // The global settings.json hooks then step aside: this file drops the same events
     if (claudeHooksFile) env[HOOKS_FILE_ENV] = claudeHooksFile;
-    if (mcpToken) env.EXEGOL_MCP_TOKEN = mcpToken;
+    if (mcpToken) {
+      env.EXEGOL_MCP_TOKEN = mcpToken;
+      // Only Gemini strips the TOKEN name; elsewhere a second copy only widens who can read it
+      if (agent.cliType === "gemini") env[SESSION_ALIAS_ENV] = mcpToken;
+    }
   }
 
   const shellName = shellBaseName(userShell, process.platform);

@@ -31,7 +31,7 @@ function resolveToken(): string {
 let token = resolveToken();
 if (!token) {
   process.stderr.write(
-    `[exegol-mcp-shim] no token (EXEGOL_MCP_TOKEN, EXEGOL_MCP_TOKEN_PATH or ${join(process.cwd(), ".mcp.json")}): calls will be unauthorized\n`,
+    `[exegol-mcp-shim] no token (EXEGOL_MCP_TOKEN, EXEGOL_MCP_SESSION, EXEGOL_MCP_TOKEN_PATH or ${join(process.cwd(), ".mcp.json")}): calls will be unauthorized\n`,
   );
 }
 const displayMode = (process.env.EXEGOL_ACCESS_MODE as ExegolAccessMode) ?? "read";
