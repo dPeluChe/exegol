@@ -155,6 +155,11 @@ export class AgentManager {
     if (agent.cliType === "opencode") {
       const version = await installedCliVersion("opencode").catch(() => null);
       cliConfig.args = opencodeArgs(cliConfig.args, version);
+      if (!cliConfig.args.includes("--standalone")) {
+        logger.warn(
+          `[Spawn] ${agent.id} opencode ${version ?? "version unknown"} without --standalone: its MCP identity may be another session's`,
+        );
+      }
     }
     // Like YOLO, a resume or re-launch keeps the model the session was launched with
     const model = config.model ?? resumed?.model;

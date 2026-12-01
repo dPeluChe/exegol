@@ -744,7 +744,9 @@ Left:
    here). Same probe: two sessions in one folder, each with its own token in the env.
 2. Gemini live: two sessions in one trusted folder, each reaches Exegol as itself.
 3. Continue in a shell (`agents-resume.ts`) writes `opencode -s <id>` without `--standalone` and a
-   typed CLI has no session token: out of scope for now, decide whether to wire it.
+   typed CLI has no session token: out of scope for now, decide whether to wire it. Same limit
+   when opencode's version cannot be read or the person set `--server`: it starts on the shared
+   service, logged as `[Spawn] <id> opencode ... without --standalone`.
 4. Then close the forgery hole (was T182.1): `ppid` is client-supplied, so `resolveContext` can
    take the identity of a sibling whose CLI pid the caller names (access capped at its own
    token). Once every wired CLI carries its own token, require `resolveByParentPid` to land inside
