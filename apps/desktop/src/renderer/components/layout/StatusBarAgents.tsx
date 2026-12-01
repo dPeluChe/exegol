@@ -14,6 +14,7 @@ import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFittedMenu } from "../../hooks/use-fitted-menu";
 import { useNow } from "../../hooks/use-now";
+import { prWatchStatusKey } from "../../hooks/use-pr-watch";
 import { useProjects } from "../../hooks/use-trpc";
 import { AGENT_GROUP_ORDER, type AgentGroup, groupAgents } from "../../lib/agent-groups";
 import { sessionName } from "../../lib/agent-label";
@@ -23,7 +24,6 @@ import { type AgentState, jumpToAgent, useAgentStore } from "../../stores/agents
 import { AgentIcon } from "../common/AgentIcon";
 import { StatusDot } from "../common/StatusDot";
 import { useFollowUps } from "../terminal/FollowUpControl";
-import { prWatchStatusKey } from "../terminal/PrWatchControl";
 import { formatUptime } from "../workspace/sections/resource-format";
 
 const GROUP_LABEL: Record<AgentGroup, string> = {

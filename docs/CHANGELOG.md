@@ -9,6 +9,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A session's toolbar shows its git and GitHub in one chip: the branch, uncommitted files and the branch's open PR with its CI state. Its menu holds Watch PR and opens the PR or the repo in a pane or your browser, where Watch PR, the branch and two repo links used to sit apart
+
 ### Fixed
 
 - Exegol asks GitHub less: the GitHub menu reads each repo's PRs and issues in one call instead of two, a PR watched by several sessions is read once, and background polls slow down past 80% of your GitHub rate limit and pause past 95% until it resets. Your saved GitHub token still reaches only Exegol's own `gh` calls, never the agents

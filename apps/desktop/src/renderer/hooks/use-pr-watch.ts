@@ -1,12 +1,9 @@
 import type { PrWatchStatus } from "@exegol/shared";
-import { cn } from "@exegol/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { GitPullRequest } from "lucide-react";
-import { useMountEffect } from "../../hooks/use-mount-effect";
-import { setAgentPrWatch } from "../../lib/session-quiet";
-import { trpcInvoke } from "../../lib/trpc-client";
-import { ChipLabel } from "../common/ChipLabel";
-import type { QuietAgent } from "../common/QuietControls";
+import type { QuietAgent } from "../components/common/QuietControls";
+import { setAgentPrWatch } from "../lib/session-quiet";
+import { trpcInvoke } from "../lib/trpc-client";
+import { useMountEffect } from "./use-mount-effect";
 
 export const prWatchStatusKey = (agentId: string) => ["agents", "prWatchStatus", agentId];
 
@@ -33,13 +30,14 @@ function describe(status: PrWatchStatus | undefined): { label: string; title: st
 }
 
 /** Opt-in: tell the agent about its PR's failing checks, new reviews and conflicts */
-export function PrWatchControl({ agent }: { agent: QuietAgent }) {
-  const on = !!agent.prWatch;
+export function usePrWatch(agent: QuietAgent | null) {
+  const on = !!agent?.prWatch;
+  const id = agent?.id ?? "";
   const queryClient = useQueryClient();
   const { data: status } = useQuery({
-    queryKey: prWatchStatusKey(agent.id),
-    queryFn: () => trpcInvoke<PrWatchStatus>("agents.prWatchStatus", { id: agent.id }),
-    enabled: on,
+    queryKey: prWatchStatusKey(id),
+    queryFn: () => trpcInvoke<PrWatchStatus>("agents.prWatchStatus", { id }),
+    enabled: on && !!agent,
   });
   useMountEffect(() =>
     window.api.onPrWatch(({ agentId }) =>
@@ -47,6 +45,7 @@ export function PrWatchControl({ agent }: { agent: QuietAgent }) {
     ),
   );
   const toggle = () => {
+    if (!agent) return;
     setAgentPrWatch(agent.id, !on)
       .then(() => queryClient.invalidateQueries({ queryKey: prWatchStatusKey(agent.id) }))
       .catch((err) => console.error("[PrWatch] toggle failed:", err));
@@ -59,21 +58,5 @@ export function PrWatchControl({ agent }: { agent: QuietAgent }) {
           "Watch this branch's PR: failing checks, review comments and merge conflicts are sent to the agent at its next turn",
       };
   const alert = on && !!status?.pr && (status.pr.failingChecks > 0 || status.pr.conflicting);
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        toggle();
-      }}
-      className={cn(
-        "flex shrink-0 items-center gap-0.5 rounded px-1 py-0 text-[9px] hover:bg-white/10",
-        alert ? "text-error" : on ? "text-accent" : "text-text-muted hover:text-text-primary",
-      )}
-      title={title}
-    >
-      <GitPullRequest className="h-3 w-3" />
-      <ChipLabel>{label}</ChipLabel>
-    </button>
-  );
+  return { on, status, toggle, label, title, alert };
 }
