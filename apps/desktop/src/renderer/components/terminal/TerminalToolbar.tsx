@@ -83,10 +83,10 @@ export function TerminalToolbar({
         <McpStatusIndicator agentId={agent.id} accessMode={accessMode} />
       )}
       {isolationMode && <IsolationModeBadge mode={isolationMode} branchName={branchName} />}
-      {branchName ? (
+      {branchName || dirtyCount > 0 || agent?.prWatch ? (
         <BranchMenu
           agent={agent ?? null}
-          branchName={branchName}
+          branchName={branchName ?? null}
           dirtyCount={dirtyCount}
           repoUrl={repoUrl}
           onOpenInPane={onOpenRepo}

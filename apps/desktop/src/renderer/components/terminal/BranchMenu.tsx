@@ -9,9 +9,9 @@ import {
   GitPullRequest,
   PanelRight,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { usePaneProject } from "../../contexts/ProjectScope";
+import { usePanePolling, usePaneProject } from "../../contexts/ProjectScope";
 import { useFittedMenu } from "../../hooks/use-fitted-menu";
 import { usePrWatch } from "../../hooks/use-pr-watch";
 import { useGitHubOverview } from "../../hooks/use-trpc-github";
@@ -28,7 +28,8 @@ const CI_DOT = {
 
 interface BranchMenuProps {
   agent: QuietAgent | null;
-  branchName: string;
+  /** Null on a detached HEAD: the chip still holds the dirty count and Watch PR */
+  branchName: string | null;
   dirtyCount: number;
   repoUrl?: string | null;
   /** Open a URL in a browser pane next to this terminal */
@@ -44,22 +45,33 @@ export function BranchMenu({
   repoUrl,
   onOpenInPane,
 }: BranchMenuProps) {
-  const { projectId, shown } = usePaneProject();
-  const { data } = useGitHubOverview(shown ? projectId : null);
-  const pr = branchPr(data?.prs, branchName);
-  const live = !!agent && agent.cliType !== "shell" && LIVE_STATUSES.has(agent.status);
-  const watch = usePrWatch(live ? agent : null);
+  const { projectId } = usePaneProject();
+  const polling = usePanePolling();
+  const { data } = useGitHubOverview(polling ? projectId : null);
+  const pr = branchPr(data?.prs, branchName, repoUrl);
+  const agentSession = agent && agent.cliType !== "shell" ? agent : null;
+  const watch = usePrWatch(agentSession);
+  // A watch left on stays reachable to turn off, live or not
+  const showWatch = !!agentSession && (LIVE_STATUSES.has(agentSession.status) || watch.on);
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const menuStyle = useFittedMenu(menuRef, anchor);
-  const close = () => setAnchor(null);
+  useEffect(() => {
+    if (anchor) menuRef.current?.focus();
+  }, [anchor]);
+  const close = (refocus = false) => {
+    setAnchor(null);
+    if (refocus) triggerRef.current?.focus();
+  };
   const run = (fn: () => void) => () => {
     fn();
     close();
   };
+  const label = branchName ?? "no branch";
 
   const title = [
-    `Branch: ${branchName}`,
+    branchName ? `Branch: ${branchName}` : "Detached HEAD",
     dirtyCount > 0 && `${dirtyCount} uncommitted file${dirtyCount === 1 ? "" : "s"}`,
     pr && `PR #${pr.number}: ${CI_LABEL[pr.ci]}`,
     watch.on && watch.title,
@@ -70,7 +82,11 @@ export function BranchMenu({
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
+        aria-haspopup="dialog"
+        aria-expanded={!!anchor}
+        onKeyDown={(e) => e.key === "Escape" && anchor && close()}
         onClick={(e) => {
           e.stopPropagation();
           const rect = e.currentTarget.getBoundingClientRect();
@@ -86,7 +102,7 @@ export function BranchMenu({
         <GitBranch
           className={cn("h-2.5 w-2.5 shrink-0", watch.on ? "text-accent" : "text-accent/80")}
         />
-        <span className="max-w-36 truncate">{branchName}</span>
+        <span className="max-w-36 truncate">{label}</span>
         {pr && (
           <span className="flex shrink-0 items-center gap-0.5 tabular-nums">
             #{pr.number}
@@ -105,32 +121,43 @@ export function BranchMenu({
           <>
             <div
               className="fixed inset-0 z-[100]"
-              onClick={close}
+              onClick={() => close()}
               onKeyDown={() => {}}
               role="none"
             />
+            {/* React events bubble through the portal to the pane: none of these clicks is the pane's */}
             <div
               ref={menuRef}
-              role="menu"
-              onKeyDown={(e) => e.key === "Escape" && close()}
-              className="fixed z-[101] w-72 rounded-lg border border-border bg-bg-secondary py-1 text-xs shadow-2xl"
+              role="dialog"
+              aria-label="Branch and GitHub"
+              tabIndex={-1}
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                close(true);
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              className="fixed z-[101] w-72 rounded-lg border border-border bg-bg-secondary py-1 text-xs shadow-2xl outline-none"
               style={menuStyle}
             >
               <Row icon={<GitBranch className="h-3 w-3 text-accent/80" />}>
-                <span className="min-w-0 flex-1 truncate" title={branchName}>
-                  {branchName}
+                <span className="min-w-0 flex-1 truncate" title={label}>
+                  {label}
                 </span>
                 {dirtyCount > 0 && (
                   <span className="text-[10px] tabular-nums text-yellow-400">
                     ±{dirtyCount} uncommitted
                   </span>
                 )}
-                <IconButton
-                  title="Copy the branch name"
-                  onClick={run(() => void navigator.clipboard.writeText(branchName))}
-                >
-                  <Copy className="h-3 w-3" />
-                </IconButton>
+                {branchName && (
+                  <IconButton
+                    title="Copy the branch name"
+                    onClick={run(() => void navigator.clipboard.writeText(branchName))}
+                  >
+                    <Copy className="h-3 w-3" />
+                  </IconButton>
+                )}
               </Row>
               {pr ? (
                 <Row icon={<span className={cn("h-2 w-2 rounded-full", CI_DOT[pr.ci])} />}>
@@ -156,17 +183,20 @@ export function BranchMenu({
               ) : (
                 <Row icon={<GitPullRequest className="h-3 w-3 text-text-muted" />}>
                   <span className="text-text-muted">
-                    {data?.unavailable
-                      ? "GitHub not reachable from here"
-                      : "No open PR for this branch"}
+                    {!branchName
+                      ? "No branch: no PR to show"
+                      : !data
+                        ? "Checking GitHub…"
+                        : data.unavailable
+                          ? "GitHub not reachable from here"
+                          : "No open PR found for this branch"}
                   </span>
                 </Row>
               )}
-              {live && (
+              {showWatch && (
                 <button
                   type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={watch.on}
+                  aria-pressed={watch.on}
                   onClick={watch.toggle}
                   title={watch.title}
                   className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-white/5"
@@ -258,7 +288,6 @@ function MenuItem({
   return (
     <button
       type="button"
-      role="menuitem"
       onClick={onClick}
       className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-text-secondary hover:bg-white/5 hover:text-text-primary"
     >
