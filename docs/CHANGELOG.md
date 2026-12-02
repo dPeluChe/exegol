@@ -9,6 +9,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Closing the last Views pane of a project stops its capture pass, instead of letting hidden windows keep loading pages. Moving the pane to another tab or switching projects does not stop it
+
 ### Changed
 
 - A session's toolbar shows its git and GitHub in one chip: the branch, uncommitted files and the branch's open PR with its CI state. Its menu holds Watch PR and opens the PR or the repo in a pane or your browser, where Watch PR, the branch and two repo links used to sit apart
