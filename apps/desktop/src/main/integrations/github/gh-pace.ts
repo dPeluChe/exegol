@@ -21,3 +21,22 @@ export function paceOf(limits: RateLimits | null, now: number): GhPace {
   const worst = Math.max(0, ...spent);
   return worst >= PAUSE_AT ? "paused" : worst >= SLOW_AT ? "slow" : "normal";
 }
+
+/** What a gh call was, for the hourly line: its subcommand, or the kind of API endpoint. Never a
+ *  repo, number or argument */
+export function callKind(args: readonly string[]): string {
+  const [first = "", second = ""] = args;
+  if (first === "api") return `api ${second.match(/^[a-z_]+/)?.[0] ?? "other"}`;
+  return /^[a-z-]+$/.test(second) ? `${first} ${second}` : first;
+}
+
+/** "pr view 600, api graphql 120": the busiest kinds first */
+export function kindsLine(kinds: readonly string[], top = 4): string {
+  const counts = new Map<string, number>();
+  for (const k of kinds) counts.set(k, (counts.get(k) ?? 0) + 1);
+  return [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, top)
+    .map(([k, n]) => `${k} ${n}`)
+    .join(", ");
+}

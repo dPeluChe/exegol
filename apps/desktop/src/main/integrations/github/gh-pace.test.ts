@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paceOf } from "./gh-pace";
+import { callKind, kindsLine, paceOf } from "./gh-pace";
 
 const NOW = 1_000_000_000;
 const reset = NOW / 1000 + 600;
@@ -20,5 +20,18 @@ describe("paceOf", () => {
 
   it("forgets a limit once its reset time passed", () => {
     expect(paceOf(limits(5000, 5000), NOW + 601_000)).toBe("normal");
+  });
+});
+
+describe("callKind and kindsLine", () => {
+  it("names a call by its subcommand, never a repo or number", () => {
+    expect(callKind(["pr", "view", "--json", "state"])).toBe("pr view");
+    expect(callKind(["api", "graphql", "-f", "query=x"])).toBe("api graphql");
+    expect(callKind(["api", "repos/o/r/pulls/3/comments"])).toBe("api repos");
+    expect(callKind(["issue", "close", "12"])).toBe("issue close");
+  });
+
+  it("lists the busiest kinds first", () => {
+    expect(kindsLine(["pr view", "api graphql", "pr view"])).toBe("pr view 2, api graphql 1");
   });
 });
