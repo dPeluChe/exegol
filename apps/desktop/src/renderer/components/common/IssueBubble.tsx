@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Copy } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { CapturedElement } from "../../lib/design-capture";
 import { pageRectToHost, placeIssueBubble } from "../../lib/fit-menu";
 import { sendLabel, type TargetGroup } from "../terminal/send-targets";
@@ -47,7 +47,7 @@ interface IssueBubbleProps {
   onCopy: () => void;
   onDismiss: () => void;
   /** The webview the element was picked in: its offset in the host and zoom move the rect */
-  page?: { view: () => HTMLElement | null; zoom?: number };
+  page?: { view: RefObject<HTMLElement | null>; zoom?: number };
 }
 
 export function IssueBubble({
@@ -66,8 +66,7 @@ export function IssueBubble({
   // Nothing in this project: the other projects are the whole list
   const foldedShown = showFolded || open.length === 0;
   const ref = useRef<HTMLDivElement>(null);
-  const pageRef = useRef(page);
-  pageRef.current = page;
+  const view = page?.view;
   const contentRef = useRef<HTMLDivElement>(null);
   const [sizes, setSizes] = useState<{ height: number; box: Size; offset: Point } | null>(null);
   const [at, setAt] = useState<{ left: number; top: number } | undefined>();
@@ -79,11 +78,11 @@ export function IssueBubble({
     if (!content || !(parent instanceof HTMLElement)) return;
     const measure = () => {
       const host = parent.getBoundingClientRect();
-      const view = pageRef.current?.view()?.getBoundingClientRect();
+      const shown = view?.current?.getBoundingClientRect();
       setSizes({
         height: content.offsetHeight + 2,
         box: { width: parent.clientWidth, height: parent.clientHeight },
-        offset: view ? { x: view.left - host.left, y: view.top - host.top } : { x: 0, y: 0 },
+        offset: shown ? { x: shown.left - host.left, y: shown.top - host.top } : { x: 0, y: 0 },
       });
     };
     measure();
@@ -91,7 +90,7 @@ export function IssueBubble({
     ro.observe(content);
     ro.observe(parent);
     return () => ro.disconnect();
-  }, []);
+  }, [view]);
 
   const rect = sizes
     ? pageRectToHost(element.rect, { ...sizes.offset, zoom: page?.zoom ?? 1 })

@@ -193,7 +193,7 @@ export function FloatingBrowser({
         {modes.capturedElement && (
           <DesignIssueBubble
             element={modes.capturedElement}
-            page={{ view: () => webviewRef.current }}
+            page={{ view: webviewRef }}
             message={issueMessage}
             onMessageChange={setIssueMessage}
             targets={{

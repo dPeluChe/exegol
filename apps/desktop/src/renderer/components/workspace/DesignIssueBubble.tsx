@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { submitToAgent } from "../../lib/agent-input";
 import { buildDesignIssue, type CapturedElement } from "../../lib/design-capture";
 import { useToastStore } from "../../stores/toasts";
@@ -19,7 +20,7 @@ export function DesignIssueBubble({
   targets: TargetPicker;
   /** Drops the captured element and the typed message */
   onClear: () => void;
-  page?: { view: () => HTMLElement | null; zoom?: number };
+  page?: { view: RefObject<HTMLElement | null>; zoom?: number };
 }) {
   return (
     <IssueBubble
