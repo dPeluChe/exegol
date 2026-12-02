@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { headerPaths, parseUnifiedDiff } from "./diff-parser";
+import { headerPaths, parseUnifiedDiff, unquotePath } from "./diff-parser";
 
 describe("parseUnifiedDiff renames", () => {
   it("names both paths of a pure rename (no ---/+++ lines)", () => {
@@ -64,5 +64,29 @@ describe("files with no ---/+++ lines", () => {
       oldPath: "x b/y.png",
       newPath: "x b/y.png",
     });
+  });
+});
+
+describe("quoted paths (core.quotePath)", () => {
+  it("decodes a non-ASCII binary file from the header and quoted ---/+++", () => {
+    const raw = [
+      'diff --git "a/caf\\303\\251.png" "b/caf\\303\\251.png"',
+      "new file mode 100644",
+      'Binary files /dev/null and "b/caf\\303\\251.png" differ',
+      'diff --git "a/x\\303\\251.md" "b/x\\303\\251.md"',
+      '--- "a/x\\303\\251.md"',
+      '+++ "b/x\\303\\251.md"',
+      "@@ -1 +1 @@",
+      "-a",
+      "+b",
+    ].join("\n");
+    const [binary, text] = parseUnifiedDiff(raw);
+    expect(binary?.newPath).toBe("café.png");
+    expect(text).toMatchObject({ oldPath: "xé.md", newPath: "xé.md" });
+  });
+
+  it("unquotes C escapes and leaves a plain path alone", () => {
+    expect(unquotePath('"a\\tb\\"c"')).toBe('a\tb"c');
+    expect(unquotePath("plain.ts")).toBe("plain.ts");
   });
 });

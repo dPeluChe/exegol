@@ -26,14 +26,63 @@ export interface DiffFile {
   isRenamed: boolean;
 }
 
+const C_ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+
+/** Git's C-quoted path (`core.quotePath`: non-ASCII as octal UTF-8 bytes); a plain one as is */
+export function unquotePath(path: string): string {
+  if (path.length < 2 || !path.startsWith('"') || !path.endsWith('"')) return path;
+  const bytes: number[] = [];
+  const body = path.slice(1, -1);
+  const encoder = new TextEncoder();
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i] ?? "";
+    if (ch !== "\\") {
+      bytes.push(...encoder.encode(ch));
+      continue;
+    }
+    const octal = body.slice(i + 1, i + 4);
+    if (/^[0-7]{3}$/.test(octal)) {
+      bytes.push(Number.parseInt(octal, 8));
+      i += 3;
+    } else {
+      const next = body[i + 1] ?? "";
+      bytes.push(C_ESCAPES[next] ?? next.charCodeAt(0));
+      i += 1;
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+/** A quoted token at the start: up to its closing quote */
+function quotedToken(text: string): { token: string; rest: string } | null {
+  if (!text.startsWith('"')) return null;
+  for (let i = 1; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === '"') return { token: text.slice(0, i + 1), rest: text.slice(i + 1) };
+  }
+  return null;
+}
+
+const strip = (path: string, side: "a/" | "b/") => {
+  const plain = unquotePath(path);
+  return plain.startsWith(side) ? plain.slice(2) : plain;
+};
+
 /** Paths from `diff --git a/X b/Y`: the only ones a binary or mode-only change has (no ---/+++).
- *  A path with " b/" in it is split where both halves agree, as git writes them for a non-rename */
+ *  A plain path holding " b/" is split where both halves agree, as git writes them for a non-rename */
 export function headerPaths(line: string): { oldPath: string; newPath: string } | null {
   const rest = line.slice("diff --git ".length);
+  const quoted = quotedToken(rest);
+  if (quoted) {
+    return { oldPath: strip(quoted.token, "a/"), newPath: strip(quoted.rest.trimStart(), "b/") };
+  }
   if (!rest.startsWith("a/")) return null;
   const cuts: number[] = [];
   for (let i = rest.indexOf(" b/"); i !== -1; i = rest.indexOf(" b/", i + 1)) cuts.push(i);
-  const half = (i: number) => ({ oldPath: rest.slice(2, i), newPath: rest.slice(i + 3) });
+  const half = (i: number) => ({
+    oldPath: rest.slice(2, i),
+    newPath: strip(rest.slice(i + 1), "b/"),
+  });
   const same = cuts.map(half).find((p) => p.oldPath === p.newPath);
   const last = cuts.at(-1);
   return same ?? (last === undefined ? null : half(last));
@@ -77,9 +126,9 @@ export function parseUnifiedDiff(raw: string): DiffFile[] {
       if (line.startsWith("new file")) file.isNew = true;
       if (line.startsWith("deleted file")) file.isDeleted = true;
       // A pure rename has no ---/+++ lines: these are its only paths
-      if (line.startsWith("rename from ")) file.oldPath = line.slice(12);
+      if (line.startsWith("rename from ")) file.oldPath = unquotePath(line.slice(12));
       if (line.startsWith("rename to ")) {
-        file.newPath = line.slice(10);
+        file.newPath = unquotePath(line.slice(10));
         file.isRenamed = true;
       }
       i++;
@@ -87,11 +136,11 @@ export function parseUnifiedDiff(raw: string): DiffFile[] {
 
     // Parse --- and +++ lines
     if (i < lines.length && lines[i]?.startsWith("---")) {
-      file.oldPath = (lines[i]?.slice(4) ?? "").replace(/^a\//, "");
+      file.oldPath = strip(lines[i]?.slice(4) ?? "", "a/");
       i++;
     }
     if (i < lines.length && lines[i]?.startsWith("+++")) {
-      file.newPath = (lines[i]?.slice(4) ?? "").replace(/^b\//, "");
+      file.newPath = strip(lines[i]?.slice(4) ?? "", "b/");
       i++;
     }
 
