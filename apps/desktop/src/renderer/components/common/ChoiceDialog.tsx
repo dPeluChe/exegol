@@ -41,6 +41,7 @@ export function ChoiceDialog({
     <Dialog.Root open modal={!inPane} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal container={container ?? undefined}>
         {inPane ? (
+          // A click on it (or anywhere outside) closes with no choice made, as Escape does
           <div className="absolute inset-0 z-40 bg-black/50" aria-hidden />
         ) : (
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60" />

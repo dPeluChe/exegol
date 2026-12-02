@@ -128,7 +128,12 @@ function terminalActionsSection({
         icon: RotateCcw,
         action: () => void restartTerminal(paneId),
       });
-    } else if (LIVE_STATUSES.has(agent.status) && !agent.launchedInShell) {
+    } else if (
+      LIVE_STATUSES.has(agent.status) &&
+      !agent.launchedInShell &&
+      // A restart already waiting (an update included) keeps its own terms: its chip answers it
+      !useCliRestartStore.getState().pending[agentId]
+    ) {
       // Suspend + Resume in this pane, after its turn if it is working (stores/cli-restarts)
       items.push({
         label: "Restart Session",
