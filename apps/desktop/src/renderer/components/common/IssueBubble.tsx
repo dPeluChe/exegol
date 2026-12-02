@@ -1,10 +1,12 @@
 import { ChevronDown, ChevronRight, Copy } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { CapturedElement } from "../../lib/design-capture";
+import { placeIssueBubble } from "../../lib/fit-menu";
 import { sendLabel, type TargetGroup } from "../terminal/send-targets";
 import type { TargetPicker } from "../terminal/use-send-to";
 import { AgentIcon } from "./AgentIcon";
 
+type Size = { width: number; height: number };
 const SECTION = "px-1 pt-1 text-[9px] font-semibold text-text-muted";
 
 function TargetRows({
@@ -59,40 +61,82 @@ export function IssueBubble({
   // Nothing in this project: the other projects are the whole list
   const foldedShown = showFolded || open.length === 0;
   const { rect } = element;
-  const cx = rect.x + rect.width / 2;
-  const above = rect.y > 180;
+  const ref = useRef<HTMLDivElement>(null);
+  const [sizes, setSizes] = useState<{ bubble: Size; box: Size } | null>(null);
+  const [at, setAt] = useState<{ left: number; top: number } | undefined>();
+  const dragFrom = useRef<{ px: number; py: number; left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const parent = el?.offsetParent;
+    if (!el || !(parent instanceof HTMLElement)) return;
+    const measure = () =>
+      setSizes({
+        bubble: { width: el.offsetWidth, height: el.scrollHeight },
+        box: { width: parent.clientWidth, height: parent.clientHeight },
+      });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, []);
+
+  const fit = sizes && placeIssueBubble(rect, sizes.bubble, sizes.box, at);
+  const arrow = fit?.arrow;
 
   return (
     <div
-      className="absolute z-30 w-72 overflow-hidden rounded-xl border border-blue-500/30 bg-bg-secondary/95 shadow-2xl backdrop-blur-sm"
-      style={{
-        left: `clamp(8px, ${Math.round(cx - 144)}px, calc(100% - 296px))`,
-        ...(above
-          ? { bottom: `calc(100% - ${rect.y - 10}px)` }
-          : { top: `${rect.y + rect.height + 10}px` }),
-      }}
+      ref={ref}
+      className="absolute z-30 w-72 overflow-y-auto rounded-xl border border-blue-500/30 bg-bg-secondary/95 shadow-2xl backdrop-blur-sm"
+      style={
+        fit
+          ? { left: fit.left, top: fit.top, maxHeight: fit.maxHeight }
+          : { left: 0, top: 0, visibility: "hidden" }
+      }
     >
-      {/* Arrow pointing toward the captured element */}
-      <div
-        className="absolute left-1/2 h-2.5 w-2.5 border-blue-500/30 bg-bg-secondary/95"
-        style={
-          above
-            ? {
-                bottom: -6,
-                borderRightWidth: 1,
-                borderBottomWidth: 1,
-                transform: "translateX(-50%) rotate(45deg)",
-              }
-            : {
-                top: -6,
-                borderLeftWidth: 1,
-                borderTopWidth: 1,
-                transform: "translateX(-50%) rotate(45deg)",
-              }
-        }
-      />
+      {arrow && (
+        <div
+          className="absolute h-2.5 w-2.5 border-blue-500/30 bg-bg-secondary/95"
+          style={{
+            left: Math.min(
+              Math.max(rect.x + rect.width / 2 - (fit?.left ?? 0), 12),
+              (sizes?.bubble.width ?? 288) - 12,
+            ),
+            ...(arrow === "down"
+              ? { bottom: -6, borderRightWidth: 1, borderBottomWidth: 1 }
+              : { top: -6, borderLeftWidth: 1, borderTopWidth: 1 }),
+            transform: "translateX(-50%) rotate(45deg)",
+          }}
+        />
+      )}
       <div className="p-3">
-        <div className="mb-1 flex items-center justify-between">
+        <div
+          className="mb-1 flex cursor-grab touch-none select-none items-center justify-between active:cursor-grabbing"
+          title="Drag to move"
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button")) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            if (!fit) return;
+            dragFrom.current = { px: e.clientX, py: e.clientY, left: fit.left, top: fit.top };
+          }}
+          onPointerMove={(e) => {
+            const from = dragFrom.current;
+            if (!from || !sizes) return;
+            const next = {
+              left: from.left + e.clientX - from.px,
+              top: from.top + e.clientY - from.py,
+            };
+            const kept = placeIssueBubble(rect, sizes.bubble, sizes.box, next);
+            setAt({ left: kept.left, top: kept.top });
+          }}
+          onPointerUp={() => {
+            dragFrom.current = null;
+          }}
+          onPointerCancel={() => {
+            dragFrom.current = null;
+          }}
+        >
           <span className="text-[10px] font-medium text-blue-300">
             &lt;{element.tagName}&gt; {rect.width}×{rect.height}px
           </span>

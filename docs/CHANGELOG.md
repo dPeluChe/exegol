@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The design mode issue bubble in a browser pane always fits inside the pane (below the picked element, above it, or over it when the element is taller than the page) and can be dragged by its header
 - An agent's `browser_open` wakes the project's browser pane already on that site when the project is not among the kept mounted ones, instead of opening another pane or a floating window, and a pane an agent opened stays its own (it can close it) after its project was unmounted and shown again
 - The git pane's PR read keeps a failure for a minute like an answer, for up to 64 folders, instead of asking GitHub again on every poll; the hourly `[GitHub]` log line says which kinds of gh call made the count
 - A turn's file changes (and the other diff views) name binary files such as images, which showed as empty rows

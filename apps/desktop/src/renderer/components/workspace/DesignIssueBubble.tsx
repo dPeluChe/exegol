@@ -21,6 +21,7 @@ export function DesignIssueBubble({
 }) {
   return (
     <IssueBubble
+      key={`${element.selector}@${element.rect.x},${element.rect.y}`}
       element={element}
       message={message}
       onMessageChange={onMessageChange}

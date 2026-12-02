@@ -18,3 +18,42 @@ export function fitMenuToViewport(
   if (top + height + MARGIN > viewport.height) top = Math.max(MARGIN, point.y - height);
   return { left, top, maxHeight };
 }
+
+type Box = { width: number; height: number };
+const GAP = 10;
+const EDGE = 8;
+
+/**
+ * Where the design issue bubble sits in its pane: below the element, else above it, else over
+ * it (an element as tall as the page), always inside the pane; `at` is where a drag left it.
+ */
+export function placeIssueBubble(
+  rect: { x: number; y: number; width: number; height: number },
+  bubble: Box,
+  box: Box,
+  at?: { left: number; top: number },
+): { left: number; top: number; maxHeight: number; arrow: "up" | "down" | null } {
+  const maxHeight = Math.max(0, box.height - EDGE * 2);
+  const height = Math.min(bubble.height, maxHeight);
+  const clamp = (v: number, max: number) => Math.min(Math.max(v, EDGE), Math.max(EDGE, max));
+  const below = rect.y + rect.height + GAP;
+  const above = rect.y - GAP - height;
+  let top: number;
+  let arrow: "up" | "down" | null = null;
+  if (below + height <= box.height - EDGE) {
+    top = below;
+    arrow = "up";
+  } else if (above >= EDGE) {
+    top = above;
+    arrow = "down";
+  } else {
+    top = Math.max(rect.y, 0) + GAP;
+  }
+  const left = rect.x + rect.width / 2 - bubble.width / 2;
+  return {
+    left: clamp(at?.left ?? left, box.width - bubble.width - EDGE),
+    top: clamp(at?.top ?? top, box.height - height - EDGE),
+    maxHeight,
+    arrow: at ? null : arrow,
+  };
+}
