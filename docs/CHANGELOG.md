@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A turn's file changes (and the other diff views) name binary files such as images, which showed as empty rows
 - Closing the last Views pane of a project stops its capture pass, instead of letting hidden windows keep loading pages. Moving the pane to another tab or switching projects does not stop it
 
 ### Changed

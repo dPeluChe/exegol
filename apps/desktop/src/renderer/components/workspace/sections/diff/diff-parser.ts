@@ -26,6 +26,19 @@ export interface DiffFile {
   isRenamed: boolean;
 }
 
+/** Paths from `diff --git a/X b/Y`: the only ones a binary or mode-only change has (no ---/+++).
+ *  A path with " b/" in it is split where both halves agree, as git writes them for a non-rename */
+export function headerPaths(line: string): { oldPath: string; newPath: string } | null {
+  const rest = line.slice("diff --git ".length);
+  if (!rest.startsWith("a/")) return null;
+  const cuts: number[] = [];
+  for (let i = rest.indexOf(" b/"); i !== -1; i = rest.indexOf(" b/", i + 1)) cuts.push(i);
+  const half = (i: number) => ({ oldPath: rest.slice(2, i), newPath: rest.slice(i + 3) });
+  const same = cuts.map(half).find((p) => p.oldPath === p.newPath);
+  const last = cuts.at(-1);
+  return same ?? (last === undefined ? null : half(last));
+}
+
 export function parseUnifiedDiff(raw: string): DiffFile[] {
   if (!raw.trim()) return [];
 
@@ -49,6 +62,8 @@ export function parseUnifiedDiff(raw: string): DiffFile[] {
       isRenamed: false,
     };
 
+    const fromHeader = headerPaths(lines[i] ?? "");
+    if (fromHeader) Object.assign(file, fromHeader);
     i++; // skip "diff --git" line
 
     // Parse file metadata lines (old mode, new mode, index, etc.)
