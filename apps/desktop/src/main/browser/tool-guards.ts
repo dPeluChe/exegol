@@ -58,7 +58,12 @@ export interface BrowserPaneHandle {
 
 export interface BrowserHost {
   livePanes(projectId: string): BrowserPaneHandle[];
-  openPane(req: { projectId: string; agentId: string; url: string }): Promise<BrowserPaneHandle>;
+  /** `reused`: a pane of the project already on that site, asleep (its project was not mounted) */
+  openPane(req: {
+    projectId: string;
+    agentId: string;
+    url: string;
+  }): Promise<{ pane: BrowserPaneHandle; reused: boolean }>;
   devServerUrl(projectId: string): Promise<string | null>;
   /** False with no window to close it in */
   closePane(paneId: string): boolean;

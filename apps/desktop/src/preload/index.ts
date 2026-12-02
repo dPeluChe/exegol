@@ -357,8 +357,12 @@ contextBridge.exposeInMainWorld("api", {
         safe.off("browser:open-request", handler as never);
       };
     },
-    openResult: (result: { requestId: string; paneId?: string; error?: string }) =>
-      safe.invoke("browser:open-result", result),
+    openResult: (result: {
+      requestId: string;
+      paneId?: string;
+      reused?: boolean;
+      error?: string;
+    }) => safe.invoke("browser:open-result", result),
     onCloseRequest: (callback: (paneId: string) => void) =>
       listen("browser:close-request", callback as (data: unknown) => void),
     /** alert / confirm / prompt of a pane's page, answered in the pane */

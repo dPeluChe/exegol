@@ -12,6 +12,7 @@ import {
   noteUserGesture,
   setNeedsUser,
   takeOver,
+  wakePane,
 } from "./control";
 import { fakePane } from "./fake-pane";
 import { type BrowserToolContext, setBrowserHost } from "./tool-guards";
@@ -47,7 +48,7 @@ describe("who may use a pane", () => {
       openPane: async () => {
         const opened = fakePane("pane-new", "proj-a");
         panes.push(opened);
-        return opened;
+        return { pane: opened, reused: false };
       },
       devServerUrl: async () => null,
       closePane: (id) => {
@@ -152,6 +153,31 @@ describe("who may use a pane", () => {
     expect((await run("agent-b", "browser_close", { pane })).status).toBe("not_yours");
     expect((await run("agent-a", "browser_close", { pane })).status).toBe("closed");
     expect(closed).toEqual([pane]);
+  });
+
+  it("a pane whose webview slept (its project unmounted) stays the agent's when it wakes", async () => {
+    const { pane } = await run("agent-a", "browser_open", { ...URL_ARG, new_pane: true });
+    forgetPane(String(pane));
+    wakePane(String(pane), "proj-a");
+    expect((await run("agent-a", "browser_close", { pane })).status).toBe("closed");
+  });
+
+  it("a sleeping pane the window wakes for browser_open is reused, not the agent's to close", async () => {
+    setBrowserHost({
+      livePanes: () => panes,
+      openPane: async () => {
+        const woke = fakePane("pane-asleep", "proj-a");
+        panes.push(woke);
+        return { pane: woke, reused: true };
+      },
+      devServerUrl: async () => null,
+      closePane: () => true,
+    });
+    const opened = await run("agent-c", "browser_open", { url: "http://localhost:4444/x" });
+    expect(opened.reused).toBeTruthy();
+    expect((await run("agent-c", "browser_close", { pane: "pane-asleep" })).status).toBe(
+      "not_yours",
+    );
   });
 
   it("a page that looks like a login keeps the guard until the user touches it", () => {

@@ -64,7 +64,7 @@ describe("agent browser tools", () => {
       openPane: async () => {
         const opened = fakePane("pane-new", "proj-a");
         panes.push(opened);
-        return opened;
+        return { pane: opened, reused: false };
       },
       devServerUrl: async () => "http://localhost:5173",
       closePane: () => true,
@@ -97,7 +97,7 @@ describe("agent browser tools", () => {
   it("never resolves a foreign pane even if the host lists it", async () => {
     setBrowserHost({
       livePanes: () => panes,
-      openPane: async () => panes[1] as BrowserPaneHandle,
+      openPane: async () => ({ pane: panes[1] as BrowserPaneHandle, reused: false }),
       devServerUrl: async () => null,
       closePane: () => true,
     });

@@ -250,7 +250,12 @@ interface Window {
           url: string;
         }) => void,
       ) => () => void;
-      openResult: (result: { requestId: string; paneId?: string; error?: string }) => Promise<void>;
+      openResult: (result: {
+        requestId: string;
+        paneId?: string;
+        reused?: boolean;
+        error?: string;
+      }) => Promise<void>;
       onCloseRequest: (callback: (paneId: string) => void) => () => void;
       onPageDialog: (
         callback: (dialog: {

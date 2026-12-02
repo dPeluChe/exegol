@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An agent's `browser_open` wakes the project's browser pane already on that site when the project is not among the kept mounted ones, instead of opening another pane or a floating window, and a pane an agent opened stays its own (it can close it) after its project was unmounted and shown again
 - Closing the last Views pane of a project stops its capture pass, instead of letting hidden windows keep loading pages. Moving the pane to another tab or switching projects does not stop it
 
 ### Changed

@@ -81,7 +81,11 @@ const BROWSER_TOOLS: ToolBody<BrowserToolName>[] = [
           type: "string",
           description: 'http(s) URL on an allowed host, or "dev" (the default)',
         },
-        new_pane: { type: "boolean", description: "Open a new pane instead of reusing one" },
+        new_pane: {
+          type: "boolean",
+          description:
+            "Open a new pane instead of reusing one. Only to see two pages at once: without it, browser_open reuses your pane or one already on that site, with its login",
+        },
         ...SNAPSHOT_ARG,
         ...PANE_ARG,
       },

@@ -130,16 +130,21 @@ export async function handleOpen(
   const blocked = reuse && actBlocked(reuse.pane, ctx.agentId);
   if (blocked) return blocked;
   let pane: BrowserPaneHandle;
+  let onSite = reuse?.onSite ?? false;
   if (reuse) {
     pane = reuse.pane;
     touch(db, ctx, pane);
-    // Already there: a reload would drop what the person typed or opened on the page
-    const there = reuse.onSite && pane.getUrl() === url && !pane.loadState().failure;
-    if (!there) pane.loadUrl(url);
   } else {
-    pane = await h.openPane({ projectId: ctx.projectId, agentId: ctx.agentId, url });
-    markOpenedBy(pane.paneId, ctx.projectId, ctx.agentId);
+    const opened = await h.openPane({ projectId: ctx.projectId, agentId: ctx.agentId, url });
+    pane = opened.pane;
+    onSite = opened.reused;
+    if (!opened.reused) markOpenedBy(pane.paneId, ctx.projectId, ctx.agentId);
     touch(db, ctx, pane);
+  }
+  if (reuse || onSite) {
+    // Already there: a reload would drop what the person typed or opened on the page
+    const there = onSite && pane.getUrl() === url && !pane.loadState().failure;
+    if (!there) pane.loadUrl(url);
   }
   const result = await pageSummary(db, ctx, pane, markAction(pane, args.snapshot));
   logAction(db, ctx, {
@@ -148,7 +153,7 @@ export async function handleOpen(
     host: hostOf(url),
     outcome: result.status,
   });
-  return reuse?.onSite ? { ...result, reused: "a pane already open on this site" } : result;
+  return onSite ? { ...result, reused: "a pane already open on this site" } : result;
 }
 
 export function handleClose(
