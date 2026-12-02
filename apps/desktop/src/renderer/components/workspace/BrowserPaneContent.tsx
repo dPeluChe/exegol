@@ -340,6 +340,7 @@ export function BrowserPane({ pane, paneId }: { pane: Pane; paneId: string }) {
             message={issueMessage}
             onMessageChange={setIssueMessage}
             targets={issueTargets}
+            page={{ view: () => webviewRef.current, zoom }}
             onClear={() => {
               qa.setCapturedElement(null);
               setIssueMessage("");

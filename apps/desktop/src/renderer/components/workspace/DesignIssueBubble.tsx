@@ -11,6 +11,7 @@ export function DesignIssueBubble({
   onMessageChange,
   targets,
   onClear,
+  page,
 }: {
   element: CapturedElement;
   message: string;
@@ -18,11 +19,13 @@ export function DesignIssueBubble({
   targets: TargetPicker;
   /** Drops the captured element and the typed message */
   onClear: () => void;
+  page?: { view: () => HTMLElement | null; zoom?: number };
 }) {
   return (
     <IssueBubble
       key={`${element.selector}@${element.rect.x},${element.rect.y}`}
       element={element}
+      page={page}
       message={message}
       onMessageChange={onMessageChange}
       targets={targets}

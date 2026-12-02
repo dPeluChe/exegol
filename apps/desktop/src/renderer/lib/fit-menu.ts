@@ -32,8 +32,9 @@ export function placeIssueBubble(
   bubble: Box,
   box: Box,
   at?: { left: number; top: number },
-): { left: number; top: number; maxHeight: number; arrow: "up" | "down" | null } {
+): { left: number; top: number; width: number; maxHeight: number; arrow: "up" | "down" | null } {
   const maxHeight = Math.max(0, box.height - EDGE * 2);
+  const width = Math.min(bubble.width, Math.max(0, box.width - EDGE * 2));
   const height = Math.min(bubble.height, maxHeight);
   const clamp = (v: number, max: number) => Math.min(Math.max(v, EDGE), Math.max(EDGE, max));
   const below = rect.y + rect.height + GAP;
@@ -49,11 +50,26 @@ export function placeIssueBubble(
   } else {
     top = Math.max(rect.y, 0) + GAP;
   }
-  const left = rect.x + rect.width / 2 - bubble.width / 2;
+  const left = rect.x + rect.width / 2 - width / 2;
   return {
-    left: clamp(at?.left ?? left, box.width - bubble.width - EDGE),
+    left: clamp(at?.left ?? left, box.width - width - EDGE),
     top: clamp(at?.top ?? top, box.height - height - EDGE),
+    width,
     maxHeight,
     arrow: at ? null : arrow,
+  };
+}
+
+/** A rect the page measured, in its host's pixels: the webview's offset there and its zoom */
+export function pageRectToHost(
+  rect: { x: number; y: number; width: number; height: number },
+  page: { x: number; y: number; zoom: number },
+): { x: number; y: number; width: number; height: number } {
+  const z = page.zoom;
+  return {
+    x: page.x + rect.x * z,
+    y: page.y + rect.y * z,
+    width: rect.width * z,
+    height: rect.height * z,
   };
 }
