@@ -86,7 +86,7 @@ describe("what an action reports", () => {
   const useHost = (pane: BrowserPaneHandle) =>
     setBrowserHost({
       livePanes: () => [pane],
-      openPane: async () => pane,
+      openPane: async () => ({ pane, reused: false }),
       devServerUrl: async () => null,
       closePane: () => true,
     });

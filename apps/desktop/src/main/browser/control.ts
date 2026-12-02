@@ -30,6 +30,16 @@ export type WakeReason = "handed_back" | "pane_closed" | "timeout";
 type Listener = (state: AgentBrowserPaneState) => void;
 
 const panes = new Map<string, PaneControl>();
+/** Who opened and drove a pane whose webview went away while the pane stayed (its project left the
+ *  kept mounted ones): restored when it registers again, so it stays the agent's own */
+const asleep = new Map<
+  string,
+  Pick<
+    PaneControl,
+    "projectId" | "agentId" | "alias" | "lastActionAt" | "seenBy" | "openedBy" | "userHasControl"
+  >
+>();
+const ASLEEP_MAX = 64;
 const lastSeen = new Map<string, string>();
 const waiters = new Map<string, Set<(r: WakeReason) => void>>();
 const expiry = new Map<string, ReturnType<typeof setTimeout>>();
@@ -42,17 +52,20 @@ export function onBrowserControlChange(fn: Listener | null): void {
 function ensure(paneId: string, projectId: string): PaneControl {
   let p = panes.get(paneId);
   if (!p || p.projectId !== projectId) {
+    const kept = asleep.get(paneId);
+    const was = kept?.projectId === projectId ? kept : null;
+    asleep.delete(paneId);
     p = {
       paneId,
       projectId,
-      agentId: null,
-      alias: null,
-      lastActionAt: null,
+      agentId: was?.agentId ?? null,
+      alias: was?.alias ?? null,
+      lastActionAt: was?.lastActionAt ?? null,
       seenAt: null,
-      seenBy: null,
+      seenBy: was?.seenBy ?? null,
       leaseUntil: 0,
-      openedBy: null,
-      userHasControl: false,
+      openedBy: was?.openedBy ?? null,
+      userHasControl: was?.userHasControl ?? false,
       waiting: null,
       needsUser: null,
       userOnLogin: false,
@@ -93,6 +106,11 @@ function scheduleExpiry(p: PaneControl): void {
   }, ACTIVE_WINDOW_MS + 100);
   timer.unref?.();
   expiry.set(p.paneId, timer);
+}
+
+/** A pane's webview registered (again): what it had before it went to sleep comes back */
+export function wakePane(paneId: string, projectId: string): void {
+  if (asleep.has(paneId)) ensure(paneId, projectId);
 }
 
 export function getPaneControl(paneId: string): Readonly<PaneControl> | undefined {
@@ -274,6 +292,19 @@ export function forgetPane(paneId: string): void {
   if (timer) clearTimeout(timer);
   expiry.delete(paneId);
   panes.delete(paneId);
+  if (p?.agentId || p?.openedBy || p?.userHasControl) {
+    const { projectId, agentId, alias, lastActionAt, seenBy, openedBy, userHasControl } = p;
+    asleep.set(paneId, {
+      projectId,
+      agentId,
+      alias,
+      lastActionAt,
+      seenBy,
+      openedBy,
+      userHasControl,
+    });
+    if (asleep.size > ASLEEP_MAX) asleep.delete(asleep.keys().next().value as string);
+  }
   wake(paneId, "pane_closed");
   if (p) {
     listener?.({
@@ -287,6 +318,9 @@ export function forgetPane(paneId: string): void {
 /** The agent exited: its waits and "needs you" flags go with it */
 export function forgetAgentControl(agentId: string): void {
   lastSeen.delete(agentId);
+  for (const [id, p] of asleep) {
+    if (p.openedBy === agentId || p.agentId === agentId) asleep.delete(id);
+  }
   for (const p of panes.values()) {
     if (p.agentId === agentId) p.leaseUntil = 0;
     const waiting = p.waiting?.agentId === agentId;

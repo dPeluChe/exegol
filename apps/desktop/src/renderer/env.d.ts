@@ -248,9 +248,15 @@ interface Window {
           projectId: string;
           agentId: string;
           url: string;
+          fresh?: boolean;
         }) => void,
       ) => () => void;
-      openResult: (result: { requestId: string; paneId?: string; error?: string }) => Promise<void>;
+      openResult: (result: {
+        requestId: string;
+        paneId?: string;
+        reused?: boolean;
+        error?: string;
+      }) => Promise<void>;
       onCloseRequest: (callback: (paneId: string) => void) => () => void;
       onPageDialog: (
         callback: (dialog: {

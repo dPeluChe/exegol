@@ -22,7 +22,7 @@ import { ExegolToolError } from "../mcp/exegol-protocol";
 import { getNotificationBus } from "../notifications/bus";
 import { getProjectPorts } from "../system/ports";
 import { getMainWindow } from "../windows/main-window-ref";
-import { handBack, listPaneStates, onBrowserControlChange, takeOver } from "./control";
+import { handBack, listPaneStates, onBrowserControlChange, takeOver, wakePane } from "./control";
 import {
   installPageEvents,
   markAgentInput,
@@ -63,7 +63,10 @@ const SCREENSHOT_MAX_WIDTH = 1280;
 /** A taller image reaches the model shrunk until it cannot be read */
 const AGENT_FULL_PAGE = { width: SCREENSHOT_MAX_WIDTH, height: 4096 };
 const registrationWaiters = new Map<string, () => void>();
-const pendingOpens = new Map<string, (r: { paneId?: string; error?: string }) => void>();
+const pendingOpens = new Map<
+  string,
+  (r: { paneId?: string; reused?: boolean; error?: string }) => void
+>();
 
 function registerPane(
   db: Database.Database,
@@ -83,6 +86,7 @@ function registerPane(
   hookSession(wc.session, projectId);
   takeOverPageDialogs(wc);
   addPane({ paneId, projectId, wcId: wc.id });
+  wakePane(paneId, projectId);
   registrationWaiters.get(paneId)?.();
   return true;
 }
@@ -183,14 +187,14 @@ function waitForRegistration(paneId: string, projectId: string): Promise<Browser
   ).finally(() => registrationWaiters.delete(paneId));
 }
 
-async function openPane(req: { projectId: string; agentId: string; url: string }) {
+async function openPane(req: { projectId: string; agentId: string; url: string; fresh?: boolean }) {
   const win = getMainWindow();
   if (!win || win.isDestroyed()) {
     throw new ExegolToolError("Exegol's window is closed: no browser pane can open", -32603);
   }
   const requestId = randomUUID();
   const result = await toolTimeout(
-    new Promise<{ paneId?: string; error?: string }>((resolve) => {
+    new Promise<{ paneId?: string; reused?: boolean; error?: string }>((resolve) => {
       pendingOpens.set(requestId, resolve);
       win.webContents.send("browser:open-request", { requestId, ...req });
     }),
@@ -200,7 +204,8 @@ async function openPane(req: { projectId: string; agentId: string; url: string }
   if (!result.paneId) {
     throw new ExegolToolError(result.error ?? "Exegol could not open a browser pane", -32028);
   }
-  return waitForRegistration(result.paneId, req.projectId);
+  const pane = await waitForRegistration(result.paneId, req.projectId);
+  return { pane, reused: result.reused === true };
 }
 
 /** The project's running dev server, picked like a new browser pane picks it */
@@ -278,13 +283,17 @@ export function installAgentBrowser(db: Database.Database): void {
   ipcMain.handle("browser:agent-states", () => listPaneStates());
   ipcMain.handle(
     "browser:open-result",
-    (_event, input: { requestId?: unknown; paneId?: unknown; error?: unknown }) => {
+    (
+      _event,
+      input: { requestId?: unknown; paneId?: unknown; reused?: unknown; error?: unknown },
+    ) => {
       if (typeof input?.requestId !== "string") return;
       pendingOpens.get(input.requestId)?.({
         paneId:
           typeof input.paneId === "string" && PANE_ID_RE.test(input.paneId)
             ? input.paneId
             : undefined,
+        reused: input.reused === true,
         error: typeof input.error === "string" ? input.error.slice(0, 300) : undefined,
       });
     },

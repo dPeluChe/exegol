@@ -1,6 +1,7 @@
 import { type AgentBrowserPaneState, needsUserReason } from "@exegol/shared";
 import { nanoid } from "nanoid";
 import { create } from "zustand";
+import { mountBehind, sleepingPaneOn } from "../lib/agent-browser-open";
 import { findPane, useAgentStore } from "./agents";
 import { useAppStore } from "./app";
 import { useWorkspaceStore } from "./workspace";
@@ -44,12 +45,34 @@ function apply(state: AgentBrowserPaneState, mainWindow: boolean): void {
   if (mainWindow) syncAttention(prev, state);
 }
 
-/** browser_open with no live pane: beside the agent when its project is on screen, else a
- *  floating window (a project not kept mounted has no pane to load a page) */
-function openForAgent(req: { projectId: string; agentId: string; url: string }): string {
+/** browser_open with no live pane: a pane of the project already on that site when the project is
+ *  not mounted (mounted again behind the shown one), else beside the agent when its project is on
+ *  screen, else a floating window */
+/** Projects with a browser pane an agent drives or waits on, or the person took */
+function busyProjects(): Set<string> {
+  const out = new Set<string>();
+  for (const s of Object.values(useAgentBrowserStore.getState().panes)) {
+    if (s.active || s.userHasControl || s.waitingReason || s.needsUserHost) out.add(s.projectId);
+  }
+  return out;
+}
+
+function openForAgent(req: { projectId: string; agentId: string; url: string; fresh?: boolean }): {
+  paneId: string;
+  reused: boolean;
+} {
   const paneId = nanoid(8);
   const ws = useWorkspaceStore.getState();
   const pw = ws.projectWorkspaces[req.projectId];
+  const asleep =
+    pw && !req.fresh && !ws.mountedProjects.includes(req.projectId)
+      ? sleepingPaneOn(pw.panes, req.url, ws.floatingPanes)
+      : null;
+  const mounted = asleep ? mountBehind(ws.mountedProjects, req.projectId, busyProjects()) : [];
+  if (asleep && mounted.includes(req.projectId)) {
+    useWorkspaceStore.setState({ mountedProjects: mounted });
+    return { paneId: asleep, reused: true };
+  }
   if (useAppStore.getState().activeProjectId === req.projectId && pw) {
     const agentTab = pw.tabs.find((t) =>
       collectPaneIds(t.layout).some((id) => pw.panes[id]?.agentId === req.agentId),
@@ -60,7 +83,7 @@ function openForAgent(req: { projectId: string; agentId: string; url: string }):
         ? collectPaneIds(agentTab.layout).find((id) => pw.panes[id]?.agentId === req.agentId)
         : null;
       ws.splitPane(tabId, beside ?? null, "horizontal", "browser", { url: req.url, id: paneId });
-      return paneId;
+      return { paneId, reused: false };
     }
   }
   void window.api.floating.open({
@@ -71,7 +94,7 @@ function openForAgent(req: { projectId: string; agentId: string; url: string }):
     projectId: req.projectId,
     inactive: true,
   });
-  return paneId;
+  return { paneId, reused: false };
 }
 
 function closeForAgent(paneId: string): void {
@@ -91,10 +114,7 @@ export function startAgentBrowserPush(mainWindow: boolean): () => void {
   const offOpen = mainWindow
     ? window.api.browser.onOpenRequest((req) => {
         try {
-          void window.api.browser.openResult({
-            requestId: req.requestId,
-            paneId: openForAgent(req),
-          });
+          void window.api.browser.openResult({ requestId: req.requestId, ...openForAgent(req) });
         } catch (err) {
           void window.api.browser.openResult({ requestId: req.requestId, error: String(err) });
         }

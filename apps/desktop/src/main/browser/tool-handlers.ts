@@ -126,20 +126,34 @@ export async function handleOpen(
     target = dev;
   }
   const url = checkUrlArg(db, ctx, target);
-  const reuse = readOnly || args.new_pane === true ? null : paneToReuse(ctx, args.pane, url);
+  const fresh = readOnly || args.new_pane === true;
+  const reuse = fresh ? null : paneToReuse(ctx, args.pane, url);
   const blocked = reuse && actBlocked(reuse.pane, ctx.agentId);
   if (blocked) return blocked;
   let pane: BrowserPaneHandle;
+  let onSite = reuse?.onSite ?? false;
   if (reuse) {
     pane = reuse.pane;
     touch(db, ctx, pane);
-    // Already there: a reload would drop what the person typed or opened on the page
-    const there = reuse.onSite && pane.getUrl() === url && !pane.loadState().failure;
-    if (!there) pane.loadUrl(url);
   } else {
-    pane = await h.openPane({ projectId: ctx.projectId, agentId: ctx.agentId, url });
-    markOpenedBy(pane.paneId, ctx.projectId, ctx.agentId);
+    const opened = await h.openPane({
+      projectId: ctx.projectId,
+      agentId: ctx.agentId,
+      url,
+      fresh,
+    });
+    // A woken pane is checked like a live one: the person or another agent may hold it
+    const held = opened.reused && actBlocked(opened.pane, ctx.agentId);
+    if (held) return held;
+    pane = opened.pane;
+    onSite = opened.reused;
+    if (!opened.reused) markOpenedBy(pane.paneId, ctx.projectId, ctx.agentId);
     touch(db, ctx, pane);
+  }
+  if (reuse || onSite) {
+    // Already there: a reload would drop what the person typed or opened on the page
+    const there = onSite && pane.getUrl() === url && !pane.loadState().failure;
+    if (!there) pane.loadUrl(url);
   }
   const result = await pageSummary(db, ctx, pane, markAction(pane, args.snapshot));
   logAction(db, ctx, {
@@ -148,7 +162,7 @@ export async function handleOpen(
     host: hostOf(url),
     outcome: result.status,
   });
-  return reuse?.onSite ? { ...result, reused: "a pane already open on this site" } : result;
+  return onSite ? { ...result, reused: "a pane already open on this site" } : result;
 }
 
 export function handleClose(
