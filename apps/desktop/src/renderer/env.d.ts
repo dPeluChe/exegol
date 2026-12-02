@@ -248,6 +248,7 @@ interface Window {
           projectId: string;
           agentId: string;
           url: string;
+          fresh?: boolean;
         }) => void,
       ) => () => void;
       openResult: (result: {

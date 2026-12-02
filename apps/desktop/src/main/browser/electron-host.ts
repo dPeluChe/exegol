@@ -187,7 +187,7 @@ function waitForRegistration(paneId: string, projectId: string): Promise<Browser
   ).finally(() => registrationWaiters.delete(paneId));
 }
 
-async function openPane(req: { projectId: string; agentId: string; url: string }) {
+async function openPane(req: { projectId: string; agentId: string; url: string; fresh?: boolean }) {
   const win = getMainWindow();
   if (!win || win.isDestroyed()) {
     throw new ExegolToolError("Exegol's window is closed: no browser pane can open", -32603);

@@ -34,7 +34,10 @@ const panes = new Map<string, PaneControl>();
  *  kept mounted ones): restored when it registers again, so it stays the agent's own */
 const asleep = new Map<
   string,
-  Pick<PaneControl, "projectId" | "agentId" | "alias" | "lastActionAt" | "seenBy" | "openedBy">
+  Pick<
+    PaneControl,
+    "projectId" | "agentId" | "alias" | "lastActionAt" | "seenBy" | "openedBy" | "userHasControl"
+  >
 >();
 const ASLEEP_MAX = 64;
 const lastSeen = new Map<string, string>();
@@ -62,7 +65,7 @@ function ensure(paneId: string, projectId: string): PaneControl {
       seenBy: was?.seenBy ?? null,
       leaseUntil: 0,
       openedBy: was?.openedBy ?? null,
-      userHasControl: false,
+      userHasControl: was?.userHasControl ?? false,
       waiting: null,
       needsUser: null,
       userOnLogin: false,
@@ -289,9 +292,17 @@ export function forgetPane(paneId: string): void {
   if (timer) clearTimeout(timer);
   expiry.delete(paneId);
   panes.delete(paneId);
-  if (p?.agentId || p?.openedBy) {
-    const { projectId, agentId, alias, lastActionAt, seenBy, openedBy } = p;
-    asleep.set(paneId, { projectId, agentId, alias, lastActionAt, seenBy, openedBy });
+  if (p?.agentId || p?.openedBy || p?.userHasControl) {
+    const { projectId, agentId, alias, lastActionAt, seenBy, openedBy, userHasControl } = p;
+    asleep.set(paneId, {
+      projectId,
+      agentId,
+      alias,
+      lastActionAt,
+      seenBy,
+      openedBy,
+      userHasControl,
+    });
     if (asleep.size > ASLEEP_MAX) asleep.delete(asleep.keys().next().value as string);
   }
   wake(paneId, "pane_closed");
@@ -307,6 +318,9 @@ export function forgetPane(paneId: string): void {
 /** The agent exited: its waits and "needs you" flags go with it */
 export function forgetAgentControl(agentId: string): void {
   lastSeen.delete(agentId);
+  for (const [id, p] of asleep) {
+    if (p.openedBy === agentId || p.agentId === agentId) asleep.delete(id);
+  }
   for (const p of panes.values()) {
     if (p.agentId === agentId) p.leaseUntil = 0;
     const waiting = p.waiting?.agentId === agentId;

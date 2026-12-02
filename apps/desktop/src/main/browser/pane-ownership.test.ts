@@ -180,6 +180,42 @@ describe("who may use a pane", () => {
     );
   });
 
+  it("new_pane asks the window for a new pane, never a woken one", async () => {
+    let asked: boolean | undefined;
+    setBrowserHost({
+      livePanes: () => panes,
+      openPane: async (req) => {
+        asked = req.fresh;
+        const opened = fakePane("pane-fresh", "proj-a");
+        panes.push(opened);
+        return { pane: opened, reused: false };
+      },
+      devServerUrl: async () => null,
+      closePane: () => true,
+    });
+    await run("agent-c", "browser_open", { url: "http://localhost:4444/x", new_pane: true });
+    expect(asked).toBe(true);
+  });
+
+  it("a woken pane the person had taken stays theirs", async () => {
+    const woke = fakePane("pane-taken", "proj-a");
+    noteAgentAction("pane-taken", "proj-a", { id: "agent-a", alias: null });
+    takeOver("pane-taken");
+    forgetPane("pane-taken");
+    setBrowserHost({
+      livePanes: () => panes,
+      openPane: async () => {
+        panes.push(woke);
+        wakePane("pane-taken", "proj-a");
+        return { pane: woke, reused: true };
+      },
+      devServerUrl: async () => null,
+      closePane: () => true,
+    });
+    const opened = await run("agent-c", "browser_open", { url: "http://localhost:4444/x" });
+    expect(opened.status).toBe("user_has_control");
+  });
+
   it("a page that looks like a login keeps the guard until the user touches it", () => {
     noteAgentAction("pane-a", "proj-a", { id: "agent-a", alias: null });
     setNeedsUser("pane-a", "proj-a", { host: "localhost", kind: "login" });

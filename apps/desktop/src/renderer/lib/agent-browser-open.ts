@@ -24,12 +24,18 @@ export function sleepingPaneOn(
   return pane?.id ?? null;
 }
 
-/** Mount one more project behind the shown one, which stays first */
+/** Mount one more project behind the shown one, which stays first. The one that leaves is the
+ *  oldest whose browser no agent or person is using; with none, nothing changes */
 export function mountBehind(
   list: string[],
   projectId: string,
+  busy: ReadonlySet<string>,
   max = MOUNTED_PROJECTS_MAX,
 ): string[] {
   if (list.includes(projectId) || list.length === 0) return list;
-  return [list[0] as string, projectId, ...list.slice(1)].slice(0, max);
+  const [shown, ...rest] = list as [string, ...string[]];
+  if (list.length < max) return [shown, projectId, ...rest];
+  const leaving = rest.findLast((p) => !busy.has(p));
+  if (leaving === undefined) return list;
+  return [shown, projectId, ...rest.filter((p) => p !== leaving)];
 }

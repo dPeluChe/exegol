@@ -48,7 +48,16 @@ function apply(state: AgentBrowserPaneState, mainWindow: boolean): void {
 /** browser_open with no live pane: a pane of the project already on that site when the project is
  *  not mounted (mounted again behind the shown one), else beside the agent when its project is on
  *  screen, else a floating window */
-function openForAgent(req: { projectId: string; agentId: string; url: string }): {
+/** Projects with a browser pane an agent drives or waits on, or the person took */
+function busyProjects(): Set<string> {
+  const out = new Set<string>();
+  for (const s of Object.values(useAgentBrowserStore.getState().panes)) {
+    if (s.active || s.userHasControl || s.waitingReason || s.needsUserHost) out.add(s.projectId);
+  }
+  return out;
+}
+
+function openForAgent(req: { projectId: string; agentId: string; url: string; fresh?: boolean }): {
   paneId: string;
   reused: boolean;
 } {
@@ -56,10 +65,10 @@ function openForAgent(req: { projectId: string; agentId: string; url: string }):
   const ws = useWorkspaceStore.getState();
   const pw = ws.projectWorkspaces[req.projectId];
   const asleep =
-    pw && !ws.mountedProjects.includes(req.projectId)
+    pw && !req.fresh && !ws.mountedProjects.includes(req.projectId)
       ? sleepingPaneOn(pw.panes, req.url, ws.floatingPanes)
       : null;
-  const mounted = asleep ? mountBehind(ws.mountedProjects, req.projectId) : [];
+  const mounted = asleep ? mountBehind(ws.mountedProjects, req.projectId, busyProjects()) : [];
   if (asleep && mounted.includes(req.projectId)) {
     useWorkspaceStore.setState({ mountedProjects: mounted });
     return { paneId: asleep, reused: true };

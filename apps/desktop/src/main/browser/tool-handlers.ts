@@ -126,7 +126,8 @@ export async function handleOpen(
     target = dev;
   }
   const url = checkUrlArg(db, ctx, target);
-  const reuse = readOnly || args.new_pane === true ? null : paneToReuse(ctx, args.pane, url);
+  const fresh = readOnly || args.new_pane === true;
+  const reuse = fresh ? null : paneToReuse(ctx, args.pane, url);
   const blocked = reuse && actBlocked(reuse.pane, ctx.agentId);
   if (blocked) return blocked;
   let pane: BrowserPaneHandle;
@@ -135,7 +136,15 @@ export async function handleOpen(
     pane = reuse.pane;
     touch(db, ctx, pane);
   } else {
-    const opened = await h.openPane({ projectId: ctx.projectId, agentId: ctx.agentId, url });
+    const opened = await h.openPane({
+      projectId: ctx.projectId,
+      agentId: ctx.agentId,
+      url,
+      fresh,
+    });
+    // A woken pane is checked like a live one: the person or another agent may hold it
+    const held = opened.reused && actBlocked(opened.pane, ctx.agentId);
+    if (held) return held;
     pane = opened.pane;
     onSite = opened.reused;
     if (!opened.reused) markOpenedBy(pane.paneId, ctx.projectId, ctx.agentId);

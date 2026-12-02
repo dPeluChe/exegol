@@ -63,6 +63,8 @@ export interface BrowserHost {
     projectId: string;
     agentId: string;
     url: string;
+    /** read/plan or new_pane: always a new pane, never a woken one */
+    fresh?: boolean;
   }): Promise<{ pane: BrowserPaneHandle; reused: boolean }>;
   devServerUrl(projectId: string): Promise<string | null>;
   /** False with no window to close it in */

@@ -22,9 +22,17 @@ describe("sleepingPaneOn", () => {
 });
 
 describe("mountBehind", () => {
+  const none = new Set<string>();
+
   it("keeps the shown project first and drops the oldest", () => {
-    expect(mountBehind(["a", "b", "c"], "d")).toEqual(["a", "d", "b"]);
-    expect(mountBehind(["a", "b"], "b")).toEqual(["a", "b"]);
-    expect(mountBehind([], "d")).toEqual([]);
+    expect(mountBehind(["a", "b", "c"], "d", none)).toEqual(["a", "d", "b"]);
+    expect(mountBehind(["a", "b"], "b", none)).toEqual(["a", "b"]);
+    expect(mountBehind(["a"], "d", none)).toEqual(["a", "d"]);
+    expect(mountBehind([], "d", none)).toEqual([]);
+  });
+
+  it("never unmounts a project whose browser is in use", () => {
+    expect(mountBehind(["a", "b", "c"], "d", new Set(["c"]))).toEqual(["a", "d", "c"]);
+    expect(mountBehind(["a", "b", "c"], "d", new Set(["b", "c"]))).toEqual(["a", "b", "c"]);
   });
 });
