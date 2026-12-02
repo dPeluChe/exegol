@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The pane's right-click menu groups the tabs a pane can move to under one Move to Tab entry, and has Restart Session for a live agent. The restart questions open over the pane being restarted, not in the middle of the window, and leave the other panes usable
 - A session's toolbar shows its git and GitHub in one chip: the branch, uncommitted files and the branch's open PR with its CI state. Its menu holds Watch PR and opens the PR or the repo in a pane or your browser, where Watch PR, the branch and two repo links used to sit apart
 
 ### Fixed

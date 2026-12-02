@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useContextMenu } from "../../hooks/use-context-menu";
 import { useFittedMenu } from "../../hooks/use-fitted-menu";
@@ -40,6 +40,35 @@ function MenuItemButton({ item, onClose }: { item: MenuItem; onClose: () => void
       )}
       {item.page && <ChevronRight className="h-3 w-3 text-text-muted" />}
     </button>
+  );
+}
+
+/** A page of plain items, behind a back row: a submenu without a second popup */
+export function MenuItemsPage({
+  title,
+  items,
+  back,
+  done,
+}: {
+  title: string;
+  items: MenuItem[];
+  back: () => void;
+  done: () => void;
+}) {
+  return (
+    <div className="max-h-80 overflow-y-auto">
+      <button
+        type="button"
+        onClick={back}
+        className="mx-1 flex w-[calc(100%-0.5rem)] items-center gap-1.5 rounded px-1.5 py-1 text-[10px] font-medium uppercase tracking-wider text-text-muted hover:bg-white/10"
+      >
+        <ChevronLeft className="h-3 w-3" />
+        {title}
+      </button>
+      {items.map((item) => (
+        <MenuItemButton key={item.id ?? item.label} item={item} onClose={done} />
+      ))}
+    </div>
   );
 }
 

@@ -16,23 +16,35 @@ const KIND = {
   primary: "bg-accent font-semibold text-white hover:bg-accent/90",
 };
 
+/** The workspace pane an element sits in; null elsewhere (Dashboard card, floating window) */
+export const paneHostOf = (el: Element | null): HTMLElement | null =>
+  el?.closest<HTMLElement>("[data-pane-id]") ?? null;
+
 /** A question with more than two answers (ConfirmDialog has two) */
 export function ChoiceDialog({
   title,
   children,
   choices,
   onClose,
+  container,
 }: {
   title: string;
   children: ReactNode;
   choices: Choice[];
   onClose: () => void;
+  /** The pane it is about (`paneHostOf`): shown over that pane alone, the rest stays usable */
+  container?: HTMLElement | null;
 }) {
   const focusRef = useRef<HTMLButtonElement>(null);
+  const inPane = !!container;
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60" />
+    <Dialog.Root open modal={!inPane} onOpenChange={(open) => !open && onClose()}>
+      <Dialog.Portal container={container ?? undefined}>
+        {inPane ? (
+          <div className="absolute inset-0 z-40 bg-black/50" aria-hidden />
+        ) : (
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60" />
+        )}
         <Dialog.Content
           onOpenAutoFocus={(e) => {
             if (!focusRef.current) return;
@@ -41,7 +53,7 @@ export function ChoiceDialog({
             (document.activeElement as HTMLElement | null)?.blur();
             focusRef.current.focus();
           }}
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-bg-secondary p-5 shadow-2xl"
+          className={`${inPane ? "absolute z-50 max-h-[calc(100%-1rem)] w-[calc(100%-1rem)]" : "fixed z-50 max-h-[85vh] w-[calc(100%-2rem)]"} left-1/2 top-1/2 flex max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-lg border border-border bg-bg-secondary p-5 shadow-2xl`}
         >
           <Dialog.Title className="min-w-0 text-sm font-semibold text-text-primary">
             {title}

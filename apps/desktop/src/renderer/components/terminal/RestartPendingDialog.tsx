@@ -10,11 +10,13 @@ export function RestartPendingDialog({
   update,
   askedAt,
   onClose,
+  container,
 }: {
   agent: AgentState;
   update: boolean;
   askedAt: number;
   onClose: () => void;
+  container?: HTMLElement | null;
 }) {
   const text = pendingRestartText(agent, update, askedAt);
   const restarts = () => useCliRestartStore.getState();
@@ -22,6 +24,7 @@ export function RestartPendingDialog({
     <ChoiceDialog
       title="Restart now?"
       onClose={onClose}
+      container={container}
       choices={[
         { label: "Cancel the restart", kind: "muted", run: () => restarts().cancel(agent.id) },
         { label: "Keep waiting", focus: true },
