@@ -37,6 +37,7 @@ import { usePanelessAgentSweep } from "./hooks/use-paneless-agent-sweep";
 import { usePreloadTerminalFont } from "./hooks/use-preload-terminal-font";
 import { useAutoResumeLost, useRelaunchMissedResume } from "./hooks/use-resume-agent";
 import { useSettingsSync } from "./hooks/use-settings-sync";
+import { useStopClosedViews } from "./hooks/use-stop-closed-views";
 import { useTheme } from "./hooks/use-theme";
 import { useToastEvents } from "./hooks/use-toast-events";
 import { useProjectsSync } from "./hooks/use-trpc";
@@ -92,6 +93,7 @@ function AppEffects() {
   useActiveViewSync();
   useIdleSuspend();
   useWatchFollow();
+  useStopClosedViews();
   return null;
 }
 

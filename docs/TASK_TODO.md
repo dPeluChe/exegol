@@ -436,6 +436,7 @@ Phase 1 is built (2026-11-18): the Views pane, routes from page files, sitemap a
 - Phase 2: notes on a view sent to a session, and agent tools to list and capture views
 - Phase 3: a sitemap made from the tree, and what the sitemap and the app disagree on
 - Phase 4: widths (1920, 768, 375) and a live view at several widths
+- Idea, maybe not needed (2026-12-01): keep a finished pass across restarts. Today the state lives in memory and the captures in `~/.exegol/views` go at quit. It would save the state beside the captures and load it at start. The open question is when an old capture stops being true (the code or the server changed): show it with its date and "Capture again", and run a pass by itself only when the commit changed
 
 ---
 
