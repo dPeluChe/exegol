@@ -25,15 +25,21 @@ interface GitState {
 
 const NO_PR: GitState["pr"] = { state: "none" };
 /** `gh pr view` goes to the network: the git polls share one read per minute per folder, a failure
- *  (offline, no GitHub remote) included, else every 15 s poll asked again. A commit or push changes
- *  the key (branch, ahead, upstream) and reads it again at once */
-const prCache = new AsyncLruCache<string, GitState["pr"]>(64, 60_000);
+ *  (null: offline, no GitHub remote) included, else every 15 s poll asked again. A commit or push
+ *  changes the key (branch, ahead, upstream) and reads it again at once */
+const prCache = new AsyncLruCache<string, GitState["pr"] | null>(64, 60_000);
 
 /** While GitHub polls are paused the git pane keeps its last answer; with none it asks once */
 function readPrPaced(key: string, cwd: string): Promise<GitState["pr"]> {
+  // Only an answer outlives its minute while paused, never a failure
   const kept = ghPace() === "paused" ? prCache.peek(key)?.value : undefined;
   if (kept) return Promise.resolve(kept);
-  return prCache.getOrCompute(key, () => readPrState(cwd).catch(() => NO_PR));
+  return prCache
+    .getOrCompute(key, () => readPrState(cwd).catch(() => null))
+    .then(
+      (pr) => pr ?? NO_PR,
+      () => NO_PR,
+    );
 }
 
 /** After Exegol creates or merges a PR: the next read asks GitHub */

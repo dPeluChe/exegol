@@ -29,6 +29,8 @@ describe("callKind and kindsLine", () => {
     expect(callKind(["api", "graphql", "-f", "query=x"])).toBe("api graphql");
     expect(callKind(["api", "repos/o/r/pulls/3/comments"])).toBe("api repos");
     expect(callKind(["issue", "close", "12"])).toBe("issue close");
+    expect(callKind(["api", "private-org/x"])).toBe("api");
+    expect(callKind(["secret", "pr"])).toBe("other");
   });
 
   it("lists the busiest kinds first", () => {

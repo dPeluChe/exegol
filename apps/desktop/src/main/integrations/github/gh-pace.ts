@@ -22,12 +22,21 @@ export function paceOf(limits: RateLimits | null, now: number): GhPace {
   return worst >= PAUSE_AT ? "paused" : worst >= SLOW_AT ? "slow" : "normal";
 }
 
-/** What a gh call was, for the hourly line: its subcommand, or the kind of API endpoint. Never a
- *  repo, number or argument */
+const KNOWN_TOP = new Set(["pr", "issue", "api", "auth", "repo", "run", "release"]);
+const KNOWN_SUB = new Set(
+  "view list create merge close reopen comment checks status edit diff ready graphql rate_limit user".split(
+    " ",
+  ),
+);
+
+/** What a gh call was, for the hourly line: known words only, so no repo, number or argument
+ *  can reach the log */
 export function callKind(args: readonly string[]): string {
   const [first = "", second = ""] = args;
-  if (first === "api") return `api ${second.match(/^[a-z_]+/)?.[0] ?? "other"}`;
-  return /^[a-z-]+$/.test(second) ? `${first} ${second}` : first;
+  const top = KNOWN_TOP.has(first) ? first : "other";
+  if (KNOWN_SUB.has(second)) return `${top} ${second}`;
+  if (top === "api" && second.startsWith("repos/")) return "api repos";
+  return top;
 }
 
 /** "pr view 600, api graphql 120": the busiest kinds first */
