@@ -3,7 +3,15 @@ import { execFileAsync } from "../../lib/exec-file";
 import { logger } from "../../lib/logger";
 import { parseJson } from "../../lib/parse-json";
 import { getApiKey } from "../../security/keystore";
-import { type GhPace, type GhUse, paceOf, type RateLimits, rateLimitSchema } from "./gh-pace";
+import {
+  callKind,
+  type GhPace,
+  type GhUse,
+  kindsLine,
+  paceOf,
+  type RateLimits,
+  rateLimitSchema,
+} from "./gh-pace";
 
 const HOUR_MS = 60 * 60_000;
 const LIMITS_EVERY_MS = 5 * 60_000;
@@ -33,7 +41,7 @@ export interface GhRun {
   use?: GhUse;
 }
 
-const calls: number[] = [];
+const calls: { at: number; kind: string }[] = [];
 let limits: RateLimits | null = null;
 let limitsAt = 0;
 let limitsInFlight: Promise<void> | null = null;
@@ -42,13 +50,14 @@ let pace: GhPace = "normal";
 let refusedUntil = 0;
 let summaryAt = Date.now();
 
-function count(now: number): void {
-  calls.push(now);
-  while (calls.length > 0 && now - (calls[0] ?? now) >= HOUR_MS) calls.shift();
+function count(now: number, args: readonly string[]): void {
+  calls.push({ at: now, kind: callKind(args) });
+  while (calls.length > 0 && now - (calls[0]?.at ?? now) >= HOUR_MS) calls.shift();
 }
 
-export const ghCallsLastHour = (now = Date.now()): number =>
-  calls.filter((t) => now - t < HOUR_MS).length;
+const lastHour = (now: number) => calls.filter((c) => now - c.at < HOUR_MS);
+
+export const ghCallsLastHour = (now = Date.now()): number => lastHour(now).length;
 
 function setPace(now: number): void {
   const next = now < refusedUntil ? "paused" : paceOf(limits, now);
@@ -70,10 +79,9 @@ function readLimits(now: number): Promise<void> {
   if (limitsInFlight || now - limitsAt < LIMITS_EVERY_MS)
     return limitsInFlight ?? Promise.resolve();
   limitsAt = now;
-  count(now);
-  limitsInFlight = execGh(["api", "rate_limit", "--jq", ".resources | {core, graphql}"], {
-    timeout: 10_000,
-  })
+  const args = ["api", "rate_limit", "--jq", ".resources | {core, graphql}"];
+  count(now, args);
+  limitsInFlight = execGh(args, { timeout: 10_000 })
     .then((stdout) => {
       const read = parseJson(stdout, rateLimitSchema);
       if (read) limits = read;
@@ -91,8 +99,9 @@ function readLimits(now: number): Promise<void> {
 function summarize(now: number): void {
   if (now - summaryAt < SUMMARY_EVERY_MS) return;
   summaryAt = now;
+  const hour = lastHour(now);
   logger.info(
-    `[GitHub] ${ghCallsLastHour(now)} gh call(s) in the last hour${limits ? usedLine(limits) : ""}`,
+    `[GitHub] ${hour.length} gh call(s) in the last hour (${kindsLine(hour.map((c) => c.kind))})${limits ? usedLine(limits) : ""}`,
   );
 }
 
@@ -106,7 +115,7 @@ function noteRefusal(stderr: string, now: number): void {
 /** Every gh call Exegol makes goes through here: counted, and polls follow the rate limit */
 export function runGh(args: string[], run: GhRun = {}): Promise<string> {
   const now = Date.now();
-  count(now);
+  count(now, args);
   summarize(now);
   if (run.use === "poll") void readLimits(now);
   return execGh(args, run);
