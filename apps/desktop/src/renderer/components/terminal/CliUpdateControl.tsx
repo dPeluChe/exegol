@@ -7,7 +7,7 @@ import { sessionWhere } from "../../lib/agent-label";
 import { type AgentState, useAgentStore } from "../../stores/agents";
 import { useCliRestartStore } from "../../stores/cli-restarts";
 import { ChipLabel } from "../common/ChipLabel";
-import { ChoiceDialog } from "../common/ChoiceDialog";
+import { ChoiceDialog, paneHostOf } from "../common/ChoiceDialog";
 import { SessionChips } from "../common/SessionChips";
 import { RestartPendingDialog } from "./RestartPendingDialog";
 
@@ -55,6 +55,9 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
   const status = useCliUpdates().get(agent?.cliType ?? "");
   const [choice, setChoice] = useState<ScopeChoice | null>(null);
   const [askedAt, setAskedAt] = useState<number | null>(null);
+  // The pane the click came from: its dialogs open over that pane, not the whole window
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const from = (e: React.MouseEvent) => setHost(paneHostOf(e.currentTarget));
   // The restart ran or was cancelled: the next one starts with no dialog open
   if (!pending && askedAt !== null) setAskedAt(null);
   if (!agent) return null;
@@ -67,7 +70,12 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
   };
 
   const dialog = choice && (
-    <RestartScopeDialog choice={choice} agent={agent} onClose={() => setChoice(null)} />
+    <RestartScopeDialog
+      choice={choice}
+      agent={agent}
+      container={host}
+      onClose={() => setChoice(null)}
+    />
   );
 
   if (pending) {
@@ -75,7 +83,10 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
       <>
         <button
           type="button"
-          onClick={() => setAskedAt(Date.now())}
+          onClick={(e) => {
+            from(e);
+            setAskedAt(Date.now());
+          }}
           className={`${chip} text-accent hover:text-text-primary`}
           title={
             pending === "update"
@@ -93,6 +104,7 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
             agent={agent}
             update={pending === "update"}
             askedAt={askedAt}
+            container={host}
             onClose={() => setAskedAt(null)}
           />
         )}
@@ -107,13 +119,14 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
       <>
         <button
           type="button"
-          onClick={() =>
+          onClick={(e) => {
+            from(e);
             withScope(`Restart on ${status.installed}?`, false, (all) => {
               const restarts = useCliRestartStore.getState();
               restarts.request(agentId);
               if (all) for (const a of otherSessions(agent, status, false)) restarts.request(a.id);
-            })
-          }
+            });
+          }}
           className={`${chip} text-accent hover:text-text-primary`}
           title={`${status.installed} is installed; this session runs ${agent.cliVersion ?? "an older one"}. Restart it on the new version: the conversation resumes (after the current turn if it is working)`}
         >
@@ -131,7 +144,8 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
       <>
         <button
           type="button"
-          onClick={() =>
+          onClick={(e) => {
+            from(e);
             withScope(`Update to ${status.latest}?`, true, (all) =>
               updateAndRestart(
                 agent.projectId,
@@ -139,8 +153,8 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
                 all ? liveSessionsOf(agent.cliType) : [agentId],
                 agentId,
               ).catch((err) => console.error("[CliUpdate] Update failed to start:", err)),
-            )
-          }
+            );
+          }}
           className={`${chip} text-text-muted hover:text-text-primary`}
           title={`${status.latest} is out (installed: ${status.installed}). Runs \`${cmd}\` ${restartable ? "in a terminal beside this session, then restarts the sessions you choose on it as each one is free (the conversation, model, YOLO and mode carry over)" : "in this terminal once its CLI is closed (else beside it); Continue then starts the new version"}${status.updateNote ? `. ${status.updateNote}` : ""}`}
         >
@@ -169,10 +183,12 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
 function RestartScopeDialog({
   choice,
   agent,
+  container,
   onClose,
 }: {
   choice: ScopeChoice;
   agent: AgentState;
+  container: HTMLElement | null;
   onClose: () => void;
 }) {
   const where = useSessionWhere();
@@ -180,6 +196,7 @@ function RestartScopeDialog({
     <ChoiceDialog
       title={choice.title}
       onClose={onClose}
+      container={container}
       choices={[
         { label: "Cancel", kind: "muted" },
         { label: "Only this one", run: () => choice.run(false) },

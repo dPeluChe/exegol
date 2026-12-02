@@ -1,4 +1,4 @@
-import { RUNNING_STATUSES } from "@exegol/shared";
+import { LIVE_STATUSES, RUNNING_STATUSES } from "@exegol/shared";
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -26,8 +26,9 @@ import { appKeys, editKeys } from "../../lib/keymap";
 import { movePane, paneMoveTargets } from "../../lib/move-pane";
 import { isShellish, restartTerminal } from "../../lib/split-terminal";
 import { useAgentStore } from "../../stores/agents";
+import { useCliRestartStore } from "../../stores/cli-restarts";
 import type { PaneType } from "../../stores/workspace";
-import { ContextMenu, type MenuItem, type MenuSection } from "../common/ContextMenu";
+import { ContextMenu, type MenuItem, MenuItemsPage, type MenuSection } from "../common/ContextMenu";
 import { SendSelectionMenu } from "../terminal/SendToList";
 import { selectionSourceFor } from "../terminal/use-send-to";
 
@@ -127,6 +128,18 @@ function terminalActionsSection({
         icon: RotateCcw,
         action: () => void restartTerminal(paneId),
       });
+    } else if (
+      LIVE_STATUSES.has(agent.status) &&
+      !agent.launchedInShell &&
+      // A restart already waiting (an update included) keeps its own terms: its chip answers it
+      !useCliRestartStore.getState().pending[agentId]
+    ) {
+      // Suspend + Resume in this pane, after its turn if it is working (stores/cli-restarts)
+      items.push({
+        label: "Restart Session",
+        icon: RotateCcw,
+        action: () => useCliRestartStore.getState().request(agentId),
+      });
     }
   }
   return items;
@@ -138,13 +151,25 @@ function browserSection({ onScreenshot }: MenuActions): MenuItem[] {
   ]);
 }
 
+/** One entry: the tabs it can move to open as a page of the menu */
 function moveSection({ paneId }: MenuActions): MenuItem[] {
-  return paneMoveTargets(paneId).map((target) => ({
+  const targets = paneMoveTargets(paneId).map((target) => ({
     id: `move:${target.tabId}`,
-    label: `Move to ${target.tabId === "new" ? "New Tab" : `Tab: ${target.label}`}`,
+    label: target.tabId === "new" ? "New Tab" : target.label,
     icon: MoveRight,
     action: () => movePane(paneId, target.tabId),
   }));
+  if (targets.length === 0) return [];
+  return [
+    {
+      label: "Move to Tab",
+      icon: MoveRight,
+      action: () => {},
+      page: ({ back, done }) => (
+        <MenuItemsPage title="Move to Tab" items={targets} back={back} done={done} />
+      ),
+    },
+  ];
 }
 
 function splitSection({
