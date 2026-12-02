@@ -105,7 +105,11 @@ function closeWindows(pass: Pass): void {
   for (const win of pass.windows.splice(0)) if (!win.isDestroyed()) win.destroy();
 }
 
+/** Bumped by every stop: a start still finding the project's servers sees it and gives up */
+const stops = new Map<string, number>();
+
 export function stopViews(projectId: string): void {
+  stops.set(projectId, (stops.get(projectId) ?? 0) + 1);
   const pass = passes.get(projectId);
   if (!pass?.state.running) {
     // A view captured on its own has a window too
@@ -267,7 +271,10 @@ export async function startViews(
   const last = passes.get(projectId)?.state;
   const busy = last?.running || passes.get(projectId)?.recapturing;
   if (!project || busy || (opts.ifEmpty && last?.views.length)) return;
+  const stopsBefore = stops.get(projectId) ?? 0;
   const servers = await viewServers(project.path);
+  // Stopped (its last pane closed) while the servers were read: no pass for nobody
+  if ((stops.get(projectId) ?? 0) !== stopsBefore) return;
   const preferred = getJsonSetting<Record<string, number>>(db, PREFERRED_PORTS_KEY, {})[projectId];
   const port =
     opts.port ??

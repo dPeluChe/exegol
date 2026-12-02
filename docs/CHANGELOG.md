@@ -9,6 +9,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Closing the last Views pane of a project stops its capture pass, instead of letting hidden windows keep loading pages. Moving the pane to another tab or switching projects does not stop it
+
 ### Changed
 
 - The pane's right-click menu groups the tabs a pane can move to under one Move to Tab entry, and has Restart Session for a live agent. The restart questions open over the pane being restarted, not in the middle of the window, and leave the other panes usable
