@@ -11,7 +11,7 @@ import { TRPCError } from "@trpc/server";
 import { shell } from "electron";
 import { z } from "zod";
 import { coreRust } from "../../agents/spawn-env";
-import { getWorktreeName, removeManagedWorktree } from "../../agents/worktrees";
+import { removingWorktrees } from "../../agents/worktrees";
 import { copyCookiesForHosts } from "../../browser/browser-cookies";
 import {
   forgetProjectPermissions,
@@ -42,6 +42,7 @@ import { runArchiveHook } from "../../hooks/project-hooks";
 import { openInIde, resolveIde } from "../../ide/opener";
 import { runNative } from "../../lib/concurrency";
 import { logger } from "../../lib/logger";
+import { moveAsideAndDelete, pruneWorktrees } from "../../lib/worktree-safety";
 import { listClaudeServers } from "../../mcp/claude-servers";
 import { isPathAllowed } from "../../security/path-guard";
 import {
@@ -391,19 +392,22 @@ export const projectRouter = router({
         /* Non-fatal */
       }
 
+      const repo = wt.repo_path ?? project.path;
+      if (!input.force && existsSync(wt.path)) {
+        const rust = coreRust;
+        const dirty = rust ? await runNative(() => rust.worktreeHasChangesAsync(wt.path)) : true;
+        if (dirty) return { success: false, message: "The worktree has uncommitted changes" };
+      }
+      // Moved aside and deleted in the background: a big node_modules held the main thread
+      removingWorktrees.add(wt.path);
       try {
-        removeManagedWorktree(
-          wt.repo_path ?? project.path,
-          getWorktreeName(wt.branch_name),
-          wt.path,
-          input.force ?? false,
-        );
-      } catch {
-        try {
-          require("node:fs").rmSync(wt.path, { recursive: true, force: true });
-        } catch {
-          /* */
-        }
+        if (existsSync(wt.path)) await moveAsideAndDelete(repo, wt.path);
+        else await pruneWorktrees(repo);
+      } catch (err) {
+        logger.warn(`[Worktrees] delete failed: ${(err as { code?: unknown }).code ?? "error"}`);
+        return { success: false, message: "Could not delete the worktree" };
+      } finally {
+        removingWorktrees.delete(wt.path);
       }
 
       removeWorktree(ctx.db, wt.id);

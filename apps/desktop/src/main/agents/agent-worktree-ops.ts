@@ -10,10 +10,11 @@ import { getAppSettings } from "../db/queries/settings";
 import { invalidateProjectDiff } from "../ipc/procedures/diff-helpers";
 import { runNative } from "../lib/concurrency";
 import { logger } from "../lib/logger";
+import { moveAsideAndDelete } from "../lib/worktree-safety";
 import { loadLifecycleConfig, runLifecycleScript } from "../lifecycle/loader";
 import { coreRust } from "./spawn-env";
 import { announceSave, saveWorktreeWork } from "./worktree-save";
-import { getWorktreeName, removeManagedWorktree } from "./worktrees";
+import { getWorktreeName, removingWorktrees } from "./worktrees";
 
 export interface WorktreeRecord {
   dbId: string;
@@ -110,7 +111,13 @@ export async function cleanupWorktree(
         }
       }
 
-      removeManagedWorktree(wt.repoPath, wt.worktreeName, wt.worktreePath, false);
+      // Out of spawn's reach while it goes; the delete itself runs in the background
+      removingWorktrees.add(wt.worktreePath);
+      try {
+        await moveAsideAndDelete(wt.repoPath, wt.worktreePath);
+      } finally {
+        removingWorktrees.delete(wt.worktreePath);
+      }
       dbRemoveWorktree(db, wt.dbId);
       clearAgentWorktree(db, agentId);
       logger.info(`[AgentManager] Cleaned up empty worktree '${wt.worktreeName}'`);
