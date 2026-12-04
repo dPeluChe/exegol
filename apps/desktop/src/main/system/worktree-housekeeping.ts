@@ -102,6 +102,7 @@ export function worktreeDirs(roots: readonly string[]): { path: string; name: st
  */
 export async function removeIfSafe(
   path: string,
+  roots: readonly string[],
   repos: Set<string>,
   stillFree: () => boolean,
   git: GitRunner,
@@ -117,7 +118,7 @@ export async function removeIfSafe(
   removingWorktrees.add(path);
   try {
     if (!stillFree()) return false;
-    await moveAsideAndDelete(repo, path, git);
+    await moveAsideAndDelete(repo, path, roots, git);
     return true;
   } catch {
     return !isDir(path);
@@ -172,7 +173,7 @@ export async function sweepOrphanWorktrees(
     const save = saveWork
       ? { expectedBranch: row.branch_name, alias: row.alias || row.branch_name }
       : null;
-    if (await removeIfSafe(row.path, projectRepos, free, git, save)) {
+    if (await removeIfSafe(row.path, roots, projectRepos, free, git, save)) {
       dbRemoveWorktree(db, row.id);
       result.removed++;
     } else {
@@ -192,7 +193,7 @@ export async function sweepOrphanWorktrees(
     if (gitFile && now - gitFile.mtimeMs < DAY_MS) continue;
     const free = () => !db.prepare("SELECT 1 FROM worktrees WHERE path = ?").get(path);
     const save = saveWork ? { expectedBranch: null, alias: name } : null;
-    if (await removeIfSafe(path, projectRepos, free, git, save)) result.removed++;
+    if (await removeIfSafe(path, roots, projectRepos, free, git, save)) result.removed++;
     else result.kept++;
   }
   return result;

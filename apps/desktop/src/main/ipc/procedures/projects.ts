@@ -11,7 +11,7 @@ import { TRPCError } from "@trpc/server";
 import { shell } from "electron";
 import { z } from "zod";
 import { coreRust } from "../../agents/spawn-env";
-import { removingWorktrees } from "../../agents/worktrees";
+import { removingWorktrees, WORKTREE_ROOTS } from "../../agents/worktrees";
 import { copyCookiesForHosts } from "../../browser/browser-cookies";
 import {
   forgetProjectPermissions,
@@ -42,7 +42,12 @@ import { runArchiveHook } from "../../hooks/project-hooks";
 import { openInIde, resolveIde } from "../../ide/opener";
 import { runNative } from "../../lib/concurrency";
 import { logger } from "../../lib/logger";
-import { moveAsideAndDelete, pruneWorktrees } from "../../lib/worktree-safety";
+import {
+  isLockedOrUnknown,
+  moveAsideAndDelete,
+  pruneWorktrees,
+  worktreeSafety,
+} from "../../lib/worktree-safety";
 import { listClaudeServers } from "../../mcp/claude-servers";
 import { isPathAllowed } from "../../security/path-guard";
 import {
@@ -381,31 +386,31 @@ export const projectRouter = router({
       const project = getProject(ctx.db, input.projectId);
       if (!project) return { success: false, message: "Project not found" };
 
-      if (countLiveAgentsInWorktree(ctx.db, input.worktreeId) > 0) {
-        return { success: false, message: "An agent is still working in this worktree" };
-      }
-
-      // Run archive hook before deletion (T60: exegol.yaml)
-      try {
-        await runArchiveHook(wt.repo_path ?? project.path, wt.path, wt.branch_name);
-      } catch {
-        /* Non-fatal */
-      }
-
       const repo = wt.repo_path ?? project.path;
-      if (!input.force && existsSync(wt.path)) {
-        const rust = coreRust;
-        const dirty = rust ? await runNative(() => rust.worktreeHasChangesAsync(wt.path)) : true;
-        if (dirty) return { success: false, message: "The worktree has uncommitted changes" };
-      }
-      // Moved aside and deleted in the background: a big node_modules held the main thread
+      const busy = () => countLiveAgentsInWorktree(ctx.db, input.worktreeId) > 0;
+      if (busy()) throw new Error("An agent is still working in this worktree");
+      // Out of spawn's reach from the first await until it is gone
       removingWorktrees.add(wt.path);
       try {
-        if (existsSync(wt.path)) await moveAsideAndDelete(repo, wt.path);
+        // Run archive hook before deletion (T60: exegol.yaml)
+        try {
+          await runArchiveHook(repo, wt.path, wt.branch_name);
+        } catch {
+          /* Non-fatal */
+        }
+        const present = existsSync(wt.path);
+        if (!input.force && present) {
+          if (await isLockedOrUnknown(repo, wt.path)) throw new Error("The worktree is locked");
+          // Local commits stay on the branch; anything else in the folder would be lost
+          const { reason } = await worktreeSafety(wt.path);
+          if (reason !== "clean and pushed" && reason !== "unpushed commits") {
+            throw new Error(`Not deleted: ${reason}`);
+          }
+        }
+        if (busy()) throw new Error("An agent is still working in this worktree");
+        // Deleted in the background: a big node_modules held the main thread
+        if (present) await moveAsideAndDelete(repo, wt.path, Object.values(WORKTREE_ROOTS));
         else await pruneWorktrees(repo);
-      } catch (err) {
-        logger.warn(`[Worktrees] delete failed: ${(err as { code?: unknown }).code ?? "error"}`);
-        return { success: false, message: "Could not delete the worktree" };
       } finally {
         removingWorktrees.delete(wt.path);
       }

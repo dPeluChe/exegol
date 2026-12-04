@@ -5,6 +5,7 @@ import { join } from "node:path";
 import Database from "libsql";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runMigrations } from "../db/migrations";
+import { createParallelRun } from "../db/queries/parallel-runs";
 import { createWorktree } from "../db/queries/worktrees";
 
 const pace = vi.hoisted(() => ({ now: "normal" as "normal" | "slow" | "paused" }));
@@ -74,7 +75,7 @@ describe("sweepMergedWorktrees", () => {
     const { db, merged } = setup();
     const { path, head } = merged("landed");
     const read = vi.fn(async () => ({ merged: true, head }));
-    expect(await sweepMergedWorktrees(db, NOW, read)).toBe(1);
+    expect(await sweepMergedWorktrees(db, NOW, read, undefined, false, [root])).toBe(1);
     expect(read).toHaveBeenCalledWith("landed", path);
     expect(existsSync(path)).toBe(false);
     expect(db.prepare("SELECT 1 FROM worktrees").get()).toBeUndefined();
@@ -89,7 +90,7 @@ describe("sweepMergedWorktrees", () => {
     const heads: Record<string, string> = { ahead: ahead.head, dirty: dirty.head };
     const read = async (branch: string) => ({ merged: true, head: heads[branch] ?? null });
     // The rule alone: with the save on, both would be pushed to their branch first, then go
-    expect(await sweepMergedWorktrees(db, NOW, read, undefined, false)).toBe(0);
+    expect(await sweepMergedWorktrees(db, NOW, read, undefined, false, [root])).toBe(0);
     expect(existsSync(ahead.path) && existsSync(dirty.path)).toBe(true);
   });
 
@@ -103,6 +104,30 @@ describe("sweepMergedWorktrees", () => {
     expect(read).toHaveBeenCalledWith("open", open.path);
     await sweepMergedWorktrees(db, NOW + 60_000, read);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a race waiting for its pick", async () => {
+    const { db, merged } = setup();
+    const { head } = merged("racer");
+    // Status 'running' by default: a race in progress
+    createParallelRun(db, {
+      projectId: "p1",
+      taskDescription: "t",
+      cliTypes: ["claude-code"],
+      agentIds: ["racer"],
+    });
+    const read = vi.fn(async () => ({ merged: true, head }));
+    expect(await sweepMergedWorktrees(db, NOW, read, undefined, false, [root])).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("asks again next run after no answer, and only hours later after one", async () => {
+    const { db, merged } = setup();
+    merged("flaky");
+    const read = vi.fn(async () => null);
+    await sweepMergedWorktrees(db, NOW, read);
+    await sweepMergedWorktrees(db, NOW + 60_000, read);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("asks nothing while gh polls are paused", async () => {

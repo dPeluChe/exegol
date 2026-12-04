@@ -1,5 +1,6 @@
 import { lstatSync } from "node:fs";
 import type Database from "libsql";
+import { WORKTREE_ROOTS } from "../agents/worktrees";
 import { removeWorktree as dbRemoveWorktree } from "../db/queries";
 import { countLiveAgentsInWorktree } from "../db/queries/agent-live";
 import { getAppSettings } from "../db/queries/settings";
@@ -20,7 +21,7 @@ export interface MergedPr {
 }
 export type PrReader = (branch: string, cwd: string) => Promise<MergedPr | null>;
 
-/** `gh pr view --json state,headRefOid`: null when it has no PR or cannot say */
+/** `gh pr view --json state,headRefOid`: null when it cannot say */
 export function parseMergedPr(stdout: string): MergedPr | null {
   try {
     const pr = JSON.parse(stdout) as { state?: unknown; headRefOid?: unknown };
@@ -37,7 +38,12 @@ export function parseMergedPr(stdout: string): MergedPr | null {
 const readPr: PrReader = (branch, cwd) =>
   runGh(["pr", "view", branch, "--json", "state,headRefOid"], { cwd, timeout: 10_000, use: "poll" })
     .then(parseMergedPr)
-    .catch(() => null);
+    // No PR for the branch is an answer (asked again in 6 h); any other failure is none
+    .catch((err: { stderr?: unknown }) =>
+      String(err?.stderr ?? "").includes("no pull requests found")
+        ? { merged: false, head: null }
+        : null,
+    );
 
 interface Candidate {
   id: string;
@@ -49,6 +55,7 @@ interface Candidate {
 /** Worktrees whose sessions were all closed (archived): a stopped or crashed one can resume */
 function candidates(db: Database.Database): Candidate[] {
   const busy = inUse(db);
+  const racing = [...busy.agents];
   const rows = db
     .prepare(
       `SELECT w.id, w.path, w.branch_name, MAX(a.alias) AS alias
@@ -56,9 +63,10 @@ function candidates(db: Database.Database): Candidate[] {
        JOIN agents a ON a.worktree_id = w.id OR a.id = w.agent_id
        GROUP BY w.id
        HAVING COUNT(a.id) > 0 AND COUNT(a.archived_at) = COUNT(a.id)
+         AND SUM(CASE WHEN a.id IN (${racing.map(() => "?").join(",") || "NULL"}) THEN 1 ELSE 0 END) = 0
        ORDER BY MAX(a.archived_at) DESC`,
     )
-    .all() as Candidate[];
+    .all(...racing) as Candidate[];
   return rows.filter(
     (r) =>
       !busy.paths.has(pathKey(r.path)) &&
@@ -79,6 +87,7 @@ export async function sweepMergedWorktrees(
   read: PrReader = readPr,
   git: GitRunner = runGit,
   saveWork = getAppSettings(db).saveWorktreeWork,
+  roots: readonly string[] = Object.values(WORKTREE_ROOTS),
 ): Promise<number> {
   const pace = ghPace(now);
   if (pace === "paused") return 0;
@@ -91,15 +100,19 @@ export async function sweepMergedWorktrees(
     if (asked >= limit) break;
     asked++;
     const pr = await read(row.branch_name, row.path);
-    if (!pr?.merged || !pr.head) {
+    // No answer (offline, a gh error): the next run asks again
+    if (pr === null) continue;
+    if (!pr.merged || !pr.head) {
       notMerged.set(row.path, now + ASK_AGAIN_MS);
       continue;
     }
-    const free = () => countLiveAgentsInWorktree(db, row.id) === 0;
+    // Still closed and out of any race when it goes
+    const free = () =>
+      countLiveAgentsInWorktree(db, row.id) === 0 && candidates(db).some((c) => c.id === row.id);
     const save = saveWork
       ? { expectedBranch: row.branch_name, alias: row.alias || row.branch_name }
       : null;
-    if (await removeIfSafe(row.path, repos, free, git, save, pr.head)) {
+    if (await removeIfSafe(row.path, roots, repos, free, git, save, pr.head)) {
       dbRemoveWorktree(db, row.id);
       notMerged.delete(row.path);
       removed++;

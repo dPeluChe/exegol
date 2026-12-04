@@ -234,9 +234,21 @@ export const TRASH_PREFIX = ".exegol-trash-";
 
 /**
  * Moves the worktree to a trash sibling (same volume: a rename), prunes its registration, and
- * deletes the trash off the main thread without waiting: a big node_modules took seconds
+ * deletes the trash off the main thread without waiting: a big node_modules took seconds. Only
+ * under `roots`, where the daily sweep finishes a trash a crash left; elsewhere it is deleted
+ * in place and awaited
  */
-export async function moveAsideAndDelete(repo: string, dir: string, git = runGit): Promise<void> {
+export async function moveAsideAndDelete(
+  repo: string,
+  dir: string,
+  roots: readonly string[],
+  git = runGit,
+): Promise<void> {
+  if (!roots.some((root) => isPathInside(root, dir))) {
+    await rm(dir, { recursive: true, force: true });
+    await pruneWorktrees(repo, git);
+    return;
+  }
   const trash = join(dirname(dir), `${TRASH_PREFIX}${basename(dir)}-${Date.now()}`);
   await rename(dir, trash);
   await pruneWorktrees(repo, git);
