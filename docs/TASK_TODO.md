@@ -40,6 +40,8 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
   on a capture to a session, M), T207 Docker (status, logs, ports, M), T208 database starting with
   read-only SQLite (M, L in full), T230 scheduler UI for the Commander (M), T203 Simulator as a
   limited prototype first (L, private API), T206 API client starting with `.http` files (L)
+- From the Rex review (2026-12-04): T233 terminal tools for agents (M-L), T234 OSC 7577 resume for
+  shells (M), T235 OSC 7501 details (S)
 
 **C. Resources and performance** (exegolreviewer's proposals, 2026-12-01; estimates, not benchmarks)
 - T185.10 git and PR polls: refresh on turn end, commit and push, share state per repo, PR every 2-5
@@ -182,6 +184,42 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 ---
 
 ## Active Backlog
+
+### T233: Terminal tools for agents `added: 2026-12-04`
+**Priority**: P2 | **Effort**: M-L | **Source**: Rex's agent skill, `RESEARCH/REX_2026_12.md`.
+An agent can drive a browser pane but not a terminal: it cannot start a dev server beside it and
+wait until it listens, or run the tests in a split and read the failures.
+- [ ] MCP tools (and `exegol-agent`): open a shell pane or tab beside the agent's own (in its
+  folder or worktree, without taking the focus), type a command, read the screen (the headless
+  emulator's text, capped, under an untrusted wrapper), wait for a text or the command's end
+  (OSC 133 or the prompt), close only what it opened
+- [ ] Reuse the browser model: `openedBy`, a driver lease, the person's take-over, `pane_busy` for
+  another agent; read/plan modes read only
+- [ ] Guards: never type into an agent session or a pane the person typed in recently; no input
+  while a dialog or a password prompt is on screen; logs say tool, pane and outcome, never the
+  command or the screen
+- [ ] Words in `EXEGOL_INSTRUCTIONS` on when to use it instead of the agent's own shell tool
+
+### T234: Program Resume Protocol (OSC 7577) for shells `added: 2026-12-04`
+**Priority**: P3 | **Effort**: M | **Source**: `RESEARCH/REX_2026_12.md` (spec rev 0.5).
+When the sidecar is lost a plain shell comes back empty in its folder; a program that reports its
+resume command (nvim with a session file, Pi from 1.6.1, Claude Code if #112408 lands) could come
+back too.
+- [ ] A token per PTY in its env; verify `mac` (SHA-256 of the body, `:`, token), the 60 s
+  `time` window, no older report for the same pid, the owning pid alive under that PTY (with its
+  start time); clear on the owner's exit with a short grace at shutdown; never store env
+- [ ] Records kept with the agent row (argv, cwd), resumed through the user's shell by the
+  existing auto-resume, once, only under a trust rule per program; plain shells only, agent
+  sessions keep their own resume
+- [ ] Decide the trust rules and where the person sees and edits them; shown commands escaped
+- [ ] Later: report Exegol's own resume for a CLI typed in a shell (`launched_in_shell`)
+
+### T235: OSC 7501 details Exegol drops `added: 2026-12-04`
+**Priority**: P3 | **Effort**: S | **Source**: `RESEARCH/REX_2026_12.md`.
+- [ ] `msg` (base64, single line): the reason a program is blocked, on its attention item, never
+  logged
+- [ ] `error` as its own outcome (a failed look) instead of `done`
+- [ ] `kind=auth` (a login or token) apart from a question or an approval
 
 ### T213: Restructure Project and Monitor into app-wide and per-project views `added: 2026-11-04`
 **Priority**: P1 | **Effort**: L | **Source**: 2026-10-27 audit of the 10 sections (below) and
@@ -1333,7 +1371,9 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
 - **T122 Vercel AI SDK + Ollama** (`added: 2026-04-15`): no in-process LLM consumer grew and Ollama has
   no caller (T226). Parked 2026-12-01.
 - **T93 Mobile companion and T94 headless daemon** (`added: 2026-04-15`): very large; T230 weighs the
-  outside channels first. Parked 2026-12-01.
+  outside channels first. Parked 2026-12-01. Reference for a later look: Rex (`RESEARCH/REX_2026_12.md`) runs its
+  server on any machine and its Mac and iPhone clients reach it over SSH or Tailscale, the shape of
+  sessions shared between our machines.
 - **T134 ACP and structured runs, T135 derived status + CDC, T136 tiered merge resolver, T137 hunk
   assignment, T139 skills security scan** (`added: 2026-07-04`): pipelines and parallel runs have 0
   rows (T213 audit) and the Skills switch has no effect yet. Parked 2026-12-01; specs in `git show a3bdc3b9:docs/TASK_TODO.md`.
