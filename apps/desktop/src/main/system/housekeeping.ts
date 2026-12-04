@@ -8,9 +8,11 @@ import { HOOKS_DIR } from "../agents/wrappers";
 import { listLiveAgentFolders } from "../db/queries/agent-live";
 import { getAppSettings, getJsonSetting, setJsonSetting } from "../db/queries/settings";
 import { sweepRecordings } from "../dictation/recordings";
+import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { MCP_CONFIG_DIR } from "../mcp/exegol-mcp-config";
 import { MCP_TOKENS_DIR, tokenKeyFor } from "../mcp/exegol-mcp-token-file";
+import { heavyWorktrees } from "./worktree-cleanup";
 import { sweepOrphanWorktrees, type WorktreeSweepResult } from "./worktree-housekeeping";
 import { type JanitorResult, runWorktreeJanitor } from "./worktree-janitor";
 
@@ -163,6 +165,13 @@ export function scheduleHousekeeping(db: Database.Database): void {
       ? await runWorktreeJanitor(db, Object.values(WORKTREE_ROOTS))
       : undefined;
     setJsonSetting(db, HOUSEKEEPING_KEY, { ...result, worktrees, janitor });
+    const heavy = await heavyWorktrees(db, getAppSettings(db).worktreeWarnGb);
+    if (heavy) {
+      logger.info(
+        `[Housekeeping] closed sessions' worktrees: ${heavy.count}, ${heavy.bytes} bytes`,
+      );
+      broadcast("storage:worktrees-heavy", heavy);
+    }
   };
   const safeRun = () => void run().catch((err) => logger.warn("[Housekeeping] sweep failed:", err));
   setTimeout(safeRun, START_DELAY_MS).unref?.();

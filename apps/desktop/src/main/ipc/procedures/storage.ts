@@ -15,6 +15,7 @@ import {
   type StoragePaths,
   worktreeSizes,
 } from "../../system/storage";
+import { cleanSafeWorktrees, worktreeCleanupPreview } from "../../system/worktree-cleanup";
 import { EXEGOL_DIR } from "../../terminal/pty-sidecar-protocol";
 import { publicProcedure, router } from "../trpc";
 
@@ -59,6 +60,18 @@ export const storageRouter = router({
     }),
 
   worktreeSizes: publicProcedure.query(({ ctx }) => worktreeSizes(listAllWorktreeRows(ctx.db))),
+
+  /** Closed sessions' worktrees, each with its size and the safety rule's verdict */
+  worktreeCleanup: publicProcedure.query(({ ctx }) => worktreeCleanupPreview(ctx.db)),
+
+  /** Only ids the preview listed; each is checked again before it goes */
+  cleanWorktrees: publicProcedure
+    .input(z.object({ ids: z.array(z.string().min(1)).max(500) }))
+    .mutation(async ({ ctx, input }) => {
+      const result = await cleanSafeWorktrees(ctx.db, input.ids);
+      invalidateStorageReport();
+      return result;
+    }),
 
   clearScreenshots: publicProcedure.mutation(async () => {
     await clearScreenshots(EXEGOL_DIR);

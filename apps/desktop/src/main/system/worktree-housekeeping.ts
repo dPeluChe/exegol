@@ -96,9 +96,10 @@ export function worktreeDirs(roots: readonly string[]): { path: string; name: st
 }
 
 /**
- * Registered project, not locked, safe by worktreeSafety. Then it is taken out of spawn's reach
- * (removingWorktrees), re-checked, moved to a trash sibling on the same volume, its registration
- * pruned, and the trash deleted off the main thread. The branch stays
+ * Registered project, saved first when asked. Then it is taken out of spawn's reach
+ * (removingWorktrees) and, right before the move, checked: still free, not locked, safe by
+ * worktreeSafety. Moved to a trash sibling, registration pruned, trash deleted off the main
+ * thread; the branch stays. Not atomic: a write between the last check and the rename is lost
  */
 export async function removeIfSafe(
   path: string,
@@ -111,12 +112,12 @@ export async function removeIfSafe(
 ): Promise<boolean> {
   const repo = repoOf(path);
   if (!repo || !inRegisteredProject(repo, repos)) return false;
-  if (await isLockedOrUnknown(repo, path, git)) return false;
-  // Dirty or unpushed work goes to its branch's remote first, then the rule is checked again
+  // Dirty or unpushed work goes to its branch's remote first, then the rule decides
   if (save && stillFree()) announceSave(await saveWorktreeWork({ dir: path, ...save }, git), save);
-  if (!(await worktreeSafety(path, git, landedHead)).removable) return false;
   removingWorktrees.add(path);
   try {
+    if (!stillFree() || (await isLockedOrUnknown(repo, path, git))) return false;
+    if (!(await worktreeSafety(path, git, landedHead)).removable) return false;
     if (!stillFree()) return false;
     await moveAsideAndDelete(repo, path, roots, git);
     return true;
