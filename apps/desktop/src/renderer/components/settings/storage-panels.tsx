@@ -7,6 +7,7 @@ import { summarizeOther } from "../../lib/storage-overview";
 import { useToastStore } from "../../stores/toasts";
 import { formatBytes } from "../workspace/sections/resource-format";
 import { SMALL_BUTTON } from "./settings-ui";
+import { WorktreeCleanup } from "./WorktreeCleanup";
 
 export type Pending =
   | { kind: "clearScreenshots"; bytes: number }
@@ -89,6 +90,7 @@ export function WorktreesPanel() {
   const { data: sizes } = useWorktreeSizes();
   return (
     <div className="space-y-2">
+      <WorktreeCleanup />
       <div className="flex items-center gap-2">
         <p className="flex-1 text-[11px] text-text-muted">
           Checkouts agents worked in, under ~/.exegol/worktrees. Delete them from the Dashboard's

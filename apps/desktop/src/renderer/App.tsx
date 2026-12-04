@@ -43,6 +43,7 @@ import { useToastEvents } from "./hooks/use-toast-events";
 import { useProjectsSync } from "./hooks/use-trpc";
 import { useUpdateStatusSync } from "./hooks/use-update-status";
 import { useWatchFollow } from "./hooks/use-watch-follow";
+import { useWorktreesHeavy } from "./hooks/use-worktrees-heavy";
 import { useAppStore } from "./stores/app";
 
 // Lazy: rarely-used surfaces are not needed on first paint.
@@ -92,6 +93,7 @@ function AppEffects() {
   useFleetSync();
   useActiveViewSync();
   useIdleSuspend();
+  useWorktreesHeavy();
   useWatchFollow();
   useStopClosedViews();
   return null;

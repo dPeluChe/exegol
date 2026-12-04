@@ -178,3 +178,24 @@ export interface StorageReport {
   diskBytes: number | null;
   computedAt: number;
 }
+
+/** A closed session's worktree as Settings > Storage lists it before a cleanup */
+export interface WorktreeCleanupRow {
+  id: string;
+  projectName: string;
+  branchName: string;
+  /** null: not measured */
+  bytes: number | null;
+  /** Safe to remove: clean, nothing but build output ignored, every commit on a remote */
+  removable: boolean;
+  reason: string;
+}
+
+/** Closed sessions' worktrees over the warning size (setting `worktreeWarnGb`) */
+export interface WorktreesHeavyEvent {
+  bytes: number;
+  count: number;
+}
+
+/** Choices for `worktreeWarnGb`; 0 is Off */
+export const WORKTREE_WARN_GB = [0, 2, 5, 10, 20] as const;

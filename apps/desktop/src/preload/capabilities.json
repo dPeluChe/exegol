@@ -364,6 +364,7 @@
       "voices"
     ],
     "storage": [
+      "cleanWorktrees",
       "clearBrowserCache",
       "clearOldLogs",
       "clearRecordings",
@@ -371,6 +372,7 @@
       "openFolder",
       "openOther",
       "report",
+      "worktreeCleanup",
       "worktreeSizes"
     ],
     "sidecar": [
@@ -491,6 +493,7 @@
     "agent:resume-missed",
     "agent:cli-self-updated",
     "agent:idle-suspended",
+    "storage:worktrees-heavy",
     "agent:sessions-lost",
     "recovery:progress",
     "window:focus-changed",

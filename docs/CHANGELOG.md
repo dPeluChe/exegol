@@ -9,6 +9,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Settings > Storage > Worktrees: "Clean the safe ones" lists the worktrees of closed sessions that are safe to remove (clean, only build output ignored, every commit on a remote) with their size, and what stays and why, before removing them; once a day a toast warns when those worktrees pass a size (5 GB by default, "Warn above" there, Off available)
+
 ### Fixed
 
 - A closed session's worktree whose PR merged is removed within the half hour instead of a day later, also when its branch was deleted on GitHub; removing a worktree (session exit, Delete in the worktrees list) no longer holds the app while a large `node_modules` is deleted

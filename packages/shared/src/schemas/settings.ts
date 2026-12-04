@@ -94,6 +94,7 @@ export const settingsSchema = z.object({
   toastsEnabled: z.boolean().default(true),
   saveWorktreeWork: z.boolean().default(true),
   worktreeJanitor: z.boolean().default(true),
+  worktreeWarnGb: z.number().int().min(0).max(1000).default(DEFAULT_SETTINGS.worktreeWarnGb),
   keepBrowserCache: z.boolean().default(false),
   idleSuspendDays: z
     .number()

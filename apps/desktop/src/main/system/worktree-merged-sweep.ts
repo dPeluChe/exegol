@@ -45,28 +45,31 @@ const readPr: PrReader = (branch, cwd) =>
         : null,
     );
 
-interface Candidate {
+export interface ClosedWorktree {
   id: string;
   path: string;
   branch_name: string;
   alias: string | null;
+  project_name: string;
 }
 
-/** Worktrees whose sessions were all closed (archived): a stopped or crashed one can resume */
-function candidates(db: Database.Database): Candidate[] {
+/** Worktrees whose sessions were all closed (archived) and no race awaits: a stopped or crashed
+ *  session can still resume into its tree */
+export function closedWorktrees(db: Database.Database): ClosedWorktree[] {
   const busy = inUse(db);
   const racing = [...busy.agents];
   const rows = db
     .prepare(
-      `SELECT w.id, w.path, w.branch_name, MAX(a.alias) AS alias
+      `SELECT w.id, w.path, w.branch_name, MAX(a.alias) AS alias, MAX(p.name) AS project_name
        FROM worktrees w
+       JOIN projects p ON p.id = w.project_id
        JOIN agents a ON a.worktree_id = w.id OR a.id = w.agent_id
        GROUP BY w.id
        HAVING COUNT(a.id) > 0 AND COUNT(a.archived_at) = COUNT(a.id)
          AND SUM(CASE WHEN a.id IN (${racing.map(() => "?").join(",") || "NULL"}) THEN 1 ELSE 0 END) = 0
        ORDER BY MAX(a.archived_at) DESC`,
     )
-    .all(...racing) as Candidate[];
+    .all(...racing) as ClosedWorktree[];
   return rows.filter(
     (r) =>
       !busy.paths.has(pathKey(r.path)) &&
@@ -95,7 +98,7 @@ export async function sweepMergedWorktrees(
   const repos = projectRepoKeys(db);
   let asked = 0;
   let removed = 0;
-  for (const row of candidates(db)) {
+  for (const row of closedWorktrees(db)) {
     if ((notMerged.get(row.path) ?? 0) > now) continue;
     if (asked >= limit) break;
     asked++;
@@ -108,7 +111,8 @@ export async function sweepMergedWorktrees(
     }
     // Still closed and out of any race when it goes
     const free = () =>
-      countLiveAgentsInWorktree(db, row.id) === 0 && candidates(db).some((c) => c.id === row.id);
+      countLiveAgentsInWorktree(db, row.id) === 0 &&
+      closedWorktrees(db).some((c) => c.id === row.id);
     const save = saveWork
       ? { expectedBranch: row.branch_name, alias: row.alias || row.branch_name }
       : null;

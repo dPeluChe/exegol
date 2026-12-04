@@ -190,6 +190,14 @@ contextBridge.exposeInMainWorld("api", {
       safe.off("agent:idle-suspended", handler as never);
     };
   },
+  /** Closed sessions' worktrees passed the warning size (daily check) */
+  onWorktreesHeavy: (callback: (event: unknown) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data);
+    safe.on("storage:worktrees-heavy", handler as never);
+    return () => {
+      safe.off("storage:worktrees-heavy", handler as never);
+    };
+  },
   /** The sidecar stopped under the running app: its sessions wait in the lost list (T202) */
   onSessionsLost: (callback: () => void) => {
     const handler = () => callback();
@@ -395,7 +403,7 @@ contextBridge.exposeInMainWorld("api", {
   // T120: Settings as a separate BrowserWindow
   settings: {
     /** Open the settings window (or focus it if already open) */
-    open: (tab?: "general" | "clis" | "terminal" | "shortcuts" | "apikeys") =>
+    open: (tab?: "general" | "clis" | "terminal" | "shortcuts" | "apikeys" | "storage") =>
       safe.invoke("settings:open", tab),
     /** Close the settings window from inside it */
     selfClose: () => safe.send("settings:self-close"),

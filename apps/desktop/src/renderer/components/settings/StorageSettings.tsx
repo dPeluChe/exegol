@@ -33,7 +33,7 @@ const CATEGORY_COLOR: Record<StorageCategory, string> = {
 };
 
 const HINTS: Partial<Record<StorageCategory, string>> = {
-  worktrees: "Clean them up from the Dashboard's Worktrees card: a worktree can hold work.",
+  worktrees: "The Worktrees tab removes the safe ones of closed sessions; the rest can hold work.",
   scrollback: "Saved terminal output of agents, kept for their history.",
   database: "Projects, agents, history and settings.",
   recordings: "Kept for model testing (Settings > Dictation); deleted after their retention.",

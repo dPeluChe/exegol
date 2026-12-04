@@ -5,6 +5,7 @@ import type {
   StorageReport,
   StorageRoot,
   VoiceModelListItem,
+  WorktreeCleanupRow,
 } from "@exegol/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { trpcInvoke, trpcMutate } from "../lib/trpc-client";
@@ -126,5 +127,28 @@ export function useWorktreeSizes() {
     queryKey: ["storage", "worktreeSizes"],
     queryFn: () => trpcInvoke<Record<string, number | null>>("storage.worktreeSizes"),
     staleTime: 30_000,
+  });
+}
+
+/** Closed sessions' worktrees with size and verdict; du and git per row, so only on demand */
+export function useWorktreeCleanup(enabled: boolean) {
+  return useQuery({
+    queryKey: ["storage", "worktreeCleanup"],
+    queryFn: () => trpcInvoke<WorktreeCleanupRow[]>("storage.worktreeCleanup"),
+    enabled,
+    staleTime: 0,
+  });
+}
+
+export function useCleanWorktrees() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      trpcMutate<{ removed: number; kept: number }>("storage.cleanWorktrees", { ids }),
+    onError: toastError("Could not clean the worktrees"),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["storage"] });
+      void queryClient.invalidateQueries({ queryKey: ["allWorktrees"] });
+    },
   });
 }

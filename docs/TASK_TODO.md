@@ -26,8 +26,7 @@
 **B. Before the next release**
 6. Verify live on Windows and Linux (Rigo and Neptali, on a test build of A and B) and the opencode
    case across app quit
-7. T142 worktree hygiene: removal on PR merge and background delete done (2026-12-04); left, the size
-   warning with "Clean the safe ones"
+7. T142 worktree hygiene: done (2026-12-04, #644 and the size warning)
 8. T200.1 run-command review (in T174): done
 9. T173 per-session MCP identity: opencode and Gemini done; Devin, agy and the forgery fix left
 
@@ -1303,7 +1302,7 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
     daily janitor (`system/worktree-janitor.ts`) frees `node_modules` and build output of worktrees
     idle for a day, and worktree work is saved before cleanup (`agents/worktree-save.ts`). Removal
     on PR merge while the app runs and the background delete on agent exit: done 2026-12-04
-    (`TASK_COMPLETED/2612.md`). Left: the size warning
+    (`TASK_COMPLETED/2612.md`), and the size warning with "Clean the safe ones" the same day
 - (T174, worktree hygiene) **Symlinked shared directories across worktrees** (one `node_modules`
   serves all) and background worktree deletion: removing a `node_modules` tree synchronously
   blocked Orca's IPC 8-35s
