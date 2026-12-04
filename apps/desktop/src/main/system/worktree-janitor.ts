@@ -25,11 +25,12 @@ import {
   repoOf,
   runGit,
   splitNul,
+  TRASH_PREFIX,
 } from "../lib/worktree-safety";
 import { isPathInside } from "../security/path-guard";
 import { getAllProcessCwds } from "./ports";
 import { duBytes } from "./storage";
-import { inUse, projectRepoKeys, TRASH_PREFIX, worktreeDirs } from "./worktree-housekeeping";
+import { inUse, projectRepoKeys, worktreeDirs } from "./worktree-housekeeping";
 
 const JANITOR_MARKS_KEY = "worktree_janitor_marks";
 

@@ -62,6 +62,7 @@ import { backfillProjectIcons } from "./system/project-icons";
 import { startMetricsCollector, stopMetricsCollector } from "./system/resources";
 import { destroyTray, initTray } from "./system/tray";
 import { startWorkGuard } from "./system/work-guard";
+import { scheduleMergedWorktreeSweep } from "./system/worktree-merged-sweep";
 import { getPtyHost } from "./terminal/pty-host";
 import { ensureShellIntegration, ensureShellWrappers } from "./terminal/shell-wrappers";
 import { startSidecarHealthWatch, stopSidecarHealthWatch } from "./terminal/sidecar-health-watch";
@@ -168,6 +169,7 @@ app.whenReady().then(async () => {
   void runStartupRecovery().finally(() => {
     getSchedulerEngine().start(getDb());
     scheduleHousekeeping(getDb());
+    scheduleMergedWorktreeSweep(getDb());
     void clearBrowserCachesAtStart(getDb());
     scheduleUsageImport(getDb());
     startIdleSuspend(getDb());

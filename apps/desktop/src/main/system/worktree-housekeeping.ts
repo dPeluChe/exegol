@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync } from "node:fs";
-import { rename, rm } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import type Database from "libsql";
 import { announceSave, type SaveTarget, saveWorktreeWork } from "../agents/worktree-save";
 import { removingWorktrees } from "../agents/worktrees";
@@ -11,17 +11,16 @@ import {
   type GitRunner,
   inRegisteredProject,
   isLockedOrUnknown,
+  moveAsideAndDelete,
   pathKey,
   pruneWorktrees,
   repoOf,
   runGit,
+  TRASH_PREFIX,
   worktreeSafety,
 } from "../lib/worktree-safety";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** A verified worktree moved aside before deletion; a sweep that died mid-delete finishes it */
-export const TRASH_PREFIX = ".exegol-trash-";
-
 export interface WorktreeSweepResult {
   removed: number;
   droppedRows: number;
@@ -101,26 +100,25 @@ export function worktreeDirs(roots: readonly string[]): { path: string; name: st
  * (removingWorktrees), re-checked, moved to a trash sibling on the same volume, its registration
  * pruned, and the trash deleted off the main thread. The branch stays
  */
-async function removeIfSafe(
+export async function removeIfSafe(
   path: string,
+  roots: readonly string[],
   repos: Set<string>,
   stillFree: () => boolean,
   git: GitRunner,
   save: Omit<SaveTarget, "dir"> | null,
+  landedHead?: string,
 ): Promise<boolean> {
   const repo = repoOf(path);
   if (!repo || !inRegisteredProject(repo, repos)) return false;
   if (await isLockedOrUnknown(repo, path, git)) return false;
   // Dirty or unpushed work goes to its branch's remote first, then the rule is checked again
   if (save && stillFree()) announceSave(await saveWorktreeWork({ dir: path, ...save }, git), save);
-  if (!(await worktreeSafety(path, git)).removable) return false;
+  if (!(await worktreeSafety(path, git, landedHead)).removable) return false;
   removingWorktrees.add(path);
   try {
     if (!stillFree()) return false;
-    const trash = join(dirname(path), `${TRASH_PREFIX}${basename(path)}-${Date.now()}`);
-    await rename(path, trash);
-    await pruneWorktrees(repo, git);
-    await rm(trash, { recursive: true, force: true });
+    await moveAsideAndDelete(repo, path, roots, git);
     return true;
   } catch {
     return !isDir(path);
@@ -175,7 +173,7 @@ export async function sweepOrphanWorktrees(
     const save = saveWork
       ? { expectedBranch: row.branch_name, alias: row.alias || row.branch_name }
       : null;
-    if (await removeIfSafe(row.path, projectRepos, free, git, save)) {
+    if (await removeIfSafe(row.path, roots, projectRepos, free, git, save)) {
       dbRemoveWorktree(db, row.id);
       result.removed++;
     } else {
@@ -195,7 +193,7 @@ export async function sweepOrphanWorktrees(
     if (gitFile && now - gitFile.mtimeMs < DAY_MS) continue;
     const free = () => !db.prepare("SELECT 1 FROM worktrees WHERE path = ?").get(path);
     const save = saveWork ? { expectedBranch: null, alias: name } : null;
-    if (await removeIfSafe(path, projectRepos, free, git, save)) result.removed++;
+    if (await removeIfSafe(path, roots, projectRepos, free, git, save)) result.removed++;
     else result.kept++;
   }
   return result;

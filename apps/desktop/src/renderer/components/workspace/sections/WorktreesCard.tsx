@@ -22,31 +22,34 @@ export function WorktreesCard() {
   const { data: worktrees = [], isLoading } = useAllWorktrees();
 
   const remove = useMutation({
-    mutationFn: (wt: FleetWorktree) =>
-      trpcMutate("projects.deleteWorktree", {
-        worktreeId: wt.id,
-        projectId: wt.projectId,
-        // Dirty ones need force; the button already warned about it.
-        force: wt.dirty,
-      }),
-    onError: toastError("Could not delete the worktree"),
+    mutationFn: ({ wt, force }: { wt: FleetWorktree; force: boolean }) =>
+      trpcMutate("projects.deleteWorktree", { worktreeId: wt.id, projectId: wt.projectId, force }),
+    // Refused for what the folder still holds: the person decides, with the reason in front
+    onError: (err, { wt, force }) => {
+      const message = err instanceof Error ? err.message : "";
+      if (!force && message.startsWith("Not deleted: ")) {
+        setPendingDelete({ wt, reason: message.slice("Not deleted: ".length) });
+      } else toastError("Could not delete the worktree")(err);
+    },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["allWorktrees"] });
       queryClient.invalidateQueries({ queryKey: ["worktrees"] });
     },
   });
 
-  const isRemoving = (id: string) => remove.isPending && remove.variables?.id === id;
-  /** Dirty ones need an explicit yes: the delete throws away real work. */
-  const [pendingDelete, setPendingDelete] = useState<FleetWorktree | null>(null);
+  const isRemoving = (id: string) => remove.isPending && remove.variables?.wt.id === id;
+  /** Work in the folder needs an explicit yes: the delete throws it away */
+  const [pendingDelete, setPendingDelete] = useState<{ wt: FleetWorktree; reason: string } | null>(
+    null,
+  );
 
   const handleDelete = useCallback(
     (wt: FleetWorktree) => {
       // In use means an agent is working there right now — deleting it would
       // pull the floor out from under a live session.
       if (wt.liveAgents > 0) return;
-      if (wt.dirty) setPendingDelete(wt);
-      else remove.mutate(wt);
+      if (wt.dirty) setPendingDelete({ wt, reason: "uncommitted changes" });
+      else remove.mutate({ wt, force: false });
     },
     [remove],
   );
@@ -126,12 +129,12 @@ export function WorktreesCard() {
       <ConfirmDialog
         open={!!pendingDelete}
         onOpenChange={(open) => !open && setPendingDelete(null)}
-        title="Delete worktree with uncommitted changes?"
-        description={`${pendingDelete?.branchName ?? ""} has uncommitted changes that are not on any branch. Deleting ${pendingDelete?.path ?? ""} loses them.`}
+        title="Delete this worktree anyway?"
+        description={`${pendingDelete?.wt.branchName ?? ""}: ${pendingDelete?.reason ?? ""}. Deleting ${pendingDelete?.wt.path ?? ""} loses what only that folder holds; its commits stay on the branch.`}
         confirmLabel="Delete anyway"
         variant="destructive"
         onConfirm={() => {
-          if (pendingDelete) remove.mutate(pendingDelete);
+          if (pendingDelete) remove.mutate({ wt: pendingDelete.wt, force: true });
           setPendingDelete(null);
         }}
       />
