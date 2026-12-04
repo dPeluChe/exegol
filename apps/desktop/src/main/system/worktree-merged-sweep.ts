@@ -55,7 +55,7 @@ export interface ClosedWorktree {
 
 /** Worktrees whose sessions were all closed (archived) and no race awaits: a stopped or crashed
  *  session can still resume into its tree */
-export function closedWorktrees(db: Database.Database): ClosedWorktree[] {
+export function closedWorktrees(db: Database.Database, onlyId?: string): ClosedWorktree[] {
   const busy = inUse(db);
   const racing = [...busy.agents];
   const rows = db
@@ -64,12 +64,13 @@ export function closedWorktrees(db: Database.Database): ClosedWorktree[] {
        FROM worktrees w
        JOIN projects p ON p.id = w.project_id
        JOIN agents a ON a.worktree_id = w.id OR a.id = w.agent_id
+       WHERE ? IS NULL OR w.id = ?
        GROUP BY w.id
        HAVING COUNT(a.id) > 0 AND COUNT(a.archived_at) = COUNT(a.id)
          AND SUM(CASE WHEN a.id IN (${racing.map(() => "?").join(",") || "NULL"}) THEN 1 ELSE 0 END) = 0
        ORDER BY MAX(a.archived_at) DESC`,
     )
-    .all(...racing) as ClosedWorktree[];
+    .all(onlyId ?? null, onlyId ?? null, ...racing) as ClosedWorktree[];
   return rows.filter(
     (r) =>
       !busy.paths.has(pathKey(r.path)) &&
@@ -111,8 +112,7 @@ export async function sweepMergedWorktrees(
     }
     // Still closed and out of any race when it goes
     const free = () =>
-      countLiveAgentsInWorktree(db, row.id) === 0 &&
-      closedWorktrees(db).some((c) => c.id === row.id);
+      countLiveAgentsInWorktree(db, row.id) === 0 && closedWorktrees(db, row.id).length > 0;
     const save = saveWork
       ? { expectedBranch: row.branch_name, alias: row.alias || row.branch_name }
       : null;

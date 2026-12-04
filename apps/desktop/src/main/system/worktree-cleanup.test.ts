@@ -82,11 +82,23 @@ describe("worktree cleanup", () => {
     const clean = closed("clean");
     const other = closed("other");
     const dirty = closed("dirty");
+    await worktreeCleanupPreview(db, undefined, measure);
     writeFileSync(join(dirty.path, "work.txt"), "changed after the preview");
     const result = await cleanSafeWorktrees(db, [clean.id, dirty.id], undefined, [root]);
     expect(result).toEqual({ removed: 1, kept: 1 });
     expect(existsSync(clean.path)).toBe(false);
     expect(existsSync(dirty.path) && existsSync(other.path)).toBe(true);
+  });
+
+  it("removes nothing the last preview did not show as safe", async () => {
+    const { db, closed } = setup();
+    await worktreeCleanupPreview(db, undefined, measure);
+    const late = closed("late");
+    expect(await cleanSafeWorktrees(db, [late.id], undefined, [root])).toEqual({
+      removed: 0,
+      kept: 1,
+    });
+    expect(existsSync(late.path)).toBe(true);
   });
 
   it("warns past the size in all, never with the warning off", async () => {

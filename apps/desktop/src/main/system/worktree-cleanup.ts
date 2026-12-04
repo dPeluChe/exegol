@@ -16,6 +16,8 @@ import { projectRepoKeys, removeIfSafe } from "./worktree-housekeeping";
 import { closedWorktrees } from "./worktree-merged-sweep";
 
 const GB = 1024 ** 3;
+/** What the last preview showed as safe: a cleanup removes nothing else */
+let previewedSafe = new Set<string>();
 
 /** Closed sessions' worktrees with their size and whether the safety rule lets one go */
 export async function worktreeCleanupPreview(
@@ -32,6 +34,7 @@ export async function worktreeCleanupPreview(
     }
     return worktreeSafety(row.path, git);
   });
+  previewedSafe = new Set(rows.filter((_, i) => verdicts[i]?.removable).map((r) => r.id));
   return rows.map((row, i) => ({
     id: row.id,
     projectName: row.project_name,
@@ -42,27 +45,27 @@ export async function worktreeCleanupPreview(
   }));
 }
 
-/** Removes the asked ones that are still closed and still pass the rule; the rest stay */
+/** Removes the asked ones the last preview showed as safe, still closed and still passing the
+ *  rule; the rest stay */
 export async function cleanSafeWorktrees(
   db: Database.Database,
   ids: readonly string[],
   git: GitRunner = runGit,
   roots: readonly string[] = Object.values(WORKTREE_ROOTS),
 ): Promise<{ removed: number; kept: number }> {
-  const asked = new Set(ids);
+  const asked = new Set(ids.filter((id) => previewedSafe.has(id)));
   const repos = projectRepoKeys(db);
   let removed = 0;
   for (const row of closedWorktrees(db)) {
     if (!asked.has(row.id)) continue;
     const free = () =>
-      countLiveAgentsInWorktree(db, row.id) === 0 &&
-      closedWorktrees(db).some((c) => c.id === row.id);
+      countLiveAgentsInWorktree(db, row.id) === 0 && closedWorktrees(db, row.id).length > 0;
     if (await removeIfSafe(row.path, roots, repos, free, git, null)) {
       dbRemoveWorktree(db, row.id);
       removed++;
     }
   }
-  return { removed, kept: asked.size - removed };
+  return { removed, kept: ids.length - removed };
 }
 
 /** The daily check: closed sessions' worktrees over `warnGb` in all, or null */

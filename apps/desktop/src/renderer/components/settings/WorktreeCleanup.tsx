@@ -8,7 +8,12 @@ import { ConfirmDialog } from "../common/ConfirmDialog";
 import { formatBytes } from "../workspace/sections/resource-format";
 import { SMALL_BUTTON } from "./settings-ui";
 
-const total = (rows: WorktreeCleanupRow[]) => rows.reduce((sum, r) => sum + (r.bytes ?? 0), 0);
+function sizeOf(rows: WorktreeCleanupRow[]): string {
+  const bytes = rows.reduce((sum, r) => sum + (r.bytes ?? 0), 0);
+  return rows.some((r) => r.bytes === null)
+    ? `${formatBytes(bytes)} and some not measured`
+    : formatBytes(bytes);
+}
 
 function RowLine({ row }: { row: WorktreeCleanupRow }) {
   return (
@@ -29,7 +34,9 @@ export function WorktreeCleanup() {
   const clean = useCleanWorktrees();
   const { data: warnGb } = useSettings((s) => s.worktreeWarnGb);
   const updateSettings = useUpdateSettings();
-  const rows = preview.data ?? [];
+  // A refetch on each open: an older list is never shown or confirmed
+  const checking = preview.isFetching;
+  const rows = checking ? [] : (preview.data ?? []);
   const safe = rows.filter((r) => r.removable);
   const kept = rows.filter((r) => !r.removable);
 
@@ -72,10 +79,10 @@ export function WorktreeCleanup() {
         wide
         title="Clean closed sessions' worktrees"
         confirmLabel={safe.length > 0 ? `Remove ${safe.length}` : "Nothing to remove"}
-        confirmDisabled={preview.isLoading || safe.length === 0}
+        confirmDisabled={checking || safe.length === 0}
         variant="destructive"
         description={
-          preview.isLoading ? (
+          checking ? (
             <span className="flex items-center gap-1.5">
               <Loader2 className="h-3 w-3 animate-spin" /> Checking each worktree...
             </span>
@@ -83,7 +90,7 @@ export function WorktreeCleanup() {
             <div className="space-y-2">
               <p>
                 {safe.length > 0
-                  ? `These go (${formatBytes(total(safe))}), each checked again first:`
+                  ? `These go (${sizeOf(safe)}), each checked again first:`
                   : "None is safe to remove."}
               </p>
               {safe.length > 0 && (
