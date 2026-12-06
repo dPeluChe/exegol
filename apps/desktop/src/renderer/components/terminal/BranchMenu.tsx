@@ -68,11 +68,12 @@ export function BranchMenu({
     agentSession && LIVE_STATUSES.has(agentSession.status) ? agentSession.id : null,
   );
   const turn = turnData?.turn ?? null;
-  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [anchor, setAnchor] = useState<{ x: number; y: number; top: number } | null>(null);
   const [view, setView] = useState<"menu" | "diff">("menu");
   const [undoing, setUndoing] = useState<TurnChanges | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const menuStyle = useFittedMenu(menuRef, anchor);
   useEffect(() => {
     if (anchor) menuRef.current?.focus();
@@ -80,11 +81,12 @@ export function BranchMenu({
   const openAt = (el: HTMLElement, next: "menu" | "diff") => {
     const rect = el.getBoundingClientRect();
     setView(next);
-    setAnchor(anchor && view === next ? null : { x: rect.left, y: rect.bottom + 4 });
+    opener.current = el;
+    setAnchor({ x: rect.left, y: rect.bottom + 4, top: rect.top });
   };
   const close = (refocus = false) => {
     setAnchor(null);
-    if (refocus) triggerRef.current?.focus();
+    if (refocus) (opener.current ?? triggerRef.current)?.focus();
   };
   const run = (fn: () => void) => () => {
     fn();
@@ -96,7 +98,7 @@ export function BranchMenu({
   const PlaceIcon = warns && place ? place.icon : GitBranch;
   const diffStyle =
     anchor && view === "diff"
-      ? placeDropPanel({ left: anchor.x, bottom: anchor.y - 4 }, DIFF_WIDTH, {
+      ? placeDropPanel({ left: anchor.x, top: anchor.top, bottom: anchor.y - 4 }, DIFF_WIDTH, {
           width: window.innerWidth,
           height: window.innerHeight,
         })
@@ -119,7 +121,7 @@ export function BranchMenu({
         ref={triggerRef}
         type="button"
         aria-haspopup="dialog"
-        aria-expanded={!!anchor}
+        aria-expanded={!!anchor && view === "menu"}
         onKeyDown={(e) => e.key === "Escape" && anchor && close()}
         onClick={(e) => {
           e.stopPropagation();
@@ -282,7 +284,11 @@ export function BranchMenu({
                   {turn && (
                     <MenuItem
                       icon={<FileDiff className="h-3 w-3 text-accent" />}
-                      onClick={() => setView("diff")}
+                      onClick={() => {
+                        setView("diff");
+                        // The row unmounts with the menu: the panel's box keeps Escape
+                        menuRef.current?.focus();
+                      }}
                     >
                       Last turn: {turn.files.length} file{turn.files.length === 1 ? "" : "s"}{" "}
                       changed

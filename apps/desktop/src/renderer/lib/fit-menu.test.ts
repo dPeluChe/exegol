@@ -93,18 +93,27 @@ describe("pageRectToHost", () => {
 describe("placeDropPanel", () => {
   const viewport = { width: 1200, height: 800 };
   it("drops under the chip, moved left when it would pass the right edge", () => {
-    expect(placeDropPanel({ left: 100, bottom: 40 }, 720, viewport)).toEqual({
+    expect(placeDropPanel({ left: 100, top: 20, bottom: 40 }, 720, viewport)).toEqual({
       left: 100,
       top: 44,
       width: 720,
       maxHeight: 752,
     });
-    expect(placeDropPanel({ left: 900, bottom: 40 }, 720, viewport).left).toBe(476);
+    expect(placeDropPanel({ left: 900, top: 20, bottom: 40 }, 720, viewport).left).toBe(476);
+  });
+
+  it("opens over a chip near the bottom, sized to the room above", () => {
+    expect(placeDropPanel({ left: 100, top: 700, bottom: 716 }, 720, viewport)).toEqual({
+      left: 100,
+      width: 720,
+      bottom: 104,
+      maxHeight: 692,
+    });
   });
 
   it("narrows to a small window", () => {
     expect(
-      placeDropPanel({ left: 50, bottom: 40 }, 720, { width: 500, height: 800 }),
+      placeDropPanel({ left: 50, top: 20, bottom: 40 }, 720, { width: 500, height: 800 }),
     ).toMatchObject({ left: 4, width: 492 });
   });
 });

@@ -78,7 +78,11 @@ export function TerminalToolbar({
       {agent && agent.cliType !== "shell" && (
         <McpStatusIndicator agentId={agent.id} accessMode={accessMode} />
       )}
-      {branchName || dirtyCount > 0 || agent?.prWatch ? (
+      {branchName ||
+      dirtyCount > 0 ||
+      agent?.prWatch ||
+      // A git session's last turn stays reachable on a detached HEAD
+      (isolationMode && agent && agent.cliType !== "shell" && LIVE_STATUSES.has(agent.status)) ? (
         <BranchMenu
           agent={agent ?? null}
           isolation={isolationMode ?? null}
