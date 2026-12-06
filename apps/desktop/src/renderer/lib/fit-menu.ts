@@ -19,6 +19,25 @@ export function fitMenuToViewport(
   return { left, top, maxHeight };
 }
 
+const DROP_MIN = 200;
+
+/** A wide panel dropped from a chip: under it, or over it when the room below is short and above
+ *  is larger; as wide as fits up to `maxWidth`, never past the window's edges */
+export function placeDropPanel(
+  chip: { left: number; top: number; bottom: number },
+  maxWidth: number,
+  viewport: { width: number; height: number },
+): { left: number; width: number; maxHeight: number; top?: number; bottom?: number } {
+  const width = Math.max(0, Math.min(maxWidth, viewport.width - MARGIN * 2));
+  const left = Math.max(MARGIN, Math.min(chip.left, viewport.width - width - MARGIN));
+  const below = viewport.height - chip.bottom - 4 - MARGIN;
+  const above = chip.top - 4 - MARGIN;
+  if (below >= DROP_MIN || below >= above) {
+    return { left, width, top: chip.bottom + 4, maxHeight: Math.max(0, below) };
+  }
+  return { left, width, bottom: viewport.height - chip.top + 4, maxHeight: Math.max(0, above) };
+}
+
 type Box = { width: number; height: number };
 const GAP = 10;
 const EDGE = 8;

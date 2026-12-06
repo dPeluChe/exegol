@@ -2,16 +2,12 @@ import { type AgentAccessMode, type IsolationMode, LIVE_STATUSES } from "@exegol
 import { cn } from "@exegol/ui";
 import {
   AlertCircle,
-  AlertTriangle,
   ExternalLink,
   FolderTree,
-  GitBranch,
   Github,
   Loader2,
   MessageSquare,
   Play,
-  Shield,
-  ShieldAlert,
   TerminalSquare,
   X,
 } from "lucide-react";
@@ -27,8 +23,8 @@ import { PaneDragHandle } from "../workspace/PaneDragHandle";
 import { BranchMenu } from "./BranchMenu";
 import { CliUpdateControl } from "./CliUpdateControl";
 import { FollowUpControl } from "./FollowUpControl";
+import { ISOLATION_LABEL } from "./isolation-label";
 import { MainSessionControl } from "./MainSessionControl";
-import { TurnChangesChip } from "./TurnChanges";
 
 interface TerminalToolbarProps {
   /** The workspace pane showing it: a grip before the name drags it to another tab */
@@ -82,17 +78,24 @@ export function TerminalToolbar({
       {agent && agent.cliType !== "shell" && (
         <McpStatusIndicator agentId={agent.id} accessMode={accessMode} />
       )}
-      {isolationMode && <IsolationModeBadge mode={isolationMode} branchName={branchName} />}
-      {branchName || dirtyCount > 0 || agent?.prWatch ? (
+      {branchName ||
+      dirtyCount > 0 ||
+      agent?.prWatch ||
+      // A git session's last turn stays reachable on a detached HEAD
+      (isolationMode && agent && agent.cliType !== "shell" && LIVE_STATUSES.has(agent.status)) ? (
         <BranchMenu
           agent={agent ?? null}
+          isolation={isolationMode ?? null}
           branchName={branchName ?? null}
           dirtyCount={dirtyCount}
           repoUrl={repoUrl}
           onOpenInPane={onOpenRepo}
         />
       ) : (
-        repoUrl && <RepoLink url={repoUrl} onOpenInPane={onOpenRepo} />
+        <>
+          {isolationMode && <IsolationModeBadge mode={isolationMode} branchName={branchName} />}
+          {repoUrl && <RepoLink url={repoUrl} onOpenInPane={onOpenRepo} />}
+        </>
       )}
       {onToggleFiles && (
         <button
@@ -161,37 +164,6 @@ function PreviewUrlChip({
 }
 
 // ─── T105: Isolation status badge ───────────────────────────────────────────
-
-const ISOLATION_LABEL: Record<
-  IsolationMode,
-  { label: string; className: string; icon: typeof Shield; tooltip: string }
-> = {
-  isolated: {
-    label: "Worktree",
-    className: "bg-green-500/20 text-green-400",
-    icon: Shield,
-    tooltip: "Running in a dedicated git worktree — changes are isolated from project root.",
-  },
-  pipeline: {
-    label: "Pipeline WT",
-    className: "bg-green-500/20 text-green-300",
-    icon: GitBranch,
-    tooltip: "Running in the pipeline's shared worktree.",
-  },
-  "project-root": {
-    label: "Repo root",
-    className: "bg-yellow-500/20 text-yellow-400",
-    icon: AlertTriangle,
-    tooltip:
-      "Running directly in the repo's main checkout — edits touch your working tree (no worktree isolation).",
-  },
-  fallback: {
-    label: "Fallback",
-    className: "bg-red-500/20 text-red-400",
-    icon: ShieldAlert,
-    tooltip: "Worktree creation failed — agent silently fell back to project root. Check logs.",
-  },
-};
 
 function IsolationModeBadge({
   mode,
@@ -354,7 +326,6 @@ function SessionControls({ agent }: { agent: QuietAgent }) {
           <QuietControls agent={agent} className="py-0 text-[9px]" />
           <MainSessionControl agentId={agent.id} />
           <CliUpdateControl agentId={agent.id} />
-          <TurnChangesChip agentId={agent.id} />
         </>
       )}
       {agent.launchedInShell && agent.status === "idle" && (
