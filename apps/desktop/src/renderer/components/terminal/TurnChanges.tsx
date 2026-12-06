@@ -1,6 +1,6 @@
 import type { TurnChanges } from "@exegol/shared";
 import { FileDiff, Undo2, X } from "lucide-react";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { useTurnDiff, useUndoTurn } from "../../hooks/use-trpc-scoring";
 import { plural } from "../../lib/plural";
 import { ConfirmDialog } from "../common/ConfirmDialog";
@@ -21,19 +21,24 @@ function undoDescription(turn: TurnChanges): string {
   );
 }
 
-/** T200.5: what the last turn changed, as the branch menu's panel; Undo asks its owner */
-export function TurnDiffPanel({
-  turn,
-  busy,
-  onUndo,
+/** A diff dropped under the branch chip: its files folded, each opened on a click */
+export function DiffPanel({
+  title,
+  rawDiff,
+  isLoading,
+  error,
+  empty,
   onClose,
+  footer,
 }: {
-  turn: TurnChanges;
-  busy: boolean;
-  onUndo: () => void;
+  title: ReactNode;
+  rawDiff: string | undefined;
+  isLoading: boolean;
+  error: unknown;
+  empty: string;
   onClose: () => void;
+  footer?: ReactNode;
 }) {
-  const { data: rawDiff, isLoading, error } = useTurnDiff(turn);
   const files = useMemo(() => parseUnifiedDiff(rawDiff ?? ""), [rawDiff]);
   const { expandedFiles, toggleFile } = useExpandedDiffFiles(rawDiff, files);
 
@@ -41,8 +46,8 @@ export function TurnDiffPanel({
     <div className="flex max-h-[inherit] flex-col gap-2 p-3">
       <div className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-text-primary">
-          <FileDiff className="h-3 w-3 text-accent" />
-          Turn {turn.turnIndex}: {plural(turn.files.length, "file")} changed
+          <FileDiff className="h-3 w-3 shrink-0 text-accent" />
+          <span className="min-w-0 truncate">{title}</span>
         </span>
         <button
           type="button"
@@ -58,6 +63,8 @@ export function TurnDiffPanel({
           <p className="text-[11px] text-text-muted">Loading diff...</p>
         ) : error ? (
           <p className="text-[11px] text-error">{(error as Error).message}</p>
+        ) : files.length === 0 ? (
+          <p className="text-[11px] text-text-muted">{empty}</p>
         ) : (
           files.map((file) => (
             <DiffFileView
@@ -71,7 +78,33 @@ export function TurnDiffPanel({
           ))
         )}
       </div>
-      <div className="flex justify-end">
+      {footer && <div className="flex justify-end">{footer}</div>}
+    </div>
+  );
+}
+
+/** T200.5: what the last turn changed; Undo asks its owner */
+export function TurnDiffPanel({
+  turn,
+  busy,
+  onUndo,
+  onClose,
+}: {
+  turn: TurnChanges;
+  busy: boolean;
+  onUndo: () => void;
+  onClose: () => void;
+}) {
+  const { data, isLoading, error } = useTurnDiff(turn);
+  return (
+    <DiffPanel
+      title={`Turn ${turn.turnIndex}: ${plural(turn.files.length, "file")} changed`}
+      rawDiff={data}
+      isLoading={isLoading}
+      error={error}
+      empty="No changes left from this turn"
+      onClose={onClose}
+      footer={
         <button
           type="button"
           disabled={busy}
@@ -82,8 +115,8 @@ export function TurnDiffPanel({
           <Undo2 className="h-3 w-3" />
           Undo turn
         </button>
-      </div>
-    </div>
+      }
+    />
   );
 }
 

@@ -8,6 +8,7 @@ import { TimeoutError, TransientError, withRetry } from "../../lib/errors";
 import { execFileAsync } from "../../lib/exec-file";
 import { remoteWebUrl } from "../../lib/remote-web-url";
 import { publicProcedure, router } from "../trpc";
+import { branchDiff, sessionFolder } from "./branch-diff-folder";
 import { aiProcedures } from "./diff-ai";
 import {
   coreRust,
@@ -144,6 +145,24 @@ export const diffRouter = router({
         // Gap vs Rust: git diff cannot list untracked files without touching the index
         return runGitDiff(projectPath, ["--unified=3"]);
       });
+    }),
+
+  /** The session's branch against its base (the repo's default branch): the PR so far */
+  branchDiff: publicProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        agentId: z.string().optional(),
+        prBase: z.string().max(200).optional(),
+        patch: z.boolean().default(false),
+      }),
+    )
+    .query(({ ctx, input }) => {
+      const cwd = sessionFolder(ctx.db, input.projectId, input.agentId);
+      const key = `${input.projectId}|branch|${cwd}|${input.prBase ?? ""}|${input.patch}`;
+      return diffCache.getOrCompute(key, () =>
+        branchDiff(cwd, { prBase: input.prBase, patch: input.patch }),
+      );
     }),
 
   /** Legacy staged diff */

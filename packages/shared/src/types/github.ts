@@ -20,6 +20,8 @@ export type GitHubPr = {
   title: string;
   url: string;
   branch: string;
+  /** The branch it merges into */
+  base?: string;
   draft: boolean;
   ci: GitHubCi;
   repo: GitHubRepoRef;

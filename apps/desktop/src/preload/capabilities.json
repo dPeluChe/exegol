@@ -170,6 +170,7 @@
     ],
     "diff": [
       "branch",
+      "branchDiff",
       "commit",
       "createPullRequest",
       "gitState",
