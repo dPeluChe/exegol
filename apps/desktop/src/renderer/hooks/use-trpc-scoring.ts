@@ -144,10 +144,11 @@ export function useRestoreOplogSnapshot(projectId: string | null) {
 // ─── T200.5: changes of an agent's last turn ───────────────────────────────
 
 /** Refreshed by the `agent:turn-changes` push (stores/agents.ts) */
-export function useLatestTurn(agentId: string) {
+export function useLatestTurn(agentId: string | null) {
   return useQuery({
     queryKey: ["oplog", "turn", agentId],
     queryFn: () => trpcInvoke<LatestTurn>("oplog.latestTurn", { agentId }),
+    enabled: agentId !== null,
   });
 }
 

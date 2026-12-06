@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitMenuToViewport, pageRectToHost, placeIssueBubble } from "./fit-menu";
+import { fitMenuToViewport, pageRectToHost, placeDropPanel, placeIssueBubble } from "./fit-menu";
 
 const viewport = { width: 1000, height: 800 };
 const size = { width: 200, height: 300 };
@@ -87,5 +87,24 @@ describe("pageRectToHost", () => {
       width: 150,
       height: 75,
     });
+  });
+});
+
+describe("placeDropPanel", () => {
+  const viewport = { width: 1200, height: 800 };
+  it("drops under the chip, moved left when it would pass the right edge", () => {
+    expect(placeDropPanel({ left: 100, bottom: 40 }, 720, viewport)).toEqual({
+      left: 100,
+      top: 44,
+      width: 720,
+      maxHeight: 752,
+    });
+    expect(placeDropPanel({ left: 900, bottom: 40 }, 720, viewport).left).toBe(476);
+  });
+
+  it("narrows to a small window", () => {
+    expect(
+      placeDropPanel({ left: 50, bottom: 40 }, 720, { width: 500, height: 800 }),
+    ).toMatchObject({ left: 4, width: 492 });
   });
 });

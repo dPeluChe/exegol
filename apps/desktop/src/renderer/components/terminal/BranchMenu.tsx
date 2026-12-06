@@ -1,9 +1,10 @@
-import { LIVE_STATUSES } from "@exegol/shared";
+import { type IsolationMode, LIVE_STATUSES, type TurnChanges } from "@exegol/shared";
 import { cn } from "@exegol/ui";
 import {
   ChevronDown,
   Copy,
   ExternalLink,
+  FileDiff,
   GitBranch,
   Github,
   GitPullRequest,
@@ -15,9 +16,15 @@ import { usePanePolling, usePaneProject } from "../../contexts/ProjectScope";
 import { useFittedMenu } from "../../hooks/use-fitted-menu";
 import { usePrWatch } from "../../hooks/use-pr-watch";
 import { useGitHubOverview } from "../../hooks/use-trpc-github";
+import { useLatestTurn } from "../../hooks/use-trpc-scoring";
 import { branchPr, CI_LABEL } from "../../lib/branch-menu";
+import { placeDropPanel } from "../../lib/fit-menu";
 import { openInBrowser } from "../../lib/open-in-browser";
 import type { QuietAgent } from "../common/QuietControls";
+import { ISOLATION_LABEL, isolationWarns } from "./isolation-label";
+import { TurnDiffPanel, UndoTurnConfirm } from "./TurnChanges";
+
+const DIFF_WIDTH = 720;
 
 const CI_DOT = {
   failing: "bg-error",
@@ -28,6 +35,8 @@ const CI_DOT = {
 
 interface BranchMenuProps {
   agent: QuietAgent | null;
+  /** Worktree or the repo's own checkout: a checkout the person also uses tints the chip */
+  isolation: IsolationMode | null;
   /** Null on a detached HEAD: the chip still holds the dirty count and Watch PR */
   branchName: string | null;
   dirtyCount: number;
@@ -36,10 +45,12 @@ interface BranchMenuProps {
   onOpenInPane?: (url: string) => void;
 }
 
-/** The session's git and GitHub in one chip: branch, uncommitted files and the branch's PR with its
- *  CI; the menu holds Watch PR and the repo's page. The PR comes from the project's PR list */
+/** The session's git and GitHub in one chip: where it works, branch, uncommitted files, the
+ *  branch's PR with its CI and what the last turn changed; the menu holds Watch PR, the turn's
+ *  diff and the repo's page. The PR comes from the project's PR list */
 export function BranchMenu({
   agent,
+  isolation,
   branchName,
   dirtyCount,
   repoUrl,
@@ -53,13 +64,24 @@ export function BranchMenu({
   const watch = usePrWatch(agentSession);
   // A watch left on stays reachable to turn off, live or not
   const showWatch = !!agentSession && (LIVE_STATUSES.has(agentSession.status) || watch.on);
+  const { data: turnData } = useLatestTurn(
+    agentSession && LIVE_STATUSES.has(agentSession.status) ? agentSession.id : null,
+  );
+  const turn = turnData?.turn ?? null;
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [view, setView] = useState<"menu" | "diff">("menu");
+  const [undoing, setUndoing] = useState<TurnChanges | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuStyle = useFittedMenu(menuRef, anchor);
   useEffect(() => {
     if (anchor) menuRef.current?.focus();
   }, [anchor]);
+  const openAt = (el: HTMLElement, next: "menu" | "diff") => {
+    const rect = el.getBoundingClientRect();
+    setView(next);
+    setAnchor(anchor && view === next ? null : { x: rect.left, y: rect.bottom + 4 });
+  };
   const close = (refocus = false) => {
     setAnchor(null);
     if (refocus) triggerRef.current?.focus();
@@ -69,12 +91,24 @@ export function BranchMenu({
     close();
   };
   const label = branchName ?? "no branch";
+  const place = isolation ? (ISOLATION_LABEL[isolation] ?? ISOLATION_LABEL["project-root"]) : null;
+  const warns = isolationWarns(isolation);
+  const PlaceIcon = warns && place ? place.icon : GitBranch;
+  const diffStyle =
+    anchor && view === "diff"
+      ? placeDropPanel({ left: anchor.x, bottom: anchor.y - 4 }, DIFF_WIDTH, {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        })
+      : null;
 
   const title = [
+    place?.tooltip,
     branchName ? `Branch: ${branchName}` : "Detached HEAD",
     dirtyCount > 0 && `${dirtyCount} uncommitted file${dirtyCount === 1 ? "" : "s"}`,
     pr && `PR #${pr.number}: ${CI_LABEL[pr.ci]}`,
     watch.on && watch.title,
+    turn && `Last turn changed ${turn.files.length} file${turn.files.length === 1 ? "" : "s"}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -89,18 +123,21 @@ export function BranchMenu({
         onKeyDown={(e) => e.key === "Escape" && anchor && close()}
         onClick={(e) => {
           e.stopPropagation();
-          const rect = e.currentTarget.getBoundingClientRect();
-          setAnchor(anchor ? null : { x: rect.left, y: rect.bottom + 4 });
+          openAt(e.currentTarget, "menu");
         }}
         className={cn(
           "flex min-w-0 shrink items-center gap-1 rounded px-1 text-[9px] hover:bg-white/10",
           watch.alert ? "text-error" : "text-text-secondary hover:text-text-primary",
-          anchor && "bg-white/10",
+          warns && place?.className,
+          anchor && view === "menu" && "bg-white/10",
         )}
         title={title}
       >
-        <GitBranch
-          className={cn("h-2.5 w-2.5 shrink-0", watch.on ? "text-accent" : "text-accent/80")}
+        <PlaceIcon
+          className={cn(
+            "h-2.5 w-2.5 shrink-0",
+            warns ? "" : watch.on ? "text-accent" : "text-accent/80",
+          )}
         />
         <span className="max-w-36 truncate">{label}</span>
         {pr && (
@@ -116,6 +153,26 @@ export function BranchMenu({
         )}
         <ChevronDown className="h-2.5 w-2.5 shrink-0 text-text-muted" />
       </button>
+      {turn && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={!!anchor && view === "diff"}
+          onClick={(e) => {
+            e.stopPropagation();
+            openAt(e.currentTarget, "diff");
+          }}
+          className={cn(
+            "-ml-1.5 flex shrink-0 items-center gap-0.5 rounded px-1 text-[9px] tabular-nums text-accent hover:bg-accent/20",
+            anchor && view === "diff" ? "bg-accent/20" : "bg-accent/10",
+          )}
+          title={`What turn ${turn.turnIndex} changed`}
+        >
+          <FileDiff className="h-2.5 w-2.5" />
+          {turn.files.length}
+        </button>
+      )}
+      <UndoTurnConfirm turn={undoing} onOpenChange={(o) => !o && setUndoing(null)} />
       {anchor &&
         createPortal(
           <>
@@ -129,7 +186,7 @@ export function BranchMenu({
             <div
               ref={menuRef}
               role="dialog"
-              aria-label="Branch and GitHub"
+              aria-label={view === "diff" ? "Last turn's changes" : "Branch and GitHub"}
               tabIndex={-1}
               onKeyDown={(e) => {
                 if (e.key !== "Escape") return;
@@ -138,103 +195,143 @@ export function BranchMenu({
               }}
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
-              className="fixed z-[101] w-72 rounded-lg border border-border bg-bg-secondary py-1 text-xs shadow-2xl outline-none"
-              style={menuStyle}
+              className={cn(
+                "fixed z-[101] rounded-lg border border-border bg-bg-secondary text-xs shadow-2xl outline-none",
+                view === "diff" ? "flex flex-col" : "w-72 py-1",
+              )}
+              style={diffStyle ?? menuStyle}
             >
-              <Row icon={<GitBranch className="h-3 w-3 text-accent/80" />}>
-                <span className="min-w-0 flex-1 truncate" title={label}>
-                  {label}
-                </span>
-                {dirtyCount > 0 && (
-                  <span className="text-[10px] tabular-nums text-yellow-400">
-                    ±{dirtyCount} uncommitted
-                  </span>
-                )}
-                {branchName && (
-                  <IconButton
-                    title="Copy the branch name"
-                    onClick={run(() => void navigator.clipboard.writeText(branchName))}
-                  >
-                    <Copy className="h-3 w-3" />
-                  </IconButton>
-                )}
-              </Row>
-              {pr ? (
-                <Row icon={<span className={cn("h-2 w-2 rounded-full", CI_DOT[pr.ci])} />}>
-                  <span className="min-w-0 flex-1 truncate" title={pr.title}>
-                    PR #{pr.number} · {CI_LABEL[pr.ci]}
-                    {pr.draft && " · draft"}
-                  </span>
-                  {onOpenInPane && (
-                    <IconButton
-                      title="Open the PR in a browser pane"
-                      onClick={run(() => onOpenInPane(pr.url))}
-                    >
-                      <PanelRight className="h-3 w-3" />
-                    </IconButton>
-                  )}
-                  <IconButton
-                    title="Open the PR in your browser"
-                    onClick={run(() => openInBrowser(pr.url))}
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                  </IconButton>
-                </Row>
+              {view === "diff" && turn ? (
+                <TurnDiffPanel
+                  turn={turn}
+                  busy={!!turnData?.inTurn}
+                  onClose={() => close(true)}
+                  onUndo={() => {
+                    setUndoing(turn);
+                    close();
+                  }}
+                />
               ) : (
-                <Row icon={<GitPullRequest className="h-3 w-3 text-text-muted" />}>
-                  <span className="text-text-muted">
-                    {!branchName
-                      ? "No branch: no PR to show"
-                      : !data
-                        ? "Checking GitHub…"
-                        : data.unavailable
-                          ? "GitHub not reachable from here"
-                          : "No open PR found for this branch"}
-                  </span>
-                </Row>
-              )}
-              {showWatch && (
-                <button
-                  type="button"
-                  aria-pressed={watch.on}
-                  onClick={watch.toggle}
-                  title={watch.title}
-                  className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-white/5"
-                >
-                  <input
-                    type="checkbox"
-                    readOnly
-                    checked={watch.on}
-                    tabIndex={-1}
-                    className="mt-0.5 accent-[var(--color-accent)]"
-                  />
-                  <span className="flex min-w-0 flex-col">
-                    <span className={cn(watch.alert ? "text-error" : "text-text-primary")}>
-                      {watch.on ? `Watching ${watch.label}` : "Watch PR"}
-                    </span>
-                    <span className="text-[10px] text-text-muted">
-                      Failing checks, reviews and conflicts reach this session at its next turn
-                    </span>
-                  </span>
-                </button>
-              )}
-              {repoUrl && (
                 <>
-                  <div className="my-1 border-t border-border/60" />
-                  {onOpenInPane && (
-                    <MenuItem
-                      icon={<Github className="h-3 w-3" />}
-                      onClick={run(() => onOpenInPane(repoUrl))}
+                  {place && (
+                    <Row
+                      icon={
+                        <place.icon
+                          className={cn("h-3 w-3", warns ? "text-yellow-400" : "text-green-400")}
+                        />
+                      }
                     >
-                      Open repo in a pane
+                      <span className="flex min-w-0 flex-col">
+                        <span className="text-text-primary">{place.label}</span>
+                        <span className="text-[10px] text-text-muted">{place.tooltip}</span>
+                      </span>
+                    </Row>
+                  )}
+                  <Row icon={<GitBranch className="h-3 w-3 text-accent/80" />}>
+                    <span className="min-w-0 flex-1 truncate" title={label}>
+                      {label}
+                    </span>
+                    {dirtyCount > 0 && (
+                      <span className="text-[10px] tabular-nums text-yellow-400">
+                        ±{dirtyCount} uncommitted
+                      </span>
+                    )}
+                    {branchName && (
+                      <IconButton
+                        title="Copy the branch name"
+                        onClick={run(() => void navigator.clipboard.writeText(branchName))}
+                      >
+                        <Copy className="h-3 w-3" />
+                      </IconButton>
+                    )}
+                  </Row>
+                  {pr ? (
+                    <Row icon={<span className={cn("h-2 w-2 rounded-full", CI_DOT[pr.ci])} />}>
+                      <span className="min-w-0 flex-1 truncate" title={pr.title}>
+                        PR #{pr.number} · {CI_LABEL[pr.ci]}
+                        {pr.draft && " · draft"}
+                      </span>
+                      {onOpenInPane && (
+                        <IconButton
+                          title="Open the PR in a browser pane"
+                          onClick={run(() => onOpenInPane(pr.url))}
+                        >
+                          <PanelRight className="h-3 w-3" />
+                        </IconButton>
+                      )}
+                      <IconButton
+                        title="Open the PR in your browser"
+                        onClick={run(() => openInBrowser(pr.url))}
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </IconButton>
+                    </Row>
+                  ) : (
+                    <Row icon={<GitPullRequest className="h-3 w-3 text-text-muted" />}>
+                      <span className="text-text-muted">
+                        {!branchName
+                          ? "No branch: no PR to show"
+                          : !data
+                            ? "Checking GitHub…"
+                            : data.unavailable
+                              ? "GitHub not reachable from here"
+                              : "No open PR found for this branch"}
+                      </span>
+                    </Row>
+                  )}
+                  {turn && (
+                    <MenuItem
+                      icon={<FileDiff className="h-3 w-3 text-accent" />}
+                      onClick={() => setView("diff")}
+                    >
+                      Last turn: {turn.files.length} file{turn.files.length === 1 ? "" : "s"}{" "}
+                      changed
                     </MenuItem>
                   )}
-                  <MenuItem
-                    icon={<ExternalLink className="h-3 w-3" />}
-                    onClick={run(() => openInBrowser(repoUrl))}
-                  >
-                    Open repo in your browser
-                  </MenuItem>
+                  {showWatch && (
+                    <button
+                      type="button"
+                      aria-pressed={watch.on}
+                      onClick={watch.toggle}
+                      title={watch.title}
+                      className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-white/5"
+                    >
+                      <input
+                        type="checkbox"
+                        readOnly
+                        checked={watch.on}
+                        tabIndex={-1}
+                        className="mt-0.5 accent-[var(--color-accent)]"
+                      />
+                      <span className="flex min-w-0 flex-col">
+                        <span className={cn(watch.alert ? "text-error" : "text-text-primary")}>
+                          {watch.on ? `Watching ${watch.label}` : "Watch PR"}
+                        </span>
+                        <span className="text-[10px] text-text-muted">
+                          Failing checks, reviews and conflicts reach this session at its next turn
+                        </span>
+                      </span>
+                    </button>
+                  )}
+                  {repoUrl && (
+                    <>
+                      <div className="my-1 border-t border-border/60" />
+                      {onOpenInPane && (
+                        <MenuItem
+                          icon={<Github className="h-3 w-3" />}
+                          onClick={run(() => onOpenInPane(repoUrl))}
+                        >
+                          Open repo in a pane
+                        </MenuItem>
+                      )}
+                      <MenuItem
+                        icon={<ExternalLink className="h-3 w-3" />}
+                        onClick={run(() => openInBrowser(repoUrl))}
+                      >
+                        Open repo in your browser
+                      </MenuItem>
+                    </>
+                  )}
                 </>
               )}
             </div>
