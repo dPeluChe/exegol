@@ -3,24 +3,42 @@ import { trpcInvoke } from "../lib/trpc-client";
 
 export interface BranchDiff {
   base: string | null;
+  files: number;
   diff: string;
+  problem?: string;
 }
 
-/** The session's branch over its base; asked only while the branch menu is open */
-export function useBranchDiff(
-  projectId: string | null,
-  agentId: string | undefined,
-  open: boolean,
-) {
+interface Target {
+  projectId: string | null;
+  agentId: string | undefined;
+  /** The PR's base branch when the branch has one */
+  prBase: string | undefined;
+}
+
+const ask = (t: Target, patch: boolean) =>
+  trpcInvoke<BranchDiff>("diff.branchDiff", {
+    projectId: t.projectId,
+    agentId: t.agentId,
+    prBase: t.prBase,
+    patch,
+  });
+
+/** The file count over the base, a name-only diff, while the branch menu is open */
+export function useBranchDiffCount(t: Target, open: boolean) {
   return useQuery({
-    queryKey: ["git", "branchDiff", projectId, agentId ?? null],
-    queryFn: () => trpcInvoke<BranchDiff>("diff.branchDiff", { projectId, agentId }),
-    enabled: open && projectId !== null,
+    queryKey: ["git", "branchDiff", "count", t.projectId, t.agentId ?? null, t.prBase ?? null],
+    queryFn: () => ask(t, false),
+    enabled: open && t.projectId !== null,
     staleTime: 10_000,
   });
 }
 
-/** Files in a unified diff, counted from its headers without parsing hunks */
-export function countDiffFiles(diff: string): number {
-  return diff.match(/^diff --git /gm)?.length ?? 0;
+/** The patch, read fresh each time its panel opens */
+export function useBranchDiffPatch(t: Target, open: boolean) {
+  return useQuery({
+    queryKey: ["git", "branchDiff", "patch", t.projectId, t.agentId ?? null, t.prBase ?? null],
+    queryFn: () => ask(t, true),
+    enabled: open && t.projectId !== null,
+    staleTime: 0,
+  });
 }

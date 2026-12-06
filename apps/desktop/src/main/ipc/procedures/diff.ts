@@ -3,13 +3,12 @@ import { join } from "node:path";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { getProject } from "../../db/queries";
-import { getAgentCwd } from "../../db/queries/agents";
 import { runNative } from "../../lib/concurrency";
 import { TimeoutError, TransientError, withRetry } from "../../lib/errors";
 import { execFileAsync } from "../../lib/exec-file";
 import { remoteWebUrl } from "../../lib/remote-web-url";
 import { publicProcedure, router } from "../trpc";
-import { branchDiff } from "./branch-diff";
+import { branchDiff, sessionFolder } from "./branch-diff-folder";
 import { aiProcedures } from "./diff-ai";
 import {
   coreRust,
@@ -150,13 +149,20 @@ export const diffRouter = router({
 
   /** The session's branch against its base (the repo's default branch): the PR so far */
   branchDiff: publicProcedure
-    .input(z.object({ projectId: z.string(), agentId: z.string().optional() }))
+    .input(
+      z.object({
+        projectId: z.string(),
+        agentId: z.string().optional(),
+        prBase: z.string().max(200).optional(),
+        patch: z.boolean().default(false),
+      }),
+    )
     .query(({ ctx, input }) => {
-      const cwd =
-        (input.agentId && getAgentCwd(ctx.db, input.agentId)) ||
-        resolveProjectPath(ctx.db, input.projectId);
-      const key = `${input.projectId}|branch|${cwd}`;
-      return diffCache.getOrCompute(key, () => branchDiff(cwd));
+      const cwd = sessionFolder(ctx.db, input.projectId, input.agentId);
+      const key = `${input.projectId}|branch|${cwd}|${input.prBase ?? ""}|${input.patch}`;
+      return diffCache.getOrCompute(key, () =>
+        branchDiff(cwd, { prBase: input.prBase, patch: input.patch }),
+      );
     }),
 
   /** Legacy staged diff */

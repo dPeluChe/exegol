@@ -41,14 +41,43 @@ describe("branchDiff", () => {
     git(dir, "add", ".");
     git(dir, "commit", "-q", "-m", "b");
     writeFileSync(join(dir, "a.txt"), "a changed\n");
-    const { base, diff } = await branchDiff(dir);
+    const { base, files, diff } = await branchDiff(dir, { patch: true });
     expect(base).toBe("origin/main");
+    expect(files).toBe(2);
     expect(diff).toContain("b/b.txt");
     expect(diff).toContain("a changed");
+    expect((await branchDiff(dir)).diff).toBe("");
+  });
+
+  it("compares with the PR's base when it has one", async () => {
+    const dir = repo(true);
+    git(dir, "checkout", "-q", "-b", "release");
+    writeFileSync(join(dir, "r.txt"), "r\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "r");
+    git(dir, "push", "-q", "origin", "release");
+    git(dir, "checkout", "-q", "-b", "fix");
+    writeFileSync(join(dir, "f.txt"), "f\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "f");
+    expect(await branchDiff(dir, { prBase: "release" })).toMatchObject({
+      base: "origin/release",
+      files: 1,
+    });
+    expect((await branchDiff(dir, { prBase: "--output=x" })).base).toBe("origin/main");
+  });
+
+  it("says so when there is no common history, never an empty diff", async () => {
+    const dir = repo(true);
+    git(dir, "checkout", "-q", "--orphan", "lone");
+    writeFileSync(join(dir, "z.txt"), "z\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "z");
+    expect((await branchDiff(dir)).problem).toMatch(/No common history/);
   });
 
   it("falls back to a local main with no remote, and says when nothing is over it", async () => {
     const dir = repo(false);
-    expect(await branchDiff(dir)).toEqual({ base: "main", diff: "" });
+    expect(await branchDiff(dir)).toEqual({ base: "main", files: 0, diff: "" });
   });
 });

@@ -56,7 +56,7 @@ const REPO_QUERY = `query($owner: String!, $name: String!, $n: Int!) {
   repository(owner: $owner, name: $name) {
     hasIssuesEnabled
     pullRequests(states: OPEN, first: $n, orderBy: {field: CREATED_AT, direction: DESC}) {
-      nodes { number title url headRefName isDraft
+      nodes { number title url headRefName baseRefName isDraft
         commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
           __typename
           ... on CheckRun { name conclusion detailsUrl }
@@ -80,6 +80,7 @@ const repoQuerySchema = z.object({
           title: z.string(),
           url: z.string(),
           headRefName: z.string(),
+          baseRefName: z.string().optional(),
           isDraft: z.boolean().optional(),
           commits: nodes(
             z.object({
@@ -118,6 +119,7 @@ export function parseOverview(json: string, repo: GitHubRepoRef): RepoItems | nu
       title: p.title,
       url: p.url,
       branch: p.headRefName,
+      base: p.baseRefName,
       draft: p.isDraft ?? false,
       ci: ciState(p.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []),
       repo,

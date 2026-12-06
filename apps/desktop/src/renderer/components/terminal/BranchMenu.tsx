@@ -13,7 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePanePolling, usePaneProject } from "../../contexts/ProjectScope";
-import { countDiffFiles, useBranchDiff } from "../../hooks/use-branch-diff";
+import { useBranchDiffCount, useBranchDiffPatch } from "../../hooks/use-branch-diff";
 import { useFittedMenu } from "../../hooks/use-fitted-menu";
 import { usePrWatch } from "../../hooks/use-pr-watch";
 import { useGitHubOverview } from "../../hooks/use-trpc-github";
@@ -76,8 +76,10 @@ export function BranchMenu({
   const [anchor, setAnchor] = useState<{ x: number; y: number; top: number } | null>(null);
   const [view, setView] = useState<View>("menu");
   const [placeOpen, setPlaceOpen] = useState(false);
-  const branch = useBranchDiff(projectId, agentSession?.id, !!anchor);
-  const branchFiles = branch.data ? countDiffFiles(branch.data.diff) : null;
+  const diffTarget = { projectId, agentId: agentSession?.id, prBase: pr?.base };
+  const branch = useBranchDiffCount(diffTarget, !!anchor);
+  const patch = useBranchDiffPatch(diffTarget, !!anchor && view === "branch");
+  const branchFiles = branch.data?.problem ? null : (branch.data?.files ?? null);
   const [undoing, setUndoing] = useState<TurnChanges | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -219,17 +221,13 @@ export function BranchMenu({
             >
               {view === "branch" ? (
                 <DiffPanel
-                  title={`This branch vs ${branch.data?.base ?? "its base"}${
-                    branchFiles ? `: ${plural(branchFiles, "file")}` : ""
+                  title={`This branch vs ${patch.data?.base ?? "its base"}${
+                    patch.data?.files ? `: ${plural(patch.data.files, "file")}` : ""
                   }`}
-                  rawDiff={branch.data?.diff}
-                  isLoading={branch.isLoading}
-                  error={branch.error}
-                  empty={
-                    branch.data && !branch.data.base
-                      ? "No base branch found (origin/main, main or master)"
-                      : "Nothing over the base yet"
-                  }
+                  rawDiff={patch.data?.diff}
+                  isLoading={patch.isLoading}
+                  error={patch.error}
+                  empty={patch.data?.problem ?? "Nothing over the base yet"}
                   onClose={() => close(true)}
                 />
               ) : view === "turn" && turn ? (
@@ -336,9 +334,11 @@ export function BranchMenu({
                     <span className="shrink-0 text-[10px] tabular-nums text-text-muted">
                       {branch.isLoading
                         ? "…"
-                        : branchFiles !== null
-                          ? plural(branchFiles, "file")
-                          : ""}
+                        : branch.data?.problem
+                          ? "?"
+                          : branchFiles !== null
+                            ? plural(branchFiles, "file")
+                            : ""}
                     </span>
                   </MenuItem>
                   {turn && (
