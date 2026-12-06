@@ -10,9 +10,10 @@ import {
   GitPullRequest,
   PanelRight,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePanePolling, usePaneProject } from "../../contexts/ProjectScope";
+import { countDiffFiles, useBranchDiff } from "../../hooks/use-branch-diff";
 import { useFittedMenu } from "../../hooks/use-fitted-menu";
 import { usePrWatch } from "../../hooks/use-pr-watch";
 import { useGitHubOverview } from "../../hooks/use-trpc-github";
@@ -20,9 +21,13 @@ import { useLatestTurn } from "../../hooks/use-trpc-scoring";
 import { branchPr, CI_LABEL } from "../../lib/branch-menu";
 import { placeDropPanel } from "../../lib/fit-menu";
 import { openInBrowser } from "../../lib/open-in-browser";
+import { plural } from "../../lib/plural";
 import type { QuietAgent } from "../common/QuietControls";
+import { IconButton, MenuItem, Row } from "./branch-menu-parts";
 import { ISOLATION_LABEL, isolationWarns } from "./isolation-label";
-import { TurnDiffPanel, UndoTurnConfirm } from "./TurnChanges";
+import { DiffPanel, TurnDiffPanel, UndoTurnConfirm } from "./TurnChanges";
+
+type View = "menu" | "turn" | "branch";
 
 const DIFF_WIDTH = 720;
 
@@ -69,7 +74,10 @@ export function BranchMenu({
   );
   const turn = turnData?.turn ?? null;
   const [anchor, setAnchor] = useState<{ x: number; y: number; top: number } | null>(null);
-  const [view, setView] = useState<"menu" | "diff">("menu");
+  const [view, setView] = useState<View>("menu");
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const branch = useBranchDiff(projectId, agentSession?.id, !!anchor);
+  const branchFiles = branch.data ? countDiffFiles(branch.data.diff) : null;
   const [undoing, setUndoing] = useState<TurnChanges | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -78,7 +86,7 @@ export function BranchMenu({
   useEffect(() => {
     if (anchor) menuRef.current?.focus();
   }, [anchor]);
-  const openAt = (el: HTMLElement, next: "menu" | "diff") => {
+  const openAt = (el: HTMLElement, next: View) => {
     const rect = el.getBoundingClientRect();
     setView(next);
     opener.current = el;
@@ -97,7 +105,7 @@ export function BranchMenu({
   const warns = isolationWarns(isolation);
   const PlaceIcon = warns && place ? place.icon : GitBranch;
   const diffStyle =
-    anchor && view === "diff"
+    anchor && view !== "menu"
       ? placeDropPanel({ left: anchor.x, top: anchor.top, bottom: anchor.y - 4 }, DIFF_WIDTH, {
           width: window.innerWidth,
           height: window.innerHeight,
@@ -159,14 +167,14 @@ export function BranchMenu({
         <button
           type="button"
           aria-haspopup="dialog"
-          aria-expanded={!!anchor && view === "diff"}
+          aria-expanded={!!anchor && view === "turn"}
           onClick={(e) => {
             e.stopPropagation();
-            openAt(e.currentTarget, "diff");
+            openAt(e.currentTarget, "turn");
           }}
           className={cn(
             "-ml-1.5 flex shrink-0 items-center gap-0.5 rounded px-1 text-[9px] tabular-nums text-accent hover:bg-accent/20",
-            anchor && view === "diff" ? "bg-accent/20" : "bg-accent/10",
+            anchor && view === "turn" ? "bg-accent/20" : "bg-accent/10",
           )}
           title={`What turn ${turn.turnIndex} changed`}
         >
@@ -188,7 +196,13 @@ export function BranchMenu({
             <div
               ref={menuRef}
               role="dialog"
-              aria-label={view === "diff" ? "Last turn's changes" : "Branch and GitHub"}
+              aria-label={
+                view === "turn"
+                  ? "Last turn's changes"
+                  : view === "branch"
+                    ? "Branch changes"
+                    : "Branch and GitHub"
+              }
               tabIndex={-1}
               onKeyDown={(e) => {
                 if (e.key !== "Escape") return;
@@ -199,11 +213,26 @@ export function BranchMenu({
               onMouseDown={(e) => e.stopPropagation()}
               className={cn(
                 "fixed z-[101] rounded-lg border border-border bg-bg-secondary text-xs shadow-2xl outline-none",
-                view === "diff" ? "flex flex-col" : "w-72 py-1",
+                view === "menu" ? "w-72 py-1" : "flex flex-col",
               )}
               style={diffStyle ?? menuStyle}
             >
-              {view === "diff" && turn ? (
+              {view === "branch" ? (
+                <DiffPanel
+                  title={`This branch vs ${branch.data?.base ?? "its base"}${
+                    branchFiles ? `: ${plural(branchFiles, "file")}` : ""
+                  }`}
+                  rawDiff={branch.data?.diff}
+                  isLoading={branch.isLoading}
+                  error={branch.error}
+                  empty={
+                    branch.data && !branch.data.base
+                      ? "No base branch found (origin/main, main or master)"
+                      : "Nothing over the base yet"
+                  }
+                  onClose={() => close(true)}
+                />
+              ) : view === "turn" && turn ? (
                 <TurnDiffPanel
                   turn={turn}
                   busy={!!turnData?.inTurn}
@@ -216,18 +245,31 @@ export function BranchMenu({
               ) : (
                 <>
                   {place && (
-                    <Row
-                      icon={
-                        <place.icon
-                          className={cn("h-3 w-3", warns ? "text-yellow-400" : "text-green-400")}
-                        />
-                      }
+                    <button
+                      type="button"
+                      aria-expanded={placeOpen}
+                      onClick={() => setPlaceOpen(!placeOpen)}
+                      className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-white/5"
                     >
-                      <span className="flex min-w-0 flex-col">
+                      <place.icon
+                        className={cn(
+                          "mt-0.5 h-3 w-3 shrink-0",
+                          warns ? "text-yellow-400" : "text-green-400",
+                        )}
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col">
                         <span className="text-text-primary">{place.label}</span>
-                        <span className="text-[10px] text-text-muted">{place.tooltip}</span>
+                        {placeOpen && (
+                          <span className="text-[10px] text-text-muted">{place.tooltip}</span>
+                        )}
                       </span>
-                    </Row>
+                      <ChevronDown
+                        className={cn(
+                          "mt-0.5 h-3 w-3 shrink-0 text-text-muted transition-transform",
+                          placeOpen && "rotate-180",
+                        )}
+                      />
+                    </button>
                   )}
                   <Row icon={<GitBranch className="h-3 w-3 text-accent/80" />}>
                     <span className="min-w-0 flex-1 truncate" title={label}>
@@ -281,11 +323,29 @@ export function BranchMenu({
                       </span>
                     </Row>
                   )}
+                  <MenuItem
+                    icon={<FileDiff className="h-3 w-3 text-accent" />}
+                    onClick={() => {
+                      setView("branch");
+                      menuRef.current?.focus();
+                    }}
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      Changes vs {branch.data?.base ?? "base"}
+                    </span>
+                    <span className="shrink-0 text-[10px] tabular-nums text-text-muted">
+                      {branch.isLoading
+                        ? "…"
+                        : branchFiles !== null
+                          ? plural(branchFiles, "file")
+                          : ""}
+                    </span>
+                  </MenuItem>
                   {turn && (
                     <MenuItem
                       icon={<FileDiff className="h-3 w-3 text-accent" />}
                       onClick={() => {
-                        setView("diff");
+                        setView("turn");
                         // The row unmounts with the menu: the panel's box keeps Escape
                         menuRef.current?.focus();
                       }}
@@ -345,57 +405,5 @@ export function BranchMenu({
           document.body,
         )}
     </>
-  );
-}
-
-function Row({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-2 px-3 py-1.5 text-text-secondary">
-      <span className="flex w-3 shrink-0 justify-center">{icon}</span>
-      {children}
-    </div>
-  );
-}
-
-function IconButton({
-  title,
-  onClick,
-  children,
-}: {
-  title: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={title}
-      aria-label={title}
-      className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
-    >
-      {children}
-    </button>
-  );
-}
-
-function MenuItem({
-  icon,
-  onClick,
-  children,
-}: {
-  icon: ReactNode;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-text-secondary hover:bg-white/5 hover:text-text-primary"
-    >
-      <span className="flex w-3 shrink-0 justify-center">{icon}</span>
-      {children}
-    </button>
   );
 }

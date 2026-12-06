@@ -3,11 +3,13 @@ import { join } from "node:path";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { getProject } from "../../db/queries";
+import { getAgentCwd } from "../../db/queries/agents";
 import { runNative } from "../../lib/concurrency";
 import { TimeoutError, TransientError, withRetry } from "../../lib/errors";
 import { execFileAsync } from "../../lib/exec-file";
 import { remoteWebUrl } from "../../lib/remote-web-url";
 import { publicProcedure, router } from "../trpc";
+import { branchDiff } from "./branch-diff";
 import { aiProcedures } from "./diff-ai";
 import {
   coreRust,
@@ -144,6 +146,17 @@ export const diffRouter = router({
         // Gap vs Rust: git diff cannot list untracked files without touching the index
         return runGitDiff(projectPath, ["--unified=3"]);
       });
+    }),
+
+  /** The session's branch against its base (the repo's default branch): the PR so far */
+  branchDiff: publicProcedure
+    .input(z.object({ projectId: z.string(), agentId: z.string().optional() }))
+    .query(({ ctx, input }) => {
+      const cwd =
+        (input.agentId && getAgentCwd(ctx.db, input.agentId)) ||
+        resolveProjectPath(ctx.db, input.projectId);
+      const key = `${input.projectId}|branch|${cwd}`;
+      return diffCache.getOrCompute(key, () => branchDiff(cwd));
     }),
 
   /** Legacy staged diff */
