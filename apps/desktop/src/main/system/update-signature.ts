@@ -31,6 +31,9 @@ export function verifyMetadata(yml: string, signature: string, publicKey: string
 export interface OfferedUpdate {
   version: string;
   files: { sha512?: string }[];
+  path?: string;
+  sha512?: string;
+  packages?: unknown;
 }
 
 /** The update electron-updater is about to fetch is the one the signed text names: version and
@@ -38,6 +41,10 @@ export interface OfferedUpdate {
 export function matchesSigned(yml: string, info: OfferedUpdate): boolean {
   const lines = new Set(yml.split(/\r?\n/).map((l) => l.trim().replace(/^-\s*/, "")));
   if (!lines.has(`version: ${info.version}`)) return false;
+  // A package (web installer) has its own hash this check does not bind: never accepted
+  if (info.packages) return false;
+  if (info.path && !lines.has(`path: ${info.path}`)) return false;
+  if (info.sha512 && !lines.has(`sha512: ${info.sha512}`)) return false;
   return (
     info.files.length > 0 && info.files.every((f) => !!f.sha512 && lines.has(`sha512: ${f.sha512}`))
   );

@@ -56,6 +56,15 @@ export function noteUpdateInstalling(to: string): void {
 
 /** First thing on start, before the database: a failed migration is a failed start too */
 export function checkUpdateHealth(): void {
+  if (!app.isPackaged) return;
+  try {
+    settleStart();
+  } catch (err) {
+    logger.warn("[UpdateHealth] check failed:", err);
+  }
+}
+
+function settleStart(): void {
   const verdict = startupVerdict(read(), app.getVersion());
   if (verdict.action === "none") return;
   if (verdict.action === "clear") {
@@ -71,7 +80,7 @@ export function checkUpdateHealth(): void {
   const choice = dialog.showMessageBoxSync({
     type: "warning",
     message: `Exegol ${to} did not start properly twice`,
-    detail: `You can download ${from}, the version you had before, and install it over this one. Your data stays.`,
+    detail: `You can download ${from}, the version you had before, and install it over this one. Exegol keeps its data folder; if this version changed the database, the older one may not open it.`,
     buttons: [`Download ${from}`, "Keep this version"],
     defaultId: 0,
     cancelId: 1,
@@ -99,12 +108,22 @@ export function skippedVersion(): string | null {
 
 let settled = false;
 
-/** 10 s after first paint: the new version started */
-export function markStartedFine(): void {
-  if (settled) return;
+/** From first paint, 10 s or a clean quit (whichever comes first) means the new version started */
+export function noteFirstPaint(): void {
+  setTimeout(markStartedFine, 10_000);
+  app.once("before-quit", markStartedFine);
+}
+
+function markStartedFine(): void {
+  if (settled || !app.isPackaged) return;
   settled = true;
   const pending = read();
   if (!pending || pending.to !== app.getVersion()) return;
-  clear();
+  try {
+    clear();
+  } catch (err) {
+    logger.warn("[UpdateHealth] could not clear the note:", err);
+    return;
+  }
   logger.info(`[UpdateHealth] ${pending.to} started fine (updated from ${pending.from})`);
 }

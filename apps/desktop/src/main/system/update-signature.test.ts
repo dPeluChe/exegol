@@ -67,3 +67,14 @@ describe("update metadata signature", () => {
     expect(metadataFile("linux")).toBe("latest-linux.yml");
   });
 });
+
+describe("update metadata binding", () => {
+  it("refuses a package the signed text does not bind, and checks the top-level file", () => {
+    const base = { version: "0.6.2", files: [{ sha512: "abc==" }] };
+    expect(matchesSigned(yml, { ...base, packages: { x64: { path: "p.7z" } } })).toBe(false);
+    expect(
+      matchesSigned(yml, { ...base, path: "Exegol-0.6.2-arm64-mac.zip", sha512: "abc==" }),
+    ).toBe(true);
+    expect(matchesSigned(yml, { ...base, path: "other.zip" })).toBe(false);
+  });
+});

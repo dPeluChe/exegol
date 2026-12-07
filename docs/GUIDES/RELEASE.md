@@ -286,7 +286,10 @@ Once a release is published:
    until it runs 10 s past first paint (`[UpdateHealth] <v> started fine`). After two starts that
    never got there, the third offers to download the previous release and records the failed
    version in `update-skipped.json`, so the older app never downloads it again by itself
-   (`system/update-health.ts`)
+   (`system/update-health.ts`). Limits: only an older version that has this reader honors the
+   skip (going back past the first release with it can download the failed one again), a quit
+   after first paint counts as a good start, packaged builds only, and an older version may not
+   open a database the newer one migrated
 
 ### 8. Update signing
 

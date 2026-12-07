@@ -11,7 +11,7 @@ import { EXEGOL_REPO_URL } from "../lib/repo";
 import { getPtyHost } from "../terminal/pty-host";
 import { stopSidecarProcess } from "../terminal/pty-sidecar-discovery";
 import { noteUpdateInstalling, skippedVersion } from "./update-health";
-import { checkSignedUpdate, UPDATE_PUBLIC_KEY } from "./update-signature";
+import { checkSignedUpdate, type OfferedUpdate, UPDATE_PUBLIC_KEY } from "./update-signature";
 import { setUpdateStatus, type UpdateStatus } from "./update-status";
 import { allowQuit, confirmUpdateRestart } from "./work-guard";
 
@@ -104,6 +104,8 @@ export function initAutoUpdater(): void {
   // Configure
   // Downloads only after `admitUpdate`: a skipped version or unsigned metadata stops it there
   autoUpdater.autoDownload = false;
+  // Full installers only: a web installer fetches a package the signed metadata does not bind
+  autoUpdater.disableWebInstaller = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowDowngrade = IS_PRERELEASE; // Allow canary → stable downgrade
 
@@ -163,20 +165,39 @@ export function initAutoUpdater(): void {
   // ── Initial check + periodic interval ─────────────────────────────
 
   // Delay initial check by 10s (let app finish startup)
-  setTimeout(() => {
-    autoUpdater.checkForUpdates().catch(() => {});
-  }, 10_000);
-
-  checkTimer = setInterval(() => {
-    autoUpdater.checkForUpdates().catch(() => {});
-  }, UPDATE_CHECK_INTERVAL_MS);
+  setTimeout(check, 10_000);
+  checkTimer = setInterval(check, UPDATE_CHECK_INTERVAL_MS);
 
   logger.info(
     `[AutoUpdater] Initialized (channel: ${IS_PRERELEASE ? "canary" : "stable"}, feed: ${UPDATE_FEED_URL}, metadata signature: ${UPDATE_PUBLIC_KEY ? "checked" : "not checked, no key in this build"})`,
   );
 }
 
-async function admitUpdate(info: { version: string; files: { sha512?: string }[] }): Promise<void> {
+// While an offer is checked no new check runs: a second one would replace the offer that
+// downloadUpdate reads (electron-updater keeps one, `updateInfoAndProvider`)
+let admitting = false;
+
+function check(): void {
+  if (admitting) return;
+  autoUpdater.checkForUpdates().catch(() => {});
+}
+
+function stillOffered(info: OfferedUpdate): boolean {
+  const held = (autoUpdater as unknown as { updateInfoAndProvider?: { info?: unknown } | null })
+    .updateInfoAndProvider;
+  return held?.info === info;
+}
+
+async function admitUpdate(info: OfferedUpdate): Promise<void> {
+  admitting = true;
+  try {
+    await admit(info);
+  } finally {
+    admitting = false;
+  }
+}
+
+async function admit(info: OfferedUpdate): Promise<void> {
   if (info.version === skippedVersion()) {
     logger.info(`[AutoUpdater] ${info.version} skipped: it did not start here before`);
     broadcastUpdateStatus("idle");
@@ -198,6 +219,10 @@ async function admitUpdate(info: { version: string; files: { sha512?: string }[]
     }
     logger.info(`[AutoUpdater] ${info.version} metadata signature verified`);
   }
+  if (!stillOffered(info)) {
+    logger.info(`[AutoUpdater] ${info.version} no longer the offer; the next check decides`);
+    return;
+  }
   autoUpdater.downloadUpdate().catch(() => {});
 }
 
@@ -211,7 +236,7 @@ export function stopAutoUpdater(): void {
 
 /** Manually trigger an update check (from UI). */
 export function checkForUpdatesManual(): void {
-  autoUpdater.checkForUpdates().catch(() => {});
+  check();
 }
 
 /** Install a downloaded update now (restarts the app). */
