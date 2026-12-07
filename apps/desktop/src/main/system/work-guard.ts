@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, powerSaveBlocker } from "electron";
+import { app, dialog, powerSaveBlocker } from "electron";
 import type Database from "libsql";
 import { logger } from "../lib/logger";
 import { getMainWindow } from "../windows/main-window-ref";
