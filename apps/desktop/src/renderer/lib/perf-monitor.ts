@@ -22,7 +22,7 @@ const regions = new Map<string, Region>();
 const pushes = new Map<string, { count: number; applied: number; knows: boolean }>();
 const frameBy = new Map<string, number>();
 const frames = { long: 0, blockingMs: 0, worstMs: 0 };
-const terminal = { writes: 0, bytes: 0 };
+const terminal = { deliveries: 0, chars: 0 };
 
 function readFlag(): boolean {
   try {
@@ -74,10 +74,11 @@ export function notePush(channel: string, applied?: boolean): void {
   pushes.set(channel, p);
 }
 
-export function noteTerminalData(bytes: number): void {
+/** One delivery of terminal output to a view; a pane and its mirror both count */
+export function noteTerminalData(chars: number): void {
   if (!on) return;
-  terminal.writes++;
-  terminal.bytes += bytes;
+  terminal.deliveries++;
+  terminal.chars += chars;
 }
 
 interface FrameScript {
@@ -134,7 +135,7 @@ function takeReport(): PerfReport {
   pushes.clear();
   frameBy.clear();
   frames.long = frames.blockingMs = frames.worstMs = 0;
-  terminal.writes = terminal.bytes = 0;
+  terminal.deliveries = terminal.chars = 0;
   started = performance.now();
   return report;
 }
@@ -143,6 +144,7 @@ function takeReport(): PerfReport {
 export function startPerfMonitor(): void {
   if (!on || timer) return;
   takeReport();
+  window.api.perfReport("start");
   observeFrames();
   timer = setInterval(() => window.api.perfReport(takeReport()), WINDOW_MS);
 }
@@ -150,6 +152,7 @@ export function startPerfMonitor(): void {
 function stopPerfMonitor(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  window.api.perfReport("stop");
   observer?.disconnect();
   observer = null;
 }

@@ -9,7 +9,7 @@ import { broadcast } from "../lib/event-bus";
 import { suppressedNote } from "../lib/log-limiter";
 import { logger } from "../lib/logger";
 import { checkForUpdatesManual, installUpdate } from "../system/auto-updater";
-import { logPerfReport } from "../system/perf-log";
+import { forgetPerfWindow, onPerfMessage } from "../system/perf-log";
 import {
   AGENT_ID,
   formatMountLine,
@@ -47,7 +47,18 @@ export function registerIpcHandlers(): void {
   });
 
   // T237: the render monitor's summary, labels and numbers only
-  ipcMain.on("perf:report", (event, report: unknown) => logPerfReport(event.sender.id, report));
+  const perfSenders = new Set<number>();
+  ipcMain.on("perf:report", (event, message: unknown) => {
+    const id = event.sender.id;
+    if (message === "start" && !perfSenders.has(id)) {
+      perfSenders.add(id);
+      event.sender.once("destroyed", () => {
+        perfSenders.delete(id);
+        forgetPerfWindow(id);
+      });
+    }
+    onPerfMessage(id, message);
+  });
 
   // App DevTools from the TitleBar (whichever window asked)
   ipcMain.on("app:toggle-devtools", (event) => {
