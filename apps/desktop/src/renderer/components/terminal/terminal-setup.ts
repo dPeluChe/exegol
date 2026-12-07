@@ -6,6 +6,7 @@ import { hasClipboardImage } from "../../lib/clipboard-image";
 import { isDictationChord } from "../../lib/dictation/shortcut";
 import { appChord, chordKey, IS_MAC, IS_WINDOWS } from "../../lib/keymap";
 import { isPaneSwitcherMounted } from "../../lib/pane-switcher-control";
+import { noteTerminalData } from "../../lib/perf-monitor";
 import { persistShellCwd } from "../../lib/shell-cwd";
 import { useAgentStore } from "../../stores/agents";
 import { keepSelection } from "./keep-selection";
@@ -299,6 +300,7 @@ export function setupTerminalSession(
     const liveBuffer = createLiveBuffer();
     unsubData = window.api.terminal.onData(deps.agentId, (data, seq) => {
       if (liveDisposed) return;
+      noteTerminalData(data.length);
       if (!snapshotResolved) {
         liveBuffer.push({ data, seq });
       } else {

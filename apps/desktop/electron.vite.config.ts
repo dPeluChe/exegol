@@ -6,6 +6,8 @@ import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import { visualizer } from "rollup-plugin-visualizer";
 
 const ANALYZE = process.env.ANALYZE === "1";
+// T237: test builds use React's profiling bundle so the render monitor can time each region
+const PROFILING = process.env.EXEGOL_REACT_PROFILING === "1";
 const { version } = JSON.parse(readFileSync(resolve("package.json"), "utf-8"));
 
 export default defineConfig({
@@ -51,12 +53,14 @@ export default defineConfig({
           ]
         : []),
     ],
+    define: { __REACT_PROFILING__: JSON.stringify(PROFILING) },
     resolve: {
-      alias: {
-        "@renderer": resolve("src/renderer"),
-        "@exegol/shared": resolve("../../packages/shared/src"),
-        "@exegol/ui": resolve("../../packages/ui/src"),
-      },
+      alias: [
+        { find: "@renderer", replacement: resolve("src/renderer") },
+        { find: "@exegol/shared", replacement: resolve("../../packages/shared/src") },
+        { find: "@exegol/ui", replacement: resolve("../../packages/ui/src") },
+        ...(PROFILING ? [{ find: /^react-dom$/, replacement: "react-dom/profiling" }] : []),
+      ],
     },
     build: {
       target: "chrome134",

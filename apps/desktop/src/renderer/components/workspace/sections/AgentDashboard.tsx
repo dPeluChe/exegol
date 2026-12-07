@@ -8,6 +8,7 @@ import { useFleetSync } from "../../../hooks/use-fleet-sync";
 import { useInboxThreads } from "../../../hooks/use-inbox";
 import { useMountEffect } from "../../../hooks/use-mount-effect";
 import { IS_MAC } from "../../../lib/keymap";
+import { PerfRegion } from "../../../lib/perf-monitor";
 import { trpcInvoke } from "../../../lib/trpc-client";
 import { type AgentState, jumpToAgent, useAgentStore } from "../../../stores/agents";
 import { type DashboardMode, useAppStore } from "../../../stores/app";
@@ -163,73 +164,80 @@ export function AgentDashboard() {
   ];
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-4 p-4 pb-3 text-xs text-text-muted">
-        <div className="shrink-0">
-          <SegmentedTabs tabs={modeTabs} active={mode} onChange={setMode} label="Dashboard view" />
-        </div>
-        <span className="flex items-center gap-1.5">
-          <Cpu className="h-3.5 w-3.5" />
-          <span className="font-medium text-text-primary">{all.length}</span> agents
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-green-500" />
-          {runningCount} running
-        </span>
-        {!companyLike && (
-          <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-amber-500" />
-            {unread.size} need attention
-          </span>
-        )}
-        {companyLike && (
-          <span className="ml-auto">
-            P next that needs you, {IS_MAC ? "Option" : "Alt"}+Up/Down moves between sessions, Enter
-            opens it in its layout
-          </span>
-        )}
-        {mode === "all" && (
-          <div className="ml-auto flex items-center gap-1">
-            <FilterChip active={groupBy === "state"} onClick={() => setGroupBy("state")}>
-              By state
-            </FilterChip>
-            <FilterChip active={groupBy === "project"} onClick={() => setGroupBy("project")}>
-              By project
-            </FilterChip>
+    <PerfRegion id={`dashboard:${mode}`}>
+      <div className="flex h-full flex-col">
+        <div className="flex items-center gap-4 p-4 pb-3 text-xs text-text-muted">
+          <div className="shrink-0">
+            <SegmentedTabs
+              tabs={modeTabs}
+              active={mode}
+              onChange={setMode}
+              label="Dashboard view"
+            />
           </div>
+          <span className="flex items-center gap-1.5">
+            <Cpu className="h-3.5 w-3.5" />
+            <span className="font-medium text-text-primary">{all.length}</span> agents
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-green-500" />
+            {runningCount} running
+          </span>
+          {!companyLike && (
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              {unread.size} need attention
+            </span>
+          )}
+          {companyLike && (
+            <span className="ml-auto">
+              P next that needs you, {IS_MAC ? "Option" : "Alt"}+Up/Down moves between sessions,
+              Enter opens it in its layout
+            </span>
+          )}
+          {mode === "all" && (
+            <div className="ml-auto flex items-center gap-1">
+              <FilterChip active={groupBy === "state"} onClick={() => setGroupBy("state")}>
+                By state
+              </FilterChip>
+              <FilterChip active={groupBy === "project"} onClick={() => setGroupBy("project")}>
+                By project
+              </FilterChip>
+            </div>
+          )}
+        </div>
+        {mode === "commander" ? (
+          <CommanderSection projectMeta={projectMeta} />
+        ) : mode === "combined" ? (
+          <CompanySection projectMeta={projectMeta} commander />
+        ) : all.length === 0 && mode !== "colabs" ? (
+          <NoAgents projects={projects} />
+        ) : mode === "company" ? (
+          <CompanySection projectMeta={projectMeta} />
+        ) : mode === "colabs" ? (
+          <ColabsSection projectMeta={projectMeta} />
+        ) : (
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="space-y-6 p-4 pt-0">
+              {mode === "all" ? (
+                <FleetGroups
+                  agents={all}
+                  unread={unread}
+                  groupBy={groupBy}
+                  projectMeta={projectMeta}
+                  onOpenAgent={navigateToAgent}
+                />
+              ) : watchingCount > 0 ? (
+                <WatchingSection projectMeta={projectMeta} onOpenAgent={navigateToAgent} />
+              ) : (
+                <p className="py-8 text-center text-xs text-text-muted">
+                  No pinned sessions. Use Watch on a session to keep its terminal here.
+                </p>
+              )}
+            </div>
+          </ScrollArea>
         )}
       </div>
-      {mode === "commander" ? (
-        <CommanderSection projectMeta={projectMeta} />
-      ) : mode === "combined" ? (
-        <CompanySection projectMeta={projectMeta} commander />
-      ) : all.length === 0 && mode !== "colabs" ? (
-        <NoAgents projects={projects} />
-      ) : mode === "company" ? (
-        <CompanySection projectMeta={projectMeta} />
-      ) : mode === "colabs" ? (
-        <ColabsSection projectMeta={projectMeta} />
-      ) : (
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="space-y-6 p-4 pt-0">
-            {mode === "all" ? (
-              <FleetGroups
-                agents={all}
-                unread={unread}
-                groupBy={groupBy}
-                projectMeta={projectMeta}
-                onOpenAgent={navigateToAgent}
-              />
-            ) : watchingCount > 0 ? (
-              <WatchingSection projectMeta={projectMeta} onOpenAgent={navigateToAgent} />
-            ) : (
-              <p className="py-8 text-center text-xs text-text-muted">
-                No pinned sessions. Use Watch on a session to keep its terminal here.
-              </p>
-            )}
-          </div>
-        </ScrollArea>
-      )}
-    </div>
+    </PerfRegion>
   );
 }
