@@ -250,14 +250,6 @@ back to it in words. Any CLI with Exegol's MCP could call it.
 - [ ] HTML kind only in a sandbox (no network, CSP, own partition), like the Files preview
 - [ ] Write the design in `RESEARCH/` and decide with Antonio
 
-### T241: Data folder override to run a branch beside the installed app `added: 2026-12-07`
-**Priority**: P2 | **Effort**: S | **Source**: their `GENTLE_SHELL_GPUI_DATA_DIR`.
-- [ ] An env var (e.g. `EXEGOL_DATA_DIR`) that moves the app's data (userData, `~/.exegol` files
-  that are per install: DB, sockets, sidecar pid and socket, logs) so a test build runs next to
-  the installed one without sharing its sidecar or DB; CLI configs and hooks stay the real ones,
-  or are said not to
-- [ ] Document it in `docs/GUIDES/` with a fake `$SHELL` with a minimal PATH for a clean machine
-
 ### T243: Branch chip and branch diff, review leftovers `added: 2026-12-07`
 **Priority**: P1 | **Effort**: S-M | **Source**: exegolreviewer on #646/#647 (static, not reproduced).
 - [ ] `diff.branchDiff` takes `projectId` and `agentId` apart: check the agent belongs to the
