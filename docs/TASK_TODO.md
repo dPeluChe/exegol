@@ -56,7 +56,6 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
 
 **D. From the gentle-shell-gpui review** (Antonio, 2026-12-07, in this order; `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`)
-- T236 undo a close and a quit that says what stops (M)
 - T237 render cost: animations on their own layer, batched pushes, then a review of what else to
   split (profile first, M-L)
 - T238 CI and release hardening: pinned actions, zizmor, Dependabot cooldown, CODEOWNERS, tag vs
@@ -194,23 +193,6 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 ---
 
 ## Active Backlog
-
-### T236: Undo a close, and a quit that says what stops `added: 2026-12-07`
-**Priority**: P1 | **Effort**: M | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`.
-Closing a pane or tab archives its session at once; a wrong Cmd+W loses the spot and, for a
-plain shell, the row. Quitting stops nothing (the sidecar keeps sessions), but an update, Restart
-terminals or a quit with the sidecar replaced does, and nobody is told what.
-- [ ] A stack of closed panes and tabs per window (newest first, capped, in memory): pane type,
-  tab, split position and size, agent id, browser url, files view; Cmd+Shift+T (and the Command
-  Palette) reopens the last one where it was, resuming an agent session in that pane, a shell in
-  its last folder
-- [ ] An agent closed by mistake keeps its conversation: archived rows come back through resume;
-  decide whether a closed shell is kept stopped for a while instead of deleted
-- [ ] A toast with Undo on each close, shown a few seconds
-- [ ] Before Quit, an update install or Restart terminals: one dialog that counts what would stop
-  (turns running, CLIs mid-question, terminals with a foreground command, unsaved files in Files
-  panes, pipelines), naming the sessions; nothing to say, no dialog
-- [ ] Tests for the stack and the counting (pure parts in `lib/`)
 
 ### T237: Render cost: animations on their own layer, then what else to split `added: 2026-12-07`
 **Priority**: P1 | **Effort**: M-L | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md` (their

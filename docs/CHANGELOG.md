@@ -18,6 +18,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Quitting with unsaved edits in a Files pane now asks first; before, only open agent sessions did, and the edits were lost.
 - A closed session's worktree whose PR merged is removed within the half hour instead of a day later, also when its branch was deleted on GitHub; removing a worktree (session exit, Delete in the worktrees list) no longer holds the app while a large `node_modules` is deleted
 - The design mode issue bubble in a browser pane always fits inside the pane (below the picked element, above it, or over it when the element is taller than the page) and can be dragged by its header
 - An agent's `browser_open` wakes the project's browser pane already on that site when the project is not among the kept mounted ones, instead of opening another pane or a floating window, and a pane an agent opened stays its own (it can close it) after its project was unmounted and shown again
