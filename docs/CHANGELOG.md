@@ -10,6 +10,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Updates can be checked against Exegol's release signing key before they download, once releases are signed. If a new version fails to start twice, Exegol offers to download the version you had and does not fetch the failed one again by itself.
 
 - Settings > General > Sessions: "Restart onto an updated CLI after idle" (30 minutes by default, Off available). A session whose CLI has a newer version installed (Claude Code updates itself) restarts in the same conversation once it has been idle that long, a few at a time and without a toast, so sessions you have not opened are current when you come back. Only sessions that resume their own conversation qualify; one on screen, working, waiting on you, with a typed draft or a queued message, Watch PR, in a pipeline, or with a server or job in its terminal is left alone
 - Branch chip menu: "Changes vs origin/main" shows everything the session's branch holds over its PR's base, else the repo's default branch (its commits since the fork point plus uncommitted edits to tracked files; new untracked files are not in it), dropped under the chip like the turn diff, with no turn needed; the Repo root explanation folds behind its row

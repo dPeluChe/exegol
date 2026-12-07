@@ -228,8 +228,9 @@ open and two agents streaming; record commits per second and what re-renders.
 - [ ] Release: the tag must equal `apps/desktop/package.json` version or the workflow fails; a
   `workflow_dispatch` dry run that builds every artifact and publishes nothing; check all
   expected files before publishing
-- [ ] Update integrity: sign the update metadata (or the artifacts) with a key whose public half
-  ships in the app, verified before install; rollback when the new version fails to start
+- [ ] Update signing, owner's part: make the key (`scripts/update-signing.ts keygen`), put the
+  public half in `UPDATE_PUBLIC_KEY`, add the `EXEGOL_UPDATE_KEY` secret, and sign + upload the
+  `.sig` in the macOS release steps and in `linux.yml` / `windows.yml` (RELEASE.md, step 8)
 - [ ] Branch protection settings for the owner to apply, written in `docs/GUIDES/RELEASE.md`
 
 ### T239: Review per hunk before the agent writes (analysis first) `added: 2026-12-07`

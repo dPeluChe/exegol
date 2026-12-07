@@ -62,6 +62,7 @@ import { scheduleHousekeeping } from "./system/housekeeping";
 import { backfillProjectIcons } from "./system/project-icons";
 import { startMetricsCollector, stopMetricsCollector } from "./system/resources";
 import { destroyTray, initTray } from "./system/tray";
+import { checkUpdateHealth } from "./system/update-health";
 import { startWorkGuard } from "./system/work-guard";
 import { scheduleMergedWorktreeSweep } from "./system/worktree-merged-sweep";
 import { getPtyHost } from "./terminal/pty-host";
@@ -90,6 +91,7 @@ registerPreviewScheme();
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
   startMark("appReady");
+  checkUpdateHealth();
   // ─── Critical path: everything the window needs before first paint ──
   try {
     await initializeDatabase();

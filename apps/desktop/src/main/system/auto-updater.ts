@@ -3,13 +3,15 @@
 // Silent on network errors, auto-downloads, installs on quit.
 
 import { testBuildOf } from "@exegol/shared";
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, net } from "electron";
 import { autoUpdater } from "electron-updater";
 import { prerelease } from "semver";
 import { logger } from "../lib/logger";
 import { EXEGOL_REPO_URL } from "../lib/repo";
 import { getPtyHost } from "../terminal/pty-host";
 import { stopSidecarProcess } from "../terminal/pty-sidecar-discovery";
+import { noteUpdateInstalling, skippedVersion } from "./update-health";
+import { checkSignedUpdate, UPDATE_PUBLIC_KEY } from "./update-signature";
 import { setUpdateStatus, type UpdateStatus } from "./update-status";
 import { allowQuit, confirmUpdateRestart } from "./work-guard";
 
@@ -100,7 +102,8 @@ export function initAutoUpdater(): void {
   }
 
   // Configure
-  autoUpdater.autoDownload = true;
+  // Downloads only after `admitUpdate`: a skipped version or unsigned metadata stops it there
+  autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowDowngrade = IS_PRERELEASE; // Allow canary → stable downgrade
 
@@ -121,6 +124,7 @@ export function initAutoUpdater(): void {
   autoUpdater.on("update-available", (info) => {
     logger.info("[AutoUpdater] Update available:", info.version);
     broadcastUpdateStatus("available", { version: info.version });
+    void admitUpdate(info);
   });
 
   autoUpdater.on("update-not-available", () => {
@@ -138,6 +142,7 @@ export function initAutoUpdater(): void {
 
   autoUpdater.on("update-downloaded", (info) => {
     logger.info("[AutoUpdater] Update downloaded:", info.version);
+    noteUpdateInstalling(info.version);
     broadcastUpdateStatus("ready", { version: info.version });
   });
 
@@ -167,8 +172,33 @@ export function initAutoUpdater(): void {
   }, UPDATE_CHECK_INTERVAL_MS);
 
   logger.info(
-    `[AutoUpdater] Initialized (channel: ${IS_PRERELEASE ? "canary" : "stable"}, feed: ${UPDATE_FEED_URL})`,
+    `[AutoUpdater] Initialized (channel: ${IS_PRERELEASE ? "canary" : "stable"}, feed: ${UPDATE_FEED_URL}, metadata signature: ${UPDATE_PUBLIC_KEY ? "checked" : "not checked, no key in this build"})`,
   );
+}
+
+async function admitUpdate(info: { version: string; files: { sha512?: string }[] }): Promise<void> {
+  if (info.version === skippedVersion()) {
+    logger.info(`[AutoUpdater] ${info.version} skipped: it did not start here before`);
+    broadcastUpdateStatus("idle");
+    return;
+  }
+  if (UPDATE_PUBLIC_KEY) {
+    const check = await checkSignedUpdate(UPDATE_FEED_URL, info, (url) => net.fetch(url));
+    if (!check.ok) {
+      if (check.transient) {
+        logger.info(`[AutoUpdater] ${info.version} not checked yet: ${check.reason}`);
+        broadcastUpdateStatus("idle");
+        return;
+      }
+      logger.warn(`[AutoUpdater] ${info.version} refused: ${check.reason}`);
+      broadcastUpdateStatus("error", {
+        message: "Update refused: not signed by Exegol's release key",
+      });
+      return;
+    }
+    logger.info(`[AutoUpdater] ${info.version} metadata signature verified`);
+  }
+  autoUpdater.downloadUpdate().catch(() => {});
 }
 
 /** Stop the periodic check timer. Call on app quit. */
