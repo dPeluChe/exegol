@@ -218,6 +218,7 @@ interface Window {
     /** Toggle the app's own DevTools (TitleBar button) */
     toggleDevTools?: () => void;
     reportError?: (source: string, message: string, stack: string) => void;
+    perfReport: (report: import("@exegol/shared").PerfReport | "start" | "stop") => void;
     onDeepLinkOpenPath?: (callback: (data: { path: string }) => void) => () => void;
     onDeepLinkCapture?: (
       callback: (data: import("@exegol/shared").CaptureLink) => void,

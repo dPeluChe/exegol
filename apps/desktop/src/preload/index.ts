@@ -338,6 +338,9 @@ contextBridge.exposeInMainWorld("api", {
   /** T196: renderer errors to main's log file */
   reportError: (source: string, message: string, stack: string) =>
     safe.send("log:renderer-error", source, message, stack),
+  /** T237: the render monitor's 30 s summary to main's log */
+  perfReport: (report: import("@exegol/shared").PerfReport | "start" | "stop") =>
+    safe.send("perf:report", report),
   browser: {
     executeJs: (code: string, webContentsId?: number) =>
       safe.invoke("browser:execute-js", { code, webContentsId }),

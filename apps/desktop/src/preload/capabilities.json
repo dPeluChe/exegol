@@ -457,6 +457,7 @@
     "terminal:save-clipboard-image",
     "terminal:get-size",
     "log:renderer-error",
+    "perf:report",
     "terminal:redraw",
     "terminal:clear",
     "terminal:gpu-repainted",
