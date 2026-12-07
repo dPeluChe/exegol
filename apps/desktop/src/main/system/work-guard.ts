@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, powerSaveBlocker } from "electron";
 import type Database from "libsql";
 import { logger } from "../lib/logger";
+import { getMainWindow } from "../windows/main-window-ref";
 
 const CHECK_MS = 15_000;
 let blockerId: number | null = null;
@@ -30,31 +31,32 @@ export function allowQuit(): void {
 const UNSAVED_SELECTOR = '[data-unsaved="true"]';
 const UNSAVED_READ_MS = 1_000;
 
-/** Files panes with unsaved edits, across the app's windows (hidden projects stay mounted); a
- *  window that does not answer in time counts none */
-async function unsavedFiles(): Promise<number> {
-  const counts = await Promise.all(
-    BrowserWindow.getAllWindows().map((w) =>
-      Promise.race([
-        w.webContents
-          .executeJavaScript(`document.querySelectorAll('${UNSAVED_SELECTOR}').length`)
-          .then((n) => (typeof n === "number" ? n : 0))
-          .catch(() => 0),
-        new Promise<number>((r) => setTimeout(() => r(0), UNSAVED_READ_MS)),
-      ]),
-    ),
-  );
-  return counts.reduce((a, b) => a + b, 0);
+/** Files panes with unsaved edits in the main window (hidden projects stay mounted); null when
+ *  the window did not answer in time, so a frozen window with a draft still asks */
+async function unsavedFiles(): Promise<number | null> {
+  const win = getMainWindow();
+  if (!win || win.isDestroyed()) return 0;
+  return Promise.race([
+    win.webContents
+      .executeJavaScript(`document.querySelectorAll('${UNSAVED_SELECTOR}').length`)
+      .then((n) => (typeof n === "number" ? n : null))
+      .catch(() => null),
+    new Promise<null>((r) => setTimeout(() => r(null), UNSAVED_READ_MS)),
+  ]);
 }
 
-/** The quit question, or null when nothing would be lost or left behind */
+/** The quit question, or null when nothing would be lost or left behind. `unsaved` null: the
+ *  window could not be read */
 export function quitPrompt(c: {
   working: number;
   open: number;
-  unsaved: number;
+  unsaved: number | null;
 }): { message: string; detail: string } | null {
   if (c.open === 0 && c.unsaved === 0) return null;
-  const files = `${c.unsaved} file${c.unsaved === 1 ? " has" : "s have"} unsaved changes`;
+  const files =
+    c.unsaved === null
+      ? "Exegol could not check for unsaved files"
+      : `${c.unsaved} file${c.unsaved === 1 ? " has" : "s have"} unsaved changes`;
   const message =
     c.working > 0
       ? `${c.working} agent${c.working === 1 ? " is" : "s are"} still working`
@@ -62,8 +64,16 @@ export function quitPrompt(c: {
         ? `${c.open} agent session${c.open === 1 ? " is" : "s are"} open`
         : files;
   const parts: string[] = [];
-  if (c.unsaved > 0 && c.open > 0) parts.push(`${files}: quitting discards them.`);
-  else if (c.unsaved > 0) parts.push("Quitting discards them.");
+  if (c.unsaved !== 0) {
+    const lost = c.unsaved === null ? "any unsaved edits are lost." : "quitting discards them.";
+    if (c.open > 0) parts.push(`${files}: ${lost}`);
+    else
+      parts.push(
+        c.unsaved === null
+          ? "Any unsaved edits in Files panes are lost."
+          : "Quitting discards them.",
+      );
+  }
   if (c.open > 0) {
     parts.push(
       "Agent sessions keep running in the background and reconnect when you reopen Exegol, but a restart or sleep will stop them.",
@@ -72,36 +82,49 @@ export function quitPrompt(c: {
   return { message, detail: parts.join(" ") };
 }
 
+/** The dialog over the main window when it shows, else on its own */
+async function confirm(prompt: { message: string; detail: string }, go: string): Promise<boolean> {
+  const win = getMainWindow();
+  const options = {
+    type: "warning" as const,
+    buttons: ["Keep working", go],
+    defaultId: 0,
+    cancelId: 0,
+    ...prompt,
+  };
+  const shown =
+    win && !win.isDestroyed() && win.isVisible()
+      ? dialog.showMessageBox(win, options)
+      : dialog.showMessageBox(options);
+  const { response } = await shown.catch(() => ({ response: 0 }));
+  return response === 1;
+}
+
 async function askBeforeQuit(db: Database.Database): Promise<void> {
   // Any open session, not only a working one: macOS's auto-logout after inactivity quit Exegol
   // while its agents sat waiting for permission (2026-09-29); an app that asks stops the logout
   const { working, open } = agentSessionCounts(db);
   const unsaved = await unsavedFiles();
   const prompt = quitPrompt({ working, open, unsaved });
-  if (!prompt) {
-    quitAllowed = true;
-    app.quit();
-    return;
+  const go = !prompt || (await confirm(prompt, "Quit Exegol"));
+  if (prompt) {
+    logger.info(
+      `[WorkGuard] quit with ${open} open agent session(s), ${working} working, ${unsaved ?? "unknown"} unsaved file(s): ${go ? "confirmed" : "kept"}`,
+    );
   }
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-  const options = {
-    type: "warning" as const,
-    buttons: ["Keep working", "Quit Exegol"],
-    defaultId: 0,
-    cancelId: 0,
-    ...prompt,
-  };
-  const { response } = await (win
-    ? dialog.showMessageBox(win, options)
-    : dialog.showMessageBox(options)
-  ).catch(() => ({ response: 0 }));
-  logger.info(
-    `[WorkGuard] quit with ${open} open agent session(s), ${working} working, ${unsaved} unsaved file(s): ${response === 1 ? "confirmed" : "kept"}`,
-  );
-  if (response === 1) {
+  if (go) {
     quitAllowed = true;
     app.quit();
   }
+}
+
+/** An update install restarts the app: sessions survive it, unsaved edits do not */
+export async function confirmUpdateRestart(): Promise<boolean> {
+  const prompt = quitPrompt({ working: 0, open: 0, unsaved: await unsavedFiles() });
+  if (!prompt) return true;
+  const go = await confirm(prompt, "Install and restart");
+  logger.info(`[WorkGuard] update install with unsaved files: ${go ? "confirmed" : "kept"}`);
+  return go;
 }
 
 /**

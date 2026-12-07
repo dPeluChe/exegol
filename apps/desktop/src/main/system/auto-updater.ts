@@ -11,7 +11,7 @@ import { EXEGOL_REPO_URL } from "../lib/repo";
 import { getPtyHost } from "../terminal/pty-host";
 import { stopSidecarProcess } from "../terminal/pty-sidecar-discovery";
 import { setUpdateStatus, type UpdateStatus } from "./update-status";
-import { allowQuit } from "./work-guard";
+import { allowQuit, confirmUpdateRestart } from "./work-guard";
 
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
 let checkTimer: ReturnType<typeof setInterval> | null = null;
@@ -186,6 +186,7 @@ export function checkForUpdatesManual(): void {
 
 /** Install a downloaded update now (restarts the app). */
 export async function installUpdate(): Promise<void> {
+  if (!(await confirmUpdateRestart())) return;
   // The sidecar runs from the install folder and the installer cannot replace it while it lives.
   // The relaunch's recovery offers the sessions for resume, as Restart terminals does
   if (process.platform === "win32") {

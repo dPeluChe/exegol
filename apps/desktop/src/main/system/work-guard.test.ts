@@ -25,6 +25,13 @@ describe("agentSessionCounts", () => {
 });
 
 describe("quitPrompt", () => {
+  it("asks when the window could not be read, with no session open", () => {
+    expect(quitPrompt({ working: 0, open: 0, unsaved: null })).toEqual({
+      message: "Exegol could not check for unsaved files",
+      detail: "Any unsaved edits in Files panes are lost.",
+    });
+  });
+
   it("asks nothing with no session and no unsaved file", () => {
     expect(quitPrompt({ working: 0, open: 0, unsaved: 0 })).toBeNull();
   });
