@@ -55,7 +55,7 @@ if (!existsSync(rustBinding)) {
 }
 
 rmSync(outDir, { recursive: true, force: true });
-run("electron-vite", ["build"]);
+run("electron-vite", ["build"], { ...process.env, EXEGOL_REACT_PROFILING: "1" });
 // A notarytool profile in the shell must not make a throwaway build wait on Apple
 const { APPLE_KEYCHAIN_PROFILE: _skip, ...env } = process.env;
 run(

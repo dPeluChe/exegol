@@ -22,6 +22,7 @@ export * from "./inbox";
 export * from "./mcp";
 export * from "./models";
 export * from "./notes";
+export * from "./perf";
 export * from "./pipeline";
 export * from "./project";
 export * from "./project-group";

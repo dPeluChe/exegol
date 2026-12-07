@@ -2,6 +2,7 @@ import {
   Bot,
   Compass,
   Cuboid,
+  Gauge,
   Layout,
   type LucideIcon,
   MoveRight,
@@ -18,6 +19,7 @@ import {
 import { useMemo } from "react";
 import { closeActivePane, reopenClosed } from "../lib/close-target";
 import { movePane, paneMoveTargets } from "../lib/move-pane";
+import { perfMonitorOn, setPerfMonitor } from "../lib/perf-monitor";
 import { openRestartTerminals } from "../lib/restart-terminals";
 import { SIDEBAR_VIEW_META } from "../lib/sidebar-views";
 import {
@@ -28,6 +30,7 @@ import {
 } from "../lib/split-terminal";
 import { jumpToAgent, useAgentStore } from "../stores/agents";
 import { useAppStore } from "../stores/app";
+import { toastSuccess } from "../stores/toasts";
 import { selectActivePaneId, selectPanes, useWorkspaceStore } from "../stores/workspace";
 
 // ─── Types ────────���─────────────────────────────────────────────────────────
@@ -120,6 +123,19 @@ export function useCommands(close: () => void, open: boolean): Command[] {
         icon,
         action: run(() => useAppStore.getState().openSidebarView(id)),
       })),
+      {
+        id: "nav:perf-monitor",
+        label: perfMonitorOn() ? "Stop Render Monitor" : "Start Render Monitor",
+        category: "navigation",
+        icon: Gauge,
+        action: run(() => {
+          const next = !perfMonitorOn();
+          setPerfMonitor(next);
+          toastSuccess(
+            next ? "Render monitor on: a summary every 30 s goes to the log" : "Render monitor off",
+          );
+        }),
+      },
       {
         id: "nav:welcome-tour",
         label: "Show welcome tour",

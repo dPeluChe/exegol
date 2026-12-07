@@ -9,6 +9,7 @@ import { broadcast } from "../lib/event-bus";
 import { suppressedNote } from "../lib/log-limiter";
 import { logger } from "../lib/logger";
 import { checkForUpdatesManual, installUpdate } from "../system/auto-updater";
+import { logPerfReport } from "../system/perf-log";
 import {
   AGENT_ID,
   formatMountLine,
@@ -44,6 +45,9 @@ export function registerIpcHandlers(): void {
   ipcMain.on("log:renderer-error", (event, source: string, message: string, stack: string) => {
     logger.error(`[Renderer w${event.sender.id}] ${source}: ${message}\n${stack}`);
   });
+
+  // T237: the render monitor's summary, labels and numbers only
+  ipcMain.on("perf:report", (event, report: unknown) => logPerfReport(event.sender.id, report));
 
   // App DevTools from the TitleBar (whichever window asked)
   ipcMain.on("app:toggle-devtools", (event) => {
