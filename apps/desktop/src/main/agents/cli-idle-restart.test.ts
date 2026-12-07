@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idleOnOldCli, type RestartContext, restartBlocker } from "./cli-idle-restart";
+import { cliJobs, idleOnOldCli, type RestartContext, restartBlocker } from "./cli-idle-restart";
 import type { IdleSession } from "./idle-suspend";
 
 const MIN = 60_000;
@@ -69,5 +69,28 @@ describe("restartBlocker", () => {
     expect(restartBlocker(session(), ctx({ questionOnScreen: () => true }))).toBe(
       "needs attention",
     );
+  });
+});
+
+describe("cliJobs", () => {
+  const row = (pid: number, ppid: number, args: string) => ({ pid, ppid, args });
+  // As measured live: the PTY runs zsh, zsh runs claude, claude runs Exegol's MCP bridge
+  const tree = [
+    row(100, 1, "/bin/zsh -l"),
+    row(101, 100, "claude --resume abc"),
+    row(102, 101, "/Applications/Exegol.app/Contents/MacOS/Exegol /x/exegol-mcp-shim-bin.js"),
+  ];
+
+  it("counts neither the CLI under its shell nor the bridge", () => {
+    expect(cliJobs(100, tree, [])).toEqual([]);
+  });
+
+  it("counts a job the CLI started", () => {
+    const jobs = cliJobs(100, [...tree, row(103, 101, "node server.js")], []);
+    expect(jobs.map((r) => r.pid)).toEqual([103]);
+  });
+
+  it("takes the PTY's process as the CLI when it is not a shell", () => {
+    expect(cliJobs(101, tree.slice(1), [])).toEqual([]);
   });
 });

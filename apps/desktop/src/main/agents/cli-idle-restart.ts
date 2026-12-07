@@ -1,5 +1,11 @@
 import { type CliUpdateStatus, cliRestartNeeded } from "@exegol/shared";
+import type { KnownServer } from "../mcp/claude-servers";
+import type { ProcRow } from "../system/process-table";
+import { terminalKinds } from "../system/session-processes";
+import { programTokens } from "../system/shell-clis";
 import { type IdleContext, type IdleSession, lastActiveAt } from "./idle-suspend";
+
+const SHELL = /^-?(sh|bash|zsh|ksh|dash|fish|pwsh|powershell|cmd)(\.exe)?$/i;
 
 export interface RestartContext extends IdleContext {
   /** 0 = Off */
@@ -38,4 +44,16 @@ export function restartBlocker(
   if (ctx.holds(s.id)) return "draft or queued message";
   if (ctx.shown(s.id)) return "on screen";
   return null;
+}
+
+/** Processes in the session's terminal that are neither the CLI itself, an MCP server nor
+ *  Exegol's bridge: work a restart would kill. `pid` is the PTY's process, a shell that runs the
+ *  CLI (its children are the CLI) or the CLI itself */
+export function cliJobs(pid: number, rows: ProcRow[], known: KnownServer[]): ProcRow[] {
+  const self = rows.find((r) => r.pid === pid);
+  if (!self) return [];
+  const isShell = SHELL.test(programTokens(self.args)[0] ?? "");
+  const cli = new Set(isShell ? rows.filter((r) => r.ppid === pid).map((r) => r.pid) : [pid]);
+  const { all, kindOf } = terminalKinds(pid, rows, known);
+  return all.filter((r) => r.pid !== pid && !cli.has(r.pid) && kindOf(r).kind === "other");
 }
