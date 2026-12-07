@@ -56,7 +56,7 @@ export function lostPrograms(
       ? shellExtras(pid, rows, undefined, index)
       : row.launchedInShell
         ? (typedCliExtras(pid, rows, listening, index) ?? shellExtras(pid, rows, undefined, index))
-        : agentExtras(pid, rows, listening, index);
+        : agentExtras(pid, rows, listening, index, row.cliType);
   const { kindOf } = terminalKinds(pid, rows, known, index);
   const byName = new Map<string, RestartLostProgram>();
   for (const r of lost) {

@@ -109,13 +109,14 @@ describe("cliJobs", () => {
 });
 
 describe("cliJobs leaves out what dies harmlessly with the CLI", () => {
-  const shell = { pid: 1, ppid: 0, pgid: 1, tpgid: 2, tty: "s1", args: "/bin/zsh" };
+  const shell = { pid: 1, ppid: 0, pgid: 1, tpgid: 2, tty: "s1", args: "/bin/zsh -ic codex" };
   const codex = { pid: 2, ppid: 1, pgid: 2, tpgid: 2, tty: "s1", args: "codex" };
   it("ignores Codex's node_repl and a childless zsh fork left on the tty", () => {
     const repl = { pid: 3, ppid: 2, pgid: 3, tpgid: 2, tty: "s1", args: "/x/node_repl" };
     const fork = { pid: 4, ppid: 1, pgid: 9, tpgid: 2, tty: "s1", args: "/bin/zsh -ic codex" };
     const job = { pid: 5, ppid: 1, pgid: 5, tpgid: 2, tty: "s1", args: "tail -f log" };
     const rows = [shell, codex, repl, fork, job] as never;
-    expect(cliJobs(1, rows, [])?.map((r) => r.pid)).toEqual([5]);
+    expect(cliJobs(1, rows, [], "codex")?.map((r) => r.pid)).toEqual([5]);
+    expect(cliJobs(1, rows, [], "claude-code")?.map((r) => r.pid)).toEqual([3, 5]);
   });
 });

@@ -12,8 +12,8 @@ import {
   SHELL_PROGRAM,
 } from "./idle-suspend";
 
-// Codex's own tool hosts, started and ended with it
-const CLI_HELPER = /^(node_repl|codex-code-mode-host)$/;
+// Codex's own tool hosts, started and ended with it; a listener in one still blocks (agentBusy)
+const CLI_HELPERS: Record<string, RegExp> = { codex: /^(node_repl|codex-code-mode-host)$/ };
 
 export interface RestartContext extends IdleContext {
   /** 0 = Off */
@@ -58,7 +58,12 @@ export function restartBlocker(
  *  Exegol's bridge: work a restart would kill. `pid` is the PTY's process: the CLI itself, or a
  *  shell whose foreground job leader (`tpgid`) is the CLI. null when the CLI cannot be told
  *  apart from the shell's other children: the caller keeps the session */
-export function cliJobs(pid: number, rows: ProcRow[], known: KnownServer[]): ProcRow[] | null {
+export function cliJobs(
+  pid: number,
+  rows: ProcRow[],
+  known: KnownServer[],
+  cliType?: string,
+): ProcRow[] | null {
   const self = rows.find((r) => r.pid === pid);
   if (!self) return null;
   let cli = pid;
@@ -69,14 +74,15 @@ export function cliJobs(pid: number, rows: ProcRow[], known: KnownServer[]): Pro
   }
   const index = indexProcesses(rows);
   const { all, kindOf } = terminalKinds(pid, rows, known, index);
+  const helpers = cliType ? CLI_HELPERS[cliType] : undefined;
   const helper = (r: ProcRow) =>
-    r.ppid === cli && CLI_HELPER.test(pathBase(programTokens(r.args)[0] ?? ""));
+    !!helpers && r.ppid === cli && helpers.test(pathBase(programTokens(r.args)[0] ?? ""));
   return all.filter(
     (r) =>
       r.pid !== pid &&
       r.pid !== cli &&
       kindOf(r).kind === "other" &&
       !helper(r) &&
-      !isIdleShellFork(r, index),
+      !isIdleShellFork(r, pid, index),
   );
 }

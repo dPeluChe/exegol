@@ -149,9 +149,9 @@ async function workInTerminal(
   rows: ProcRow[],
   listening: ReadonlySet<number>,
 ): Promise<boolean> {
-  if (agentBusy(pid, rows, listening)) return true;
+  if (agentBusy(pid, rows, listening, s.cliType)) return true;
   const known = await knownClaudeServers(s.projectPath).catch(() => []);
-  return (cliJobs(pid, rows, known)?.length ?? 1) > 0;
+  return (cliJobs(pid, rows, known, s.cliType)?.length ?? 1) > 0;
 }
 
 /** The renderer's suspend for an idle restart: rechecked and marked suspended with no await in

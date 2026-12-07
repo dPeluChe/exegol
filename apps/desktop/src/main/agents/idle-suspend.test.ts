@@ -151,12 +151,22 @@ describe("agentBusy", () => {
   });
 
   it("the CLI's own port (Claude Code listens on localhost) does not keep it", () => {
-    expect(agentBusy(40, [cli, mcp], new Set([40]))).toBe(false);
+    expect(agentBusy(40, [cli, mcp], new Set([40]), "claude-code")).toBe(false);
+    expect(agentBusy(40, [cli, mcp], new Set([40]), "aider")).toBe(true);
     const shell = row(30, 1, "-zsh", { pgid: 30, tpgid: 31 });
     const claude = row(31, 30, "claude", { pgid: 31, tpgid: 31 });
     const server = row(32, 31, "node vite", { pgid: 31, tpgid: 31 });
-    expect(agentBusy(30, [shell, claude], new Set([31]))).toBe(false);
-    expect(agentBusy(30, [shell, claude, server], new Set([31, 32]))).toBe(true);
+    expect(agentBusy(30, [shell, claude], new Set([31]), "claude-code")).toBe(false);
+    expect(agentBusy(30, [shell, claude, server], new Set([31, 32]), "claude-code")).toBe(true);
+  });
+
+  it("a childless copy of the terminal's shell is a plugin fork; a shell with other args is work", () => {
+    const shell = row(30, 1, "/bin/zsh -ic claude", { pgid: 30, tpgid: 31 });
+    const claude = row(31, 30, "claude", { pgid: 31, tpgid: 31 });
+    const fork = row(33, 1, "/bin/zsh -ic claude", { pgid: 33, tpgid: 31 });
+    const loop = row(34, 1, "zsh -c while read l; do echo $l; done", { pgid: 34, tpgid: 31 });
+    expect(agentBusy(30, [shell, claude, fork], new Set())).toBe(false);
+    expect(agentBusy(30, [shell, claude, fork, loop], new Set())).toBe(true);
   });
 
   it("a CLI missing from the table keeps it", () => {

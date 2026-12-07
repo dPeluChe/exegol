@@ -109,14 +109,26 @@ const subtree = (pid: number, rows: ProcRow[], index?: ProcIndex) =>
 
 export const SHELL_PROGRAM = /^-?(sh|bash|zsh|ksh|dash|fish|pwsh|powershell|cmd)(\.exe)?$/i;
 
-/** A shell with no children that is not the terminal's own: a fork zsh plugins leave behind at
- *  startup (often orphaned on the tty), running nothing a restart or suspend could lose */
-export function isIdleShellFork(row: ProcRow, index: ProcIndex): boolean {
-  return SHELL_PROGRAM.test(programTokens(row.args)[0] ?? "") && !index.children.has(row.pid);
+/** A childless copy of the terminal's own shell (same command line): what zsh plugins fork at
+ *  startup and leave on the tty. A shell running a script or builtin loop has other args */
+export function isIdleShellFork(row: ProcRow, rootPid: number, index: ProcIndex): boolean {
+  const root = index.byPid.get(rootPid);
+  return (
+    !!root &&
+    row.pid !== rootPid &&
+    row.args === root.args &&
+    SHELL_PROGRAM.test(programTokens(row.args)[0] ?? "") &&
+    !index.children.has(row.pid)
+  );
 }
 
+/** These CLIs listen on 127.0.0.1 from their own process (checked live); their servers run as
+ *  child processes. Other CLIs keep every listener: one may serve from its own process */
+const OWN_PORT_CLIS = new Set(["claude-code", "codex", "agy"]);
+
 /** The PTY's root and, under a shell, its foreground job leader: the CLI itself */
-function ownListener(pid: number, index: ProcIndex): Set<number> {
+function ownListener(pid: number, index: ProcIndex, cliType?: string): Set<number> {
+  if (!cliType || !OWN_PORT_CLIS.has(cliType)) return new Set();
   const fg = index.byPid.get(pid)?.tpgid ?? 0;
   const leader = fg > 0 && index.byPid.get(fg)?.ppid === pid ? [fg] : [];
   return new Set([pid, ...leader]);
@@ -129,20 +141,25 @@ export function agentExtras(
   rows: ProcRow[],
   listening: ReadonlySet<number>,
   index: ProcIndex = indexProcesses(rows),
+  cliType?: string,
 ): ProcRow[] {
   const cli = subtree(pid, rows, index);
   const all = new Set([...cli, ...terminalProcesses(pid, rows, index).map((r) => r.pid)]);
-  // Claude Code listens on 127.0.0.1 itself: only a listener below the CLI is a server it started
-  const own = ownListener(pid, index);
+  const own = ownListener(pid, index, cliType);
   return [...all]
     .filter((p) => !cli.has(p) || (listening.has(p) && !own.has(p)))
     .flatMap((p) => index.byPid.get(p) ?? [])
-    .filter((r) => cli.has(r.pid) || listening.has(r.pid) || !isIdleShellFork(r, index));
+    .filter((r) => cli.has(r.pid) || listening.has(r.pid) || !isIdleShellFork(r, pid, index));
 }
 
-export function agentBusy(pid: number, rows: ProcRow[], listening: ReadonlySet<number>): boolean {
+export function agentBusy(
+  pid: number,
+  rows: ProcRow[],
+  listening: ReadonlySet<number>,
+  cliType?: string,
+): boolean {
   if (!rows.some((r) => r.pid === pid)) return true;
-  return agentExtras(pid, rows, listening).length > 0;
+  return agentExtras(pid, rows, listening, undefined, cliType).length > 0;
 }
 
 /** The foreground job of a shell a CLI was typed in, with its children; null when the shell
