@@ -3,22 +3,30 @@ import type Database from "libsql";
 import { getAppSettings } from "../db/queries/settings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
+import { knownClaudeServers } from "../mcp/claude-servers";
 import { cliUpdateStatus } from "../system/cli-versions";
 import { listTcpListeners } from "../system/ports";
+import { terminalKinds } from "../system/session-processes";
+import type { ProcRow } from "../system/shell-clis";
 import { readProcessTable } from "../system/shell-clis";
 import { getPtyHost } from "../terminal/pty-host";
 import { isShownNow } from "../terminal/pty-visibility";
-import { holdsDelivery } from "./agent-message-queue";
+import { holdsDelivery, queuedFor } from "./agent-message-queue";
 import { idleOnOldCli, type RestartContext, restartBlocker } from "./cli-idle-restart";
+import { listFollowUps } from "./follow-up-queue";
 import { idleExemptReported } from "./idle-exempt";
 import { agentBusy, lastActiveAt } from "./idle-suspend";
 import { freshContext, type LiveRow, liveSessions } from "./idle-suspend-sweep";
+import { getProviderRegistry } from "./registry";
 
 const SWEEP_MS = 3 * 60_000;
 /** A few per sweep: each restart starts a CLI, and dozens at once would load the machine */
 const PER_SWEEP = 3;
 /** The renderer drops a request when the session got busy: ask again later, not every sweep */
 const ASK_AGAIN_MS = 30 * 60_000;
+/** Views report what they show only once mounted: until then "not shown" proves nothing */
+const STARTUP_GRACE_MS = 10 * 60_000;
+const startedAt = Date.now();
 
 const asked = new Map<string, number>();
 const skipLogged = new Map<string, string>();
@@ -38,12 +46,9 @@ export async function sweepCliIdleRestarts(db: Database.Database): Promise<void>
   forgetEnded(new Set(live.map((s) => s.id)));
   if (!minutes || !idleExemptReported()) return;
 
-  const ctx: RestartContext = {
-    ...freshContext(0),
-    minutes,
-    shown: isShownNow,
-    holds: holdsDelivery,
-  };
+  if (Date.now() - startedAt < STARTUP_GRACE_MS) return;
+
+  const ctx = restartContext(minutes);
   const now = ctx.now;
   // The cheap test first: only sessions idle long enough cost a version read
   const idle = live.filter(
@@ -82,11 +87,22 @@ export async function sweepCliIdleRestarts(db: Database.Database): Promise<void>
   for (const { s, idleMs, to } of ready) {
     if (sent >= PER_SWEEP) break;
     const pid = host.getPid(s.id) ?? s.pid;
-    if (rows.length === 0 || !pid || !listening || agentBusy(pid, rows, listening)) {
+    if (
+      rows.length === 0 ||
+      !pid ||
+      !listening ||
+      (await workInTerminal(s, pid, rows, listening))
+    ) {
       if (skipLogged.get(s.id) !== "busy") {
         skipLogged.set(s.id, "busy");
         logger.info(`[CliIdleRestart] ${s.id} ${s.cliType} -> skipped (busy)`);
       }
+      continue;
+    }
+    // The reads above took time: the person may have opened or typed in it since
+    const fresh = stillReady(db, s.id, minutes, statuses.get(s.cliType));
+    if (fresh !== null) {
+      logger.info(`[CliIdleRestart] ${s.id} ${s.cliType} -> skipped (${fresh})`);
       continue;
     }
     asked.set(s.id, now);
@@ -97,6 +113,45 @@ export async function sweepCliIdleRestarts(db: Database.Database): Promise<void>
       `[CliIdleRestart] ${s.id} ${s.cliType} ${s.cliVersion ?? "?"} -> ${to ?? "?"}, idle ${Math.floor(idleMs / 60_000)}m -> requested`,
     );
   }
+}
+
+function restartContext(minutes: number): RestartContext {
+  const registry = getProviderRegistry();
+  return {
+    ...freshContext(0),
+    minutes,
+    shown: isShownNow,
+    holds: (id) => holdsDelivery(id) || queuedFor(id).length > 0 || listFollowUps(id).length > 0,
+    resumable: (cliType) => !!registry.get(cliType)?.capabilities?.supportsResume,
+  };
+}
+
+/** Synchronous re-read right before the push: null when it may still restart */
+function stillReady(
+  db: Database.Database,
+  id: string,
+  minutes: number,
+  status: Parameters<typeof idleOnOldCli>[2],
+): string | null {
+  const [s] = liveSessions(db, id);
+  if (!s || !getPtyHost().isAlive(id)) return "ended";
+  const ctx = restartContext(minutes);
+  if (idleOnOldCli(s, ctx, status) === null) return "active again";
+  return restartBlocker(s, ctx);
+}
+
+/** A dev server, or any job the CLI started that is not an MCP server or Exegol's bridge, dies
+ *  with the CLI */
+async function workInTerminal(
+  s: LiveRow,
+  pid: number,
+  rows: ProcRow[],
+  listening: ReadonlySet<number>,
+): Promise<boolean> {
+  if (agentBusy(pid, rows, listening)) return true;
+  const known = await knownClaudeServers(s.projectPath).catch(() => []);
+  const { all, kindOf } = terminalKinds(pid, rows, known);
+  return all.some((r) => r.pid !== pid && kindOf(r).kind === "other");
 }
 
 export function startCliIdleRestart(db: Database.Database): void {

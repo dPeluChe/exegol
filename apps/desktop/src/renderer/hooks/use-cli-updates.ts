@@ -114,7 +114,7 @@ export function useCliRestarts(): void {
   const updates = useCliRestartStore((s) => s.updates);
   const agents = useAgentStore((s) => s.agents);
   const statuses = useCliUpdates();
-  const { resume } = useResumeAgent();
+  const { resume, resumableCliTypes } = useResumeAgent();
   // While an update is awaited, look again now and then: its give-up time passes with no event
   const [now, setNow] = useState(Date.now);
   const awaiting = Object.values(pending).includes("update");
@@ -158,7 +158,13 @@ export function useCliRestarts(): void {
         }
         continue;
       }
-      if (when === "idle" && isWorking(agent)) {
+      // Suspended meanwhile (idle suspend), busy again, or no conversation to continue: leave it
+      if (
+        when === "idle" &&
+        (isWorking(agent) ||
+          !LIVE_STATUSES.has(agent.status) ||
+          !resumableCliTypes.has(agent.cliType))
+      ) {
         restarts.cancel(id);
         continue;
       }
@@ -193,7 +199,7 @@ export function useCliRestarts(): void {
         .catch(toastError(`${sessionAndProject(agent)} did not restart`))
         .finally(() => markResuming([agent.id], false));
     }
-  }, [pending, updates, agents, statuses, resume, now]);
+  }, [pending, updates, agents, statuses, resume, resumableCliTypes, now]);
 }
 
 /** The Commander asked for a session on the newer CLI: the same restart as the toolbar's. Main's

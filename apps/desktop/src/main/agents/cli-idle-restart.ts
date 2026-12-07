@@ -6,8 +6,10 @@ export interface RestartContext extends IdleContext {
   minutes: number;
   /** A pane or mirror shows it now */
   shown: (id: string) => boolean;
-  /** A draft the person typed, or a message waiting to be delivered */
+  /** A draft the person typed, or a message or follow-up waiting to be delivered */
   holds: (id: string) => boolean;
+  /** The provider resumes a conversation by id (else a restart starts a new task) */
+  resumable: (cliType: string) => boolean;
 }
 
 /** Idle long enough with a newer CLI installed than the one it runs. Pure; null: nothing to do */
@@ -23,7 +25,11 @@ export function idleOnOldCli(
 }
 
 /** What keeps an idle session on its old CLI for now: anything the restart could cut short */
-export function restartBlocker(s: IdleSession, ctx: RestartContext): string | null {
+export function restartBlocker(
+  s: IdleSession & { hasSessionHandle: boolean },
+  ctx: RestartContext,
+): string | null {
+  if (!ctx.resumable(s.cliType) || !s.hasSessionHandle) return "no session to resume";
   if (ctx.exempt.has(s.id)) return "watched or needs attention";
   if (s.prWatch) return "pr watch";
   if (s.driven) return "pipeline, queue or parallel run";

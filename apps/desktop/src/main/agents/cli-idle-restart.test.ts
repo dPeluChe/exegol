@@ -5,7 +5,9 @@ import type { IdleSession } from "./idle-suspend";
 const MIN = 60_000;
 const NOW = 1_000_000 * MIN;
 
-const session = (over: Partial<IdleSession & { cliVersion: string | null }> = {}) => ({
+const session = (
+  over: Partial<IdleSession & { cliVersion: string | null; hasSessionHandle: boolean }> = {},
+) => ({
   id: "a1",
   cliType: "claude-code",
   status: "waiting_input" as const,
@@ -16,6 +18,7 @@ const session = (over: Partial<IdleSession & { cliVersion: string | null }> = {}
   statusChangedAt: NOW - 45 * MIN,
   lastActivityAt: null,
   cliVersion: "2.1.336",
+  hasSessionHandle: true,
   ...over,
 });
 
@@ -29,6 +32,7 @@ const ctx = (over: Partial<RestartContext> = {}): RestartContext => ({
   activity: () => undefined,
   shown: () => false,
   holds: () => false,
+  resumable: () => true,
   ...over,
 });
 
@@ -58,6 +62,10 @@ describe("restartBlocker", () => {
     expect(restartBlocker(session(), ctx({ shown: () => true }))).toBe("on screen");
     expect(restartBlocker(session(), ctx({ holds: () => true }))).toBe("draft or queued message");
     expect(restartBlocker(session({ prWatch: true }), ctx())).toBe("pr watch");
+    expect(restartBlocker(session({ hasSessionHandle: false }), ctx())).toBe(
+      "no session to resume",
+    );
+    expect(restartBlocker(session(), ctx({ resumable: () => false }))).toBe("no session to resume");
     expect(restartBlocker(session(), ctx({ questionOnScreen: () => true }))).toBe(
       "needs attention",
     );
