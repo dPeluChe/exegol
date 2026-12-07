@@ -62,7 +62,7 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
   version check, dry-run release, signed update metadata (M)
 - T239 review per hunk before the agent writes (analysis first)
 - T240 generative UI through an MCP tool (exploration)
-- T241 data folder override to run a branch beside the installed app (S); T242 smaller ideas
+- T242 smaller ideas
 
 > **Docs to review before Wave 3 design** (merged with PR #82, pending review, Antonio 2026-08-11):
 > `docs/ARCHITECTURE/COUNCIL_BASE.md` (council mode, backs the parked T188/T189)
@@ -252,14 +252,6 @@ back to it in words. Any CLI with Exegol's MCP could call it.
 - [ ] A spike: one kind (checklist or table) end to end with Claude Code
 - [ ] HTML kind only in a sandbox (no network, CSP, own partition), like the Files preview
 - [ ] Write the design in `RESEARCH/` and decide with Antonio
-
-### T241: Data folder override to run a branch beside the installed app `added: 2026-12-07`
-**Priority**: P2 | **Effort**: S | **Source**: their `GENTLE_SHELL_GPUI_DATA_DIR`.
-- [ ] An env var (e.g. `EXEGOL_DATA_DIR`) that moves the app's data (userData, `~/.exegol` files
-  that are per install: DB, sockets, sidecar pid and socket, logs) so a test build runs next to
-  the installed one without sharing its sidecar or DB; CLI configs and hooks stay the real ones,
-  or are said not to
-- [ ] Document it in `docs/GUIDES/` with a fake `$SHELL` with a minimal PATH for a clean machine
 
 ### T242: Smaller ideas from gentle-shell-gpui `added: 2026-12-07`
 **Priority**: P3 | **Effort**: each S-M | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`.

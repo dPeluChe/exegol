@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { app, dialog, globalShortcut, shell } from "electron";
 import { stopSweep } from "./agents/agent-message-sweep";
 import { seedAgentLinkCache } from "./agents/agent-messaging";
@@ -33,6 +34,7 @@ import { startInboxNotices } from "./inbox/notice-sweep";
 import { startPrWatch, stopPrWatch } from "./integrations/github/pr-watch";
 import { registerDictationIpc } from "./ipc/procedures/dictation";
 import { registerTrpcIpcHandler } from "./ipc/trpc-ipc";
+import { DATA_DIR_OVERRIDE, OWNS_USER_CONFIG } from "./lib/data-dir";
 import { broadcast } from "./lib/event-bus";
 import { flushLogSync, logger, markShutdown, startLogFile } from "./lib/logger";
 import { installAgentCli } from "./mcp/agent-cli-install";
@@ -76,6 +78,8 @@ import { closeSettingsWindow, registerSettingsIpcHandlers } from "./windows/sett
 import { forwardWebviewKeys } from "./windows/webview-keys";
 
 app.setName("Exegol");
+// T241: a side instance keeps its own userData, so its own DB and single-instance lock
+if (DATA_DIR_OVERRIDE) app.setPath("userData", join(DATA_DIR_OVERRIDE, "userData"));
 // After a GPU crash (moving the window across displays) Chromium may block WebGL for the
 // origin until restart, leaving every terminal on the slower DOM renderer
 app.disableDomainBlockingFor3DAPIs();
@@ -127,7 +131,8 @@ app.whenReady().then(async () => {
   installAgentBrowser(getDb());
   registerGlobalHotkey(settings.globalHotkey, showMainWindow);
   installAppMenu(); // Custom menu overrides Cmd+W to close pane, not window
-  ensureCanonicalPaths(); // path resolution; required by some tRPC procedures
+  // ~/.agents/skills and the CLIs' links to it are shared: a side instance only reads them
+  if (OWNS_USER_CONFIG) ensureCanonicalPaths();
   installAgentCli();
   // Before any pane loads: a project's first page in its own partition finds its logins there.
   // Capped, so a slow cookie store never holds the window back
@@ -145,13 +150,17 @@ app.whenReady().then(async () => {
   warmShellPath();
   endMark("windowCreated");
   initTray();
-  void offerMoveToApplications();
+  if (OWNS_USER_CONFIG) void offerMoveToApplications();
+  else
+    logger.info(
+      "[DataDir] side instance (EXEGOL_DATA_DIR): own data; CLI configs, exegol:// and the app location left to the installed app",
+    );
 
   // Background: non-blocking filesystem init (skills + wrappers)
   (() => {
     try {
-      relocateAppPaths(getDb());
-      ensureDefaultSkills();
+      if (OWNS_USER_CONFIG) relocateAppPaths(getDb());
+      if (OWNS_USER_CONFIG) ensureDefaultSkills();
       ensureShellWrappers();
       ensureShellIntegration();
       ensureAgentWrappers();
@@ -204,8 +213,9 @@ app.whenReady().then(async () => {
   getAgentManager().startShellPromotion(getDb());
   startPrWatch();
   getPipelineExecutor().recoverOnStartup(getDb());
-  initAutoUpdater(); // Deferred: check for updates after window shows
-  integrateAppImage(); // Linux AppImage: a menu entry so it can be found again
+  // electron-updater caches by app name, not userData: a side instance would share it
+  if (OWNS_USER_CONFIG) initAutoUpdater(); // Deferred: check for updates after window shows
+  if (OWNS_USER_CONFIG) integrateAppImage(); // Linux AppImage: a menu entry so it can be found again
 
   // Dock click: a floating or settings window left open used to count as "a
   // window exists", so the main one never came back

@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { CaptureLink } from "@exegol/shared";
 import { app, type BrowserWindow } from "electron";
+import { OWNS_USER_CONFIG } from "../lib/data-dir";
 import { findDeepLinkArg, parseCaptureLink, parseDeepLink } from "../lib/deeplink";
 import { logger } from "../lib/logger";
 import { createWindow, getMainWindow, showMainWindow } from "./window";
@@ -87,7 +88,8 @@ export function installDeepLinkHandling(): boolean {
     event.preventDefault();
     handleDeepLinkUrl(url);
   });
-  registerDeepLinkProtocol();
+  // A side instance (EXEGOL_DATA_DIR) leaves the scheme to the installed app
+  if (OWNS_USER_CONFIG) registerDeepLinkProtocol();
   // Linux/Windows cold start: the URL is in this first instance's own argv, never in
   // second-instance; it waits as pending until the window loads
   const coldUrl = findDeepLinkArg(process.argv);

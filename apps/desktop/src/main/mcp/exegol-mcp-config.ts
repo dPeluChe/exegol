@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { EXEGOL_HOME, OWNS_USER_CONFIG } from "../lib/data-dir";
 import { excludeFromGit } from "../lib/git-exclude";
 import { logger } from "../lib/logger";
 import { nodeLaunch } from "../system/node-launch";
@@ -29,7 +30,7 @@ import type { ExegolAccessMode } from "./exegol-protocol";
 
 export const EXEGOL_SERVER_KEY = "exegol";
 
-export const MCP_CONFIG_DIR = join(homedir(), ".exegol", "mcp");
+export const MCP_CONFIG_DIR = join(EXEGOL_HOME, "mcp");
 
 /**
  * T166: per-AGENT MCP config, outside the repo (~/.exegol/mcp/<agentId>.json).
@@ -297,7 +298,7 @@ export function writeAgentMcpConfigFor(
     const flavor = flavorForCli(cliType);
     // codex launches MCP servers with a SANITIZED env (verified live 2026-08-12):
     // it ignores .mcp.json, but the shim reads it from its cwd as a fallback.
-    if (flavor === "codex-global") ensureCodexGlobalConfig(shimPath);
+    if (flavor === "codex-global" && OWNS_USER_CONFIG) ensureCodexGlobalConfig(shimPath);
     const config = PROJECT_CONFIGS[flavor === "codex-global" ? "mcp-json" : flavor];
     const outcome = writeProjectMcpConfig(config, cwd, shimPath, token, accessMode);
     if (outcome === "created") excludeFromGit(cwd, config.relPath);

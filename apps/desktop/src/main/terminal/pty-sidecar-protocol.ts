@@ -1,13 +1,13 @@
 // Shared protocol between main process and PTY sidecar.
 // Uses newline-delimited JSON-RPC 2.0 over Unix domain socket.
 
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { ipcEndpoint } from "../lib/ipc-endpoint";
 
 // ─── Paths ──────────────────────────────────────────────────────────────
 
-export const EXEGOL_DIR = join(homedir(), ".exegol");
+export const EXEGOL_DIR = EXEGOL_HOME;
 export const SIDECAR_SOCK_PATH = ipcEndpoint("pty-sidecar");
 export const SIDECAR_PID_PATH = join(EXEGOL_DIR, "pty-sidecar.pid");
 /** The sidecar's own log (sidecar-log.ts), also its stdout/stderr */
@@ -16,7 +16,7 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
  * BUMP THIS whenever you change code the sidecar bundles (pty-sidecar-entry,
  * pty-sidecar-eviction, pty-sidecar-flusher, pty-sidecar-queries, this file,
  * pty-sidecar-lease, ring-buffer, terminal-modes, sidecar-log, lib/frame-reader,
- * lib/ipc-endpoint). The
+ * lib/ipc-endpoint, lib/data-dir). The
  * sidecar is detached so it outlives both an app restart AND an app update —
  * on a version mismatch, discovery shuts the old one down and spawns a fresh
  * one, unless SIDECAR_COMPATIBLE_SINCE keeps it. Forget the bump and the fix silently never loads: that is a released
@@ -38,6 +38,8 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
  *  Linux, and Windows had no earlier sidecar to replace)
  * 1.7.2: evicted ring files leave with their session, and a start removes those an ended
  *        sidecar left (2026-12-01; compatible, so it loads once a launch finds no live session)
+ * (2026-12-07, no bump: lib/data-dir moves the paths only under EXEGOL_DATA_DIR, and a side
+ *  instance always spawns its own sidecar)
  */
 export const SIDECAR_VERSION = "1.7.2";
 /** RAISE THIS with a bump main cannot talk to (a new RPC or param, a smaller frame or ring) or a

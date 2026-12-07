@@ -3,8 +3,8 @@
 // + inject a one-shot OSC-777 marker before the first prompt.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { logger } from "../lib/logger";
 import bashrcBash from "./shell-integration/bashrc.bash?raw";
 import profilePs1 from "./shell-integration/profile.ps1?raw";
@@ -13,7 +13,7 @@ import zprofile from "./shell-integration/zprofile.zsh?raw";
 import zshenv from "./shell-integration/zshenv.zsh?raw";
 import zshrc from "./shell-integration/zshrc.zsh?raw";
 
-const EXEGOL_DIR = join(homedir(), ".exegol");
+const EXEGOL_DIR = EXEGOL_HOME;
 const SHELL_DIR = join(EXEGOL_DIR, "shell");
 const ZSH_DIR = join(SHELL_DIR, "zsh");
 const BASH_DIR = join(SHELL_DIR, "bash");
