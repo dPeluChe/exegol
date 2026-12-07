@@ -234,9 +234,7 @@ DMG): 30+ sessions, 3 projects mounted, Company open and two agents streaming.
 ### T239: Review per hunk before the agent writes (analysis first) `added: 2026-12-07`
 **Priority**: P2 | **Effort**: analysis S, build L | **Source**: their change review.
 The CLIs write files themselves, so Exegol cannot hold a write the way an RPC host can.
-- [ ] Analysis: where a hold is possible per CLI (Claude Code PreToolUse hook on Edit and Write
-  with the proposed content, Codex approval mode, others only after the fact); what the person
-  sees (hunks, accept, reject, comment) and what goes back to the agent
+- Analysis written: `RESEARCH/HUNK_REVIEW_2026_12.md` (proposal and three questions)
 - [ ] After the fact for every CLI: the turn diff (T142's chip) with per hunk revert and a comment
   sent to the session as one message
 - [ ] Decide scope with Antonio before building
@@ -252,6 +250,18 @@ back to it in words. Any CLI with Exegol's MCP could call it.
 - [ ] A spike: one kind (checklist or table) end to end with Claude Code
 - [ ] HTML kind only in a sandbox (no network, CSP, own partition), like the Files preview
 - [ ] Write the design in `RESEARCH/` and decide with Antonio
+
+### T243: Branch chip and branch diff, review leftovers `added: 2026-12-07`
+**Priority**: P1 | **Effort**: S-M | **Source**: exegolreviewer on #646/#647 (static, not reproduced).
+- [ ] `diff.branchDiff` takes `projectId` and `agentId` apart: check the agent belongs to the
+  project and its folder is inside the project or its worktree, refuse otherwise
+- [ ] A failed `merge-base` (shallow clone, unrelated history) says so instead of "Nothing over
+  the base yet"; use the PR's base when the branch has one; say untracked files are not counted
+- [ ] Opening the menu fetches the whole branch diff: load the patch only for the diff view
+- [ ] The last-turn diff and Undo only show with a branch, dirty files or Watch PR, and only while
+  live: show them whenever a turn exists
+- [ ] Focus: switching menu to diff loses it (Escape stops working); Escape returns it to the
+  button that opened the panel; `aria-expanded` per view; the panel near the bottom edge fits
 
 ### T242: Smaller ideas from gentle-shell-gpui `added: 2026-12-07`
 **Priority**: P3 | **Effort**: each S-M | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`.
