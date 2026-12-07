@@ -125,7 +125,7 @@ async function processReason(
   if (!listening) return "no port info";
   const isBusy = s.launchedInShell
     ? typedCliBusy(pid, rows, listening)
-    : agentBusy(pid, rows, listening);
+    : agentBusy(pid, rows, listening, s.cliType);
   if (isBusy) return "busy";
   if (!s.worktreePath) return null;
   const rust = coreRust;

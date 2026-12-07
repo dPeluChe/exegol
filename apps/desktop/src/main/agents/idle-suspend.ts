@@ -5,7 +5,7 @@ import {
   type ProcIndex,
   terminalProcesses,
 } from "../system/process-tree";
-import type { ProcRow } from "../system/shell-clis";
+import { type ProcRow, programTokens } from "../system/shell-clis";
 
 const DAY_MS = 86_400_000;
 /** Before this, main saw no input or output: a shell's clock never starts earlier */
@@ -107,6 +107,33 @@ export function shellAtRest(shellPid: number, rows: ProcRow[], cli?: ReadonlySet
 const subtree = (pid: number, rows: ProcRow[], index?: ProcIndex) =>
   new Set([pid, ...descendantsOf(pid, rows, index?.children).map((r) => r.pid)]);
 
+export const SHELL_PROGRAM = /^-?(sh|bash|zsh|ksh|dash|fish|pwsh|powershell|cmd)(\.exe)?$/i;
+
+/** A childless copy of the terminal's own shell (same command line): what zsh plugins fork at
+ *  startup and leave on the tty. A shell running a script or builtin loop has other args */
+export function isIdleShellFork(row: ProcRow, rootPid: number, index: ProcIndex): boolean {
+  const root = index.byPid.get(rootPid);
+  return (
+    !!root &&
+    row.pid !== rootPid &&
+    row.args === root.args &&
+    SHELL_PROGRAM.test(programTokens(row.args)[0] ?? "") &&
+    !index.children.has(row.pid)
+  );
+}
+
+/** These CLIs listen on 127.0.0.1 from their own process (checked live); their servers run as
+ *  child processes. Other CLIs keep every listener: one may serve from its own process */
+const OWN_PORT_CLIS = new Set(["claude-code", "codex", "agy"]);
+
+/** The PTY's root and, under a shell, its foreground job leader: the CLI itself */
+function ownListener(pid: number, index: ProcIndex, cliType?: string): Set<number> {
+  if (!cliType || !OWN_PORT_CLIS.has(cliType)) return new Set();
+  const fg = index.byPid.get(pid)?.tpgid ?? 0;
+  const leader = fg > 0 && index.byPid.get(fg)?.ppid === pid ? [fg] : [];
+  return new Set([pid, ...leader]);
+}
+
 /** What an agent's terminal runs besides its CLI (and the CLI's own children, MCP servers
  *  included), plus anything in it listening on a TCP port (a dev server it started) */
 export function agentExtras(
@@ -114,17 +141,25 @@ export function agentExtras(
   rows: ProcRow[],
   listening: ReadonlySet<number>,
   index: ProcIndex = indexProcesses(rows),
+  cliType?: string,
 ): ProcRow[] {
   const cli = subtree(pid, rows, index);
   const all = new Set([...cli, ...terminalProcesses(pid, rows, index).map((r) => r.pid)]);
+  const own = ownListener(pid, index, cliType);
   return [...all]
-    .filter((p) => !cli.has(p) || listening.has(p))
-    .flatMap((p) => index.byPid.get(p) ?? []);
+    .filter((p) => !cli.has(p) || (listening.has(p) && !own.has(p)))
+    .flatMap((p) => index.byPid.get(p) ?? [])
+    .filter((r) => cli.has(r.pid) || listening.has(r.pid) || !isIdleShellFork(r, pid, index));
 }
 
-export function agentBusy(pid: number, rows: ProcRow[], listening: ReadonlySet<number>): boolean {
+export function agentBusy(
+  pid: number,
+  rows: ProcRow[],
+  listening: ReadonlySet<number>,
+  cliType?: string,
+): boolean {
   if (!rows.some((r) => r.pid === pid)) return true;
-  return agentExtras(pid, rows, listening).length > 0;
+  return agentExtras(pid, rows, listening, undefined, cliType).length > 0;
 }
 
 /** The foreground job of a shell a CLI was typed in, with its children; null when the shell

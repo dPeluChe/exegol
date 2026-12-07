@@ -10,17 +10,22 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+
 - Updates can be checked against Exegol's release signing key before they download, once releases are signed. If a new version fails to start twice, Exegol offers to download the version you had and does not fetch the failed one again by itself.
 - `EXEGOL_DATA_DIR` runs a second Exegol beside the installed one with its own database, terminals, sockets and logs, leaving the CLI configs to the installed app (`docs/GUIDES/SIDE_INSTANCE.md`).
 - Render monitor (Command Palette > Start Render Monitor): every 30 s the log gets how long each part of the window took to render (sidebar, tab bar, status bar, each Dashboard view, each pane type), the pushes that reached it, long frames and terminal output. Region times need a test build.
-
 - Settings > General > Sessions: "Restart onto an updated CLI after idle" (30 minutes by default, Off available). A session whose CLI has a newer version installed (Claude Code updates itself) restarts in the same conversation once it has been idle that long, a few at a time and without a toast, so sessions you have not opened are current when you come back. Only sessions that resume their own conversation qualify; one on screen, working, waiting on you, with a typed draft or a queued message, Watch PR, in a pipeline, or with a server or job in its terminal is left alone
 - Branch chip menu: "Changes vs origin/main" shows everything the session's branch holds over its PR's base, else the repo's default branch (its commits since the fork point plus uncommitted edits to tracked files; new untracked files are not in it), dropped under the chip like the turn diff, with no turn needed; the Repo root explanation folds behind its row
 - Terminal toolbar: the branch chip holds where the session works (a session in the repo's own checkout tints it amber with a warning icon, the menu says why) and what its last turn changed: a file count beside the branch opens the diff right under the chip, with Undo turn, also reachable from the menu; the separate Repo root and "N files changed" chips are gone
 - Settings > Storage > Worktrees: "Clean the safe ones" lists the worktrees of closed sessions that are safe to remove (clean, only build output ignored, every commit on a remote) with their size, and what stays and why, before removing them; once a day a toast warns when those worktrees pass a size (5 GB by default, "Warn above" there, Off available)
 
+### Changed
+
+- Sidebar projects: open sessions show as a layout icon and a number with no badge, sessions in a turn as an amber activity icon with their count, and a session waiting on you as an orange question icon instead of a dot.
+
 ### Fixed
 
+- Idle restart and idle suspend skipped every Claude Code session as busy: Claude Code's own local port, the idle zsh forks shell plugins leave behind and Codex's own helpers counted as work in the terminal.
 - Quitting with unsaved edits in a Files pane now asks first; before, only open agent sessions did, and the edits were lost.
 - A closed session's worktree whose PR merged is removed within the half hour instead of a day later, also when its branch was deleted on GitHub; removing a worktree (session exit, Delete in the worktrees list) no longer holds the app while a large `node_modules` is deleted
 - The design mode issue bubble in a browser pane always fits inside the pane (below the picked element, above it, or over it when the element is taller than the page) and can be dragged by its header
@@ -38,7 +43,6 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 - Exegol asks GitHub less: the GitHub menu reads each repo's PRs and issues in one call instead of two, a PR watched by several sessions is read once, and background polls slow down past 80% of your GitHub rate limit and pause past 95% until it resets. Your saved GitHub token still reaches only Exegol's own `gh` calls, never the agents
 - Two agents reviewing each other's work no longer get stopped after 8 messages: the cap on agents waking each other with no word from you now counts only fast chains, more than 6 messages within 15 minutes. A slow review loop, where each side works between messages, goes on
-
 - Two OpenCode sessions no longer share one identity toward Exegol: OpenCode 2 runs every session's MCP servers and settings from one background service, started with the first session's environment, so the second acted as the first and ignored its own model combination. Exegol now starts OpenCode 2 with its own server (`--standalone`; 1.x has no such service and refuses the flag). Gemini CLI removes any variable with TOKEN in its name before it starts MCP servers, so its sessions fell back to a file shared by the folder; the session's token now also travels under a name it keeps
 - A cloned repo no longer runs its own commands unseen. The hooks in `.exegol/lifecycle.yaml` and `exegol.yaml` and the actions in `.exegol/actions.yaml` run only after you review and allow that exact list; a change to any of them asks again. The approval covers the text of those lines, not the scripts they call. Until then the hooks are skipped with a Review notice, and the launcher shows a Review chip in place of the actions. Hook log lines no longer carry the command text.
 - Browser panes no longer pile up disk cache: each launch empties the HTTP and code caches of every project's browser (Chromium caps neither; one project had 437 MB). Logins, cookies and site data stay. Settings > General > Browser keeps the cache instead
