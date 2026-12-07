@@ -8,6 +8,7 @@ import {
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@exegol/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   ChevronDown,
   ChevronRight,
   Code2,
@@ -17,6 +18,7 @@ import {
   Layers,
   LayoutGrid,
   Palette,
+  PanelsTopLeft,
   Pause,
   Pencil,
   Trash2,
@@ -152,6 +154,10 @@ export function ProjectItem({
   // A suspended session still reads as running: counted apart so it is easy to spot
   const pausedCount = live.filter((a) => a.suspended).length;
   const runningCount = live.length - pausedCount;
+  // Working = in a turn now; the rest wait at their prompt and show nothing of their own
+  const workingCount = live.filter(
+    (a) => !a.suspended && a.cliType !== "shell" && a.activityLevel === "busy",
+  ).length;
 
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(project.name);
@@ -212,8 +218,21 @@ export function ProjectItem({
           {pausedCount > 1 && pausedCount}
         </span>
       )}
+      {workingCount > 0 && (
+        <span
+          className="flex h-4 shrink-0 items-center gap-0.5 text-[10px] text-amber-400"
+          title={`${workingCount} working now`}
+        >
+          <Activity className="h-3 w-3" />
+          {workingCount}
+        </span>
+      )}
       {runningCount > 0 && (
-        <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-accent/20 px-1 text-[10px] text-accent">
+        <span
+          className="flex h-4 shrink-0 items-center gap-0.5 text-[10px] text-text-muted"
+          title={`${runningCount} open session${runningCount === 1 ? "" : "s"}`}
+        >
+          <PanelsTopLeft className="h-3 w-3" />
           {runningCount}
         </span>
       )}
