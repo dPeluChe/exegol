@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { worktreeCopyPatterns } from "@exegol/shared";
 import type Database from "libsql";
 import { getProject } from "../db/queries";
 import { runSetupHook } from "../hooks/project-hooks";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { logger } from "../lib/logger";
 import { coreRust } from "./spawn-env";
 import { copyLocalFiles } from "./worktree-local-files";
@@ -38,8 +38,8 @@ function worktreeRootFor(projectName: string, rootKind: RootKind = "worktrees"):
 export const removingWorktrees = new Set<string>();
 
 export const WORKTREE_ROOTS: Record<RootKind, string> = {
-  worktrees: join(homedir(), ".exegol", "worktrees"),
-  pipelines: join(homedir(), ".exegol", "pipelines"),
+  worktrees: join(EXEGOL_HOME, "worktrees"),
+  pipelines: join(EXEGOL_HOME, "pipelines"),
 };
 
 function buildTargetPath(rootKind: RootKind, projectName: string, worktreeName: string): string {

@@ -62,7 +62,7 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
   version check, dry-run release, signed update metadata (M)
 - T239 review per hunk before the agent writes (analysis first)
 - T240 generative UI through an MCP tool (exploration)
-- T241 data folder override to run a branch beside the installed app (S); T242 smaller ideas
+- T242 smaller ideas
 
 > **Docs to review before Wave 3 design** (merged with PR #82, pending review, Antonio 2026-08-11):
 > `docs/ARCHITECTURE/COUNCIL_BASE.md` (council mode, backs the parked T188/T189)

@@ -13,12 +13,13 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { samePath } from "@exegol/shared";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { logger } from "../lib/logger";
 
 // ─── Canonical paths ────────────────────────────────────────────────────────
 
 const CANONICAL_DIR = join(homedir(), ".agents", "skills");
-const LEGACY_DIR = join(homedir(), ".exegol", "skills");
+const LEGACY_DIR = join(EXEGOL_HOME, "skills");
 const SETUP_MARKER = join(homedir(), ".agents", ".skills-setup");
 
 export function getCanonicalSkillsDir(): string {

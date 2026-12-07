@@ -1,3 +1,5 @@
+import { dataDirOverride } from "./data-dir";
+
 /**
  * Variables a running agent session sets for its own children. Exegol started from inside one
  * (a dev build in an agent's terminal) passed them on: with CLAUDE_CODE_CHILD_SESSION set,
@@ -27,6 +29,9 @@ export function childEnv(
   const out = Object.fromEntries(
     Object.entries(env).filter(([k]) => !SESSION_MARKERS.has(k) && !k.startsWith("EXEGOL_")),
   );
+  // A side instance's sessions (hooks, MCP shim, exegol-agent) must reach its own folder
+  const side = dataDirOverride(env);
+  if (side) out.EXEGOL_DATA_DIR = side;
   // Windows spells it `Path`: a `PATH` set on top became a second key, and the PTY took the first
   if (platform === "win32") {
     for (const key of Object.keys(out)) {

@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { childEnv } from "./child-env";
 
@@ -41,5 +43,16 @@ describe("childEnv", () => {
     expect(childEnv({ LANG: "es_MX.UTF-8" }, "darwin").LC_CTYPE).toBeUndefined();
     expect(childEnv({ LC_ALL: "en_US.UTF-8" }, "darwin").LC_CTYPE).toBeUndefined();
     expect(childEnv({ LC_CTYPE: "ja_JP.UTF-8" }, "darwin").LC_CTYPE).toBe("ja_JP.UTF-8");
+  });
+});
+
+describe("childEnv for a side instance", () => {
+  it("keeps EXEGOL_DATA_DIR, absolute, while other Exegol vars go", () => {
+    const env = childEnv(
+      { EXEGOL_DATA_DIR: "~/side", EXEGOL_AGENT_ID: "a", PATH: "/bin" },
+      "darwin",
+    );
+    expect(env.EXEGOL_DATA_DIR).toBe(join(homedir(), "side"));
+    expect(env.EXEGOL_AGENT_ID).toBeUndefined();
   });
 });
