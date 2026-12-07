@@ -73,10 +73,15 @@ describe("restartBlocker", () => {
 });
 
 describe("cliJobs", () => {
-  const row = (pid: number, ppid: number, args: string) => ({ pid, ppid, args });
-  // As measured live: the PTY runs zsh, zsh runs claude, claude runs Exegol's MCP bridge
+  const row = (pid: number, ppid: number, args: string, tpgid?: number) => ({
+    pid,
+    ppid,
+    args,
+    tpgid,
+  });
+  // As measured live: zsh runs claude in the foreground (its tpgid), claude runs Exegol's bridge
   const tree = [
-    row(100, 1, "/bin/zsh -l"),
+    row(100, 1, "/bin/zsh -l", 101),
     row(101, 100, "claude --resume abc"),
     row(102, 101, "/Applications/Exegol.app/Contents/MacOS/Exegol /x/exegol-mcp-shim-bin.js"),
   ];
@@ -85,9 +90,17 @@ describe("cliJobs", () => {
     expect(cliJobs(100, tree, [])).toEqual([]);
   });
 
-  it("counts a job the CLI started", () => {
-    const jobs = cliJobs(100, [...tree, row(103, 101, "node server.js")], []);
-    expect(jobs.map((r) => r.pid)).toEqual([103]);
+  it("counts a job the CLI started, and another child of the shell", () => {
+    const more = [...tree, row(103, 101, "node server.js"), row(104, 100, "sleep 600")];
+    expect(
+      cliJobs(100, more, [])
+        ?.map((r) => r.pid)
+        .sort(),
+    ).toEqual([103, 104]);
+  });
+
+  it("cannot tell the CLI without a foreground leader under the shell", () => {
+    expect(cliJobs(100, [row(100, 1, "/bin/zsh -l", 0), ...tree.slice(1)], [])).toBeNull();
   });
 
   it("takes the PTY's process as the CLI when it is not a shell", () => {

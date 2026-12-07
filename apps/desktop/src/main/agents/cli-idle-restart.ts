@@ -47,13 +47,18 @@ export function restartBlocker(
 }
 
 /** Processes in the session's terminal that are neither the CLI itself, an MCP server nor
- *  Exegol's bridge: work a restart would kill. `pid` is the PTY's process, a shell that runs the
- *  CLI (its children are the CLI) or the CLI itself */
-export function cliJobs(pid: number, rows: ProcRow[], known: KnownServer[]): ProcRow[] {
+ *  Exegol's bridge: work a restart would kill. `pid` is the PTY's process: the CLI itself, or a
+ *  shell whose foreground job leader (`tpgid`) is the CLI. null when the CLI cannot be told
+ *  apart from the shell's other children: the caller keeps the session */
+export function cliJobs(pid: number, rows: ProcRow[], known: KnownServer[]): ProcRow[] | null {
   const self = rows.find((r) => r.pid === pid);
-  if (!self) return [];
-  const isShell = SHELL.test(programTokens(self.args)[0] ?? "");
-  const cli = new Set(isShell ? rows.filter((r) => r.ppid === pid).map((r) => r.pid) : [pid]);
+  if (!self) return null;
+  let cli = pid;
+  if (SHELL.test(programTokens(self.args)[0] ?? "")) {
+    const leader = rows.find((r) => r.ppid === pid && r.pid === self.tpgid);
+    if (!leader) return null;
+    cli = leader.pid;
+  }
   const { all, kindOf } = terminalKinds(pid, rows, known);
-  return all.filter((r) => r.pid !== pid && !cli.has(r.pid) && kindOf(r).kind === "other");
+  return all.filter((r) => r.pid !== pid && r.pid !== cli && kindOf(r).kind === "other");
 }

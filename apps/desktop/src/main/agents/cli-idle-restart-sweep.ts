@@ -151,7 +151,7 @@ async function workInTerminal(
 ): Promise<boolean> {
   if (agentBusy(pid, rows, listening)) return true;
   const known = await knownClaudeServers(s.projectPath).catch(() => []);
-  return cliJobs(pid, rows, known).length > 0;
+  return (cliJobs(pid, rows, known)?.length ?? 1) > 0;
 }
 
 /** The renderer's suspend for an idle restart: rechecked and marked suspended with no await in
