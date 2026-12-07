@@ -55,6 +55,16 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T185.8 replay of visible panes (up to 8 MB, ~285 ms each) or renderer-acked flow control (M-L)
 - Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
 
+**D. From the gentle-shell-gpui review** (Antonio, 2026-12-07, in this order; `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`)
+- T236 undo a close and a quit that says what stops (M)
+- T237 render cost: animations on their own layer, batched pushes, then a review of what else to
+  split (profile first, M-L)
+- T238 CI and release hardening: pinned actions, zizmor, Dependabot cooldown, CODEOWNERS, tag vs
+  version check, dry-run release, signed update metadata (M)
+- T239 review per hunk before the agent writes (analysis first)
+- T240 generative UI through an MCP tool (exploration)
+- T241 data folder override to run a branch beside the installed app (S); T242 smaller ideas
+
 > **Docs to review before Wave 3 design** (merged with PR #82, pending review, Antonio 2026-08-11):
 > `docs/ARCHITECTURE/COUNCIL_BASE.md` (council mode, backs the parked T188/T189)
 > + `docs/ARCHITECTURE/OWL_FLEET_WATCH.md` (fleet watch, backs the parked T153).
@@ -184,6 +194,107 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 ---
 
 ## Active Backlog
+
+### T236: Undo a close, and a quit that says what stops `added: 2026-12-07`
+**Priority**: P1 | **Effort**: M | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`.
+Closing a pane or tab archives its session at once; a wrong Cmd+W loses the spot and, for a
+plain shell, the row. Quitting stops nothing (the sidecar keeps sessions), but an update, Restart
+terminals or a quit with the sidecar replaced does, and nobody is told what.
+- [ ] A stack of closed panes and tabs per window (newest first, capped, in memory): pane type,
+  tab, split position and size, agent id, browser url, files view; Cmd+Shift+T (and the Command
+  Palette) reopens the last one where it was, resuming an agent session in that pane, a shell in
+  its last folder
+- [ ] An agent closed by mistake keeps its conversation: archived rows come back through resume;
+  decide whether a closed shell is kept stopped for a while instead of deleted
+- [ ] A toast with Undo on each close, shown a few seconds
+- [ ] Before Quit, an update install or Restart terminals: one dialog that counts what would stop
+  (turns running, CLIs mid-question, terminals with a foreground command, unsaved files in Files
+  panes, pipelines), naming the sessions; nothing to say, no dialog
+- [ ] Tests for the stack and the counting (pure parts in `lib/`)
+
+### T237: Render cost: animations on their own layer, then what else to split `added: 2026-12-07`
+**Priority**: P1 | **Effort**: M-L | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md` (their
+`LiveLayer`, batched drain, append-only Markdown).
+Profile first: a React profile and a Chrome trace with 30+ sessions, 3 projects mounted, Company
+open and two agents streaming; record commits per second and what re-renders.
+- [ ] Animated indicators (status dots, spinners, pulsing tabs, activity labels) never tick state
+  inside lists: CSS-only animations or an overlay layer placed from a placeholder; a running turn
+  must not re-render the sidebar, tab bar, Company desks or the chat list
+- [ ] Push events into the stores batched per frame (status, activity, signals, chat updates):
+  one store commit per batch, with a cap and a yield like their 128-item drain
+- [ ] Company chat: Markdown parsed per block, the growing reply appended instead of reparsed,
+  parse off the render path; the transcript virtualized with estimated heights
+- [ ] A deep review of what else to split: which components read the whole `agents` map, which
+  polls run for hidden panes, effects that run per frame; write the findings and the fixes as
+  sub-items here
+- [ ] Written rules in CLAUDE.md: nothing proportional to the transcript in render, animations
+  stop when nothing runs, polls notify only on change and slow when hidden or unfocused
+- [ ] Before and after numbers in `RESEARCH/BENCHMARKS.md`
+
+### T238: CI, supply chain and release hardening `added: 2026-12-07`
+**Priority**: P1 | **Effort**: M | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`.
+- [ ] Every action pinned to a commit SHA with its version as a comment; `permissions: contents:
+  read` by default and write only on the job that needs it; `persist-credentials: false` on every
+  checkout; confirm no `pull_request_target`
+- [ ] `zizmor` (pinned) in CI with each accepted finding explained in its config
+- [ ] Dependency checks: a vulnerability scan of `bun.lock` (osv-scanner or similar) on PRs, main
+  and weekly; lockfile sources only from the registry (no git or tarball urls)
+- [ ] Dependabot (npm, cargo, actions) with a 7 day cooldown and minor and patch grouped
+- [ ] CODEOWNERS on `.github/`, `electron-builder`, packaging and signing scripts, the updater,
+  `preload/` and `capabilities.json`, native `build.rs`
+- [ ] A PR risk note listing touched sensitive paths and new install scripts or binaries
+- [ ] Release: the tag must equal `apps/desktop/package.json` version or the workflow fails; a
+  `workflow_dispatch` dry run that builds every artifact and publishes nothing; check all
+  expected files before publishing
+- [ ] Update integrity: sign the update metadata (or the artifacts) with a key whose public half
+  ships in the app, verified before install; rollback when the new version fails to start
+- [ ] Branch protection settings for the owner to apply, written in `docs/GUIDES/RELEASE.md`
+
+### T239: Review per hunk before the agent writes (analysis first) `added: 2026-12-07`
+**Priority**: P2 | **Effort**: analysis S, build L | **Source**: their change review.
+The CLIs write files themselves, so Exegol cannot hold a write the way an RPC host can.
+- [ ] Analysis: where a hold is possible per CLI (Claude Code PreToolUse hook on Edit and Write
+  with the proposed content, Codex approval mode, others only after the fact); what the person
+  sees (hunks, accept, reject, comment) and what goes back to the agent
+- [ ] After the fact for every CLI: the turn diff (T142's chip) with per hunk revert and a comment
+  sent to the session as one message
+- [ ] Decide scope with Antonio before building
+
+### T240: Generative UI through an MCP tool (exploration) `added: 2026-12-07`
+**Priority**: P2 | **Effort**: exploration M | **Source**: their `gentle_ui`.
+An agent answers with a diagram, a table, a form or a board the person edits, and the edits go
+back to it in words. Any CLI with Exegol's MCP could call it.
+- [ ] Exploration: tool shape (`ui_show` with a kind and a JSON spec, validated in shared), where
+  it shows (a pane, Company chat, a floating card), which kinds first (diagram, table, checklist,
+  form), how edits return (a message through `agent_send`'s path, described in words), what is
+  kept (rebuilt from the call, or stored)
+- [ ] A spike: one kind (checklist or table) end to end with Claude Code
+- [ ] HTML kind only in a sandbox (no network, CSP, own partition), like the Files preview
+- [ ] Write the design in `RESEARCH/` and decide with Antonio
+
+### T241: Data folder override to run a branch beside the installed app `added: 2026-12-07`
+**Priority**: P2 | **Effort**: S | **Source**: their `GENTLE_SHELL_GPUI_DATA_DIR`.
+- [ ] An env var (e.g. `EXEGOL_DATA_DIR`) that moves the app's data (userData, `~/.exegol` files
+  that are per install: DB, sockets, sidecar pid and socket, logs) so a test build runs next to
+  the installed one without sharing its sidecar or DB; CLI configs and hooks stay the real ones,
+  or are said not to
+- [ ] Document it in `docs/GUIDES/` with a fake `$SHELL` with a minimal PATH for a clean machine
+
+### T242: Smaller ideas from gentle-shell-gpui `added: 2026-12-07`
+**Priority**: P3 | **Effort**: each S-M | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`.
+- [ ] `exegol` CLI verbs with `--json`: list projects and sessions, open a terminal or agent tab
+  in a folder, switch project
+- [ ] A leader key with a which-key panel, and rebinding in Settings by pressing the keys, with
+  conflicts named
+- [ ] Files and diffs in size tiers ("Load anyway" past a soft limit, no syntax colors past 8 MB)
+- [ ] Git refresh driven by a tool call that touched files (at most every 1.5 s, once at turn
+  end) and `--no-optional-locks` on every status read (with T185.10)
+- [ ] A diagnostics recorder on demand: one line a second with CPU, RSS, renders per view and
+  each session's process tree, attachable to a bug report
+- [ ] Notices: repeats from one session collapse to `×N`
+- [ ] First run that installs missing CLIs with a live log and a terminal for `sudo` steps (with
+  the onboarding wizard)
+- [ ] Agents on WSL, a VM or a container behind a command prefix (with T229)
 
 ### T233: Terminal tools for agents `added: 2026-12-04`
 **Priority**: P2 | **Effort**: M-L | **Source**: Rex's agent skill, `RESEARCH/REX_2026_12.md`.
