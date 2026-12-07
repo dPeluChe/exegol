@@ -1,7 +1,6 @@
 import { exec } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -20,6 +19,7 @@ import { coreRust } from "../agents/spawn-env";
 import { isWaylandSession } from "../bootstrap/global-hotkey";
 import { getAppSettings } from "../db/queries/settings";
 import { checkOllamaStatus } from "../indexer/ollama-client";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { isNamedPipe } from "../lib/ipc-endpoint";
 import { MCP_SOCK_PATH } from "../mcp/exegol-protocol";
 import { getApiKey } from "../security/keystore";
@@ -52,7 +52,7 @@ async function checkGitVersion(): Promise<string | null> {
 }
 
 function checkPtySidecar(): DoctorCheck {
-  const pidFilePath = join(homedir(), ".exegol", "pty-sidecar.pid");
+  const pidFilePath = join(EXEGOL_HOME, "pty-sidecar.pid");
   try {
     if (!existsSync(pidFilePath)) {
       return {
@@ -158,7 +158,7 @@ async function runCliDetection(): Promise<DoctorCheck[]> {
 
 /** Worktrees on disk whose agent is gone/terminal and untouched for N days. */
 function checkStaleWorktrees(db: Database.Database): DoctorCheck {
-  const root = join(homedir(), ".exegol", "worktrees");
+  const root = join(EXEGOL_HOME, "worktrees");
   const STALE_DAYS = 7;
   try {
     if (!existsSync(root)) {

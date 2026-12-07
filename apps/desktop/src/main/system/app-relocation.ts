@@ -1,11 +1,11 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, dialog } from "electron";
 import type Database from "libsql";
 import { HOOKS_DIR } from "../agents/wrappers";
 import { listLiveAgentFolders } from "../db/queries/agent-live";
 import { listProjects } from "../db/queries/projects";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { logger } from "../lib/logger";
 import { relocateMcpConfigs } from "../mcp/exegol-mcp-config";
 import {
@@ -19,7 +19,7 @@ import {
 import { relocateCliLink } from "./cli-installer";
 
 /** Where the last packaged launch ran from */
-const RECORD = join(homedir(), ".exegol", "app-location.json");
+const RECORD = join(EXEGOL_HOME, "app-location.json");
 
 function lastLaunch(): AppLaunchRecord | null {
   try {

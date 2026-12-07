@@ -5,12 +5,11 @@
  * sidecar's `pty-sidecar-protocol.ts` framing for consistency across the app.
  */
 
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { ipcEndpoint } from "../lib/ipc-endpoint";
 import type { ExegolAccessMode } from "./exegol-tool-defs";
 
-export const EXEGOL_DIR = join(homedir(), ".exegol");
+export const EXEGOL_DIR = EXEGOL_HOME;
 export const MCP_SOCK_PATH = ipcEndpoint("mcp-server");
 
 // ─── JSON-RPC 2.0 (socket side — NDJSON framed) ─────────────────────────────

@@ -14,11 +14,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { renameSyncWithRetry } from "../lib/rename-retry";
 
-export const MCP_TOKENS_DIR = join(homedir(), ".exegol", "mcp", "tokens");
+export const MCP_TOKENS_DIR = join(EXEGOL_HOME, "mcp", "tokens");
 
 /** Config env key holding the token FILE path */
 export const TOKEN_PATH_ENV = "EXEGOL_MCP_TOKEN_PATH";
