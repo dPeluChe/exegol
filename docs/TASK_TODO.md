@@ -197,11 +197,9 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 ### T237: Render cost: animations on their own layer, then what else to split `added: 2026-12-07`
 **Priority**: P1 | **Effort**: M-L | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md` (their
 `LiveLayer`, batched drain, append-only Markdown).
-Profile first: a React profile and a Chrome trace with 30+ sessions, 3 projects mounted, Company
-open and two agents streaming; record commits per second and what re-renders.
-- [ ] Animated indicators (status dots, spinners, pulsing tabs, activity labels) never tick state
-  inside lists: CSS-only animations or an overlay layer placed from a placeholder; a running turn
-  must not re-render the sidebar, tab bar, Company desks or the chat list
+Measure first with the Render monitor (Command Palette, `[Perf]` lines every 30 s in a test
+DMG): 30+ sessions, 3 projects mounted, Company open and two agents streaming.
+- [ ] Read the `[Perf]` lines from a real session and pick the fixes below by what they show
 - [ ] Push events into the stores batched per frame (status, activity, signals, chat updates):
   one store commit per batch, with a cap and a yield like their 128-item drain
 - [ ] Company chat: Markdown parsed per block, the growing reply appended instead of reparsed,

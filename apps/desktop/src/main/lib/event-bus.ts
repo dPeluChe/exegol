@@ -1,3 +1,5 @@
+import { noteBroadcast } from "../system/perf-log";
+
 /**
  * T94: Abstraction layer for broadcasting events to connected clients.
  *
@@ -51,5 +53,6 @@ function getEventBus(): EventBusTransport {
  * Convenience: broadcast an event on the global bus.
  */
 export function broadcast(channel: string, ...args: unknown[]): void {
+  noteBroadcast(channel, args);
   getEventBus().broadcast(channel, ...args);
 }

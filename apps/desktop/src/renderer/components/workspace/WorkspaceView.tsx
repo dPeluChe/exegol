@@ -1,6 +1,7 @@
 import React, { lazy, Suspense } from "react";
 import { useProjectContext } from "../../contexts/ProjectContext";
 import { useSettings } from "../../hooks/use-trpc";
+import { PerfRegion } from "../../lib/perf-monitor";
 import { shortcutsWith } from "../../lib/shortcuts";
 import type { WorkspaceSection } from "../../lib/workspace-sections";
 import { useAppStore } from "../../stores/app";
@@ -97,7 +98,9 @@ export function WorkspaceView() {
     <div className="relative flex h-full flex-col bg-bg-primary">
       {/* Tabs stay laid out under the dashboard: hiding them made the panes
           behind it taller, so every dashboard toggle resized every PTY twice */}
-      <WorkspaceTabs activeSection={activeSection} onSectionChange={setActiveSection} />
+      <PerfRegion id="tabs">
+        <WorkspaceTabs activeSection={activeSection} onSectionChange={setActiveSection} />
+      </PerfRegion>
 
       <SectionArea
         projectId={projectId}
@@ -138,7 +141,9 @@ function SectionArea({
       {/* Always mounted; invisible keeps browser panes sized, terminals hide themselves (use-xterm) */}
       {projectId && (
         <div className={isAgents ? "absolute inset-0" : "invisible absolute inset-0"}>
-          <AgentsSection />
+          <PerfRegion id="agents">
+            <AgentsSection />
+          </PerfRegion>
         </div>
       )}
 
@@ -146,7 +151,9 @@ function SectionArea({
           into the next project, and a Save wrote A's brief into B */}
       {!onDashboard && LazySection && (
         <Suspense key={projectId ?? "none"} fallback={<SectionFallback />}>
-          <LazySection />
+          <PerfRegion id={`section:${activeSection}`}>
+            <LazySection />
+          </PerfRegion>
         </Suspense>
       )}
     </div>
