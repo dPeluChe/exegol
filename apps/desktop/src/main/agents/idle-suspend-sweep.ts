@@ -39,12 +39,16 @@ const skipLogged = new Map<string, string>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let busy = false;
 
-type LiveRow = IdleSession & {
+export type LiveRow = IdleSession & {
   projectId: string;
   projectName: string;
   alias: string | null;
   pid: number | null;
   worktreePath: string | null;
+  cliVersion: string | null;
+  projectPath: string;
+  /** A CLI session id or resume command: a resume continues this conversation */
+  hasSessionHandle: boolean;
 };
 
 type Row = Record<string, unknown> & {
@@ -54,12 +58,13 @@ type Row = Record<string, unknown> & {
   started_at: number;
 };
 
-function liveSessions(db: Database.Database, id?: string): LiveRow[] {
+export function liveSessions(db: Database.Database, id?: string): LiveRow[] {
   const rows = db
     .prepare(
       `SELECT a.id, a.project_id, p.name AS project_name, a.alias, a.cli_type, a.status, a.pid,
               a.started_at, a.status_changed_at, a.last_activity_at, a.pr_watch,
-              a.launched_in_shell, a.parallel_run_id,
+              a.launched_in_shell, a.parallel_run_id, a.cli_version, p.path AS project_path,
+              (a.claude_session_id IS NOT NULL OR a.resume_command IS NOT NULL) AS has_handle,
               COALESCE((SELECT path FROM worktrees WHERE id = a.worktree_id),
                        (SELECT path FROM worktrees WHERE agent_id = a.id LIMIT 1)) AS worktree_path
        FROM agents a JOIN projects p ON p.id = a.project_id
@@ -83,10 +88,13 @@ function liveSessions(db: Database.Database, id?: string): LiveRow[] {
     launchedInShell: r.launched_in_shell === 1,
     driven: r.parallel_run_id != null || manager.hasCompletionCallback(r.id),
     worktreePath: (r.worktree_path as string | null) ?? null,
+    cliVersion: (r.cli_version as string | null) ?? null,
+    projectPath: r.project_path as string,
+    hasSessionHandle: r.has_handle === 1,
   }));
 }
 
-function freshContext(days: number): IdleContext {
+export function freshContext(days: number): IdleContext {
   const now = Date.now();
   const host = getPtyHost();
   return {

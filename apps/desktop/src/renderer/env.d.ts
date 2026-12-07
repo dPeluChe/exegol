@@ -141,6 +141,7 @@ interface Window {
       callback: (event: import("@exegol/shared").CommanderUnread) => void,
     ) => () => void;
     onCommanderRestart: (callback: (event: { agentId: string }) => void) => () => void;
+    onCliIdleRestart: (callback: (event: { agentId: string }) => void) => () => void;
     onStuckTurn: (
       callback: (event: { agentId: string; projectId: string; reason: string }) => void,
     ) => () => void;

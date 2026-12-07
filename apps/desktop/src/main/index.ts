@@ -1,6 +1,7 @@
 import { app, dialog, globalShortcut, shell } from "electron";
 import { stopSweep } from "./agents/agent-message-sweep";
 import { seedAgentLinkCache } from "./agents/agent-messaging";
+import { startCliIdleRestart } from "./agents/cli-idle-restart-sweep";
 import { startIdleSuspend } from "./agents/idle-suspend-sweep";
 import { getAgentManager } from "./agents/manager";
 import { cleanupOldEvents, startNotifyHandler, stopNotifyHandler } from "./agents/notify-handler";
@@ -173,6 +174,7 @@ app.whenReady().then(async () => {
     void clearBrowserCachesAtStart(getDb());
     scheduleUsageImport(getDb());
     startIdleSuspend(getDb());
+    startCliIdleRestart(getDb());
     startStuckTurnSweep(getDb());
     startQuestionWatch(getDb());
     startCommanderFeed(getDb());

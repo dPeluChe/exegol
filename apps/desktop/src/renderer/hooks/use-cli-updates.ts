@@ -10,9 +10,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { sessionWhere } from "../lib/agent-label";
 import { queryClient } from "../lib/query-client";
-import { suspendAgent } from "../lib/session-quiet";
+import { markSuspended, suspendAgent } from "../lib/session-quiet";
 import { runCommandBeside, runCommandInNewTab } from "../lib/spawn-shell";
-import { trpcInvoke } from "../lib/trpc-client";
+import { trpcInvoke, trpcMutate } from "../lib/trpc-client";
 import {
   type AgentState,
   findAgentPane,
@@ -114,7 +114,7 @@ export function useCliRestarts(): void {
   const updates = useCliRestartStore((s) => s.updates);
   const agents = useAgentStore((s) => s.agents);
   const statuses = useCliUpdates();
-  const { resume } = useResumeAgent();
+  const { resume, resumableCliTypes } = useResumeAgent();
   // While an update is awaited, look again now and then: its give-up time passes with no event
   const [now, setNow] = useState(Date.now);
   const awaiting = Object.values(pending).includes("update");
@@ -158,6 +158,16 @@ export function useCliRestarts(): void {
         }
         continue;
       }
+      // Suspended meanwhile (idle suspend), busy again, or no conversation to continue: leave it
+      if (
+        when === "idle" &&
+        (isWorking(agent) ||
+          !LIVE_STATUSES.has(agent.status) ||
+          !resumableCliTypes.has(agent.cliType))
+      ) {
+        restarts.cancel(id);
+        continue;
+      }
       if (isWorking(agent) && when !== "now") {
         if (!toldWaiting.has(id)) {
           toldWaiting.add(id);
@@ -171,29 +181,50 @@ export function useCliRestarts(): void {
       }
       restarts.cancel(id);
       const pane = findAgentPane(agent.id, agent.projectId)?.paneId;
-      // Said out loud: it happens away from the click (after the turn), or nothing seemed to
-      useToastStore.getState().addToast({
-        type: "info",
-        title: `Restarting ${sessionAndProject(agent)}`,
-        agentId: agent.id,
-      });
+      // Said out loud: it happens away from the click (after the turn), or nothing seemed to.
+      // An idle restart is unasked and off screen: main's log line is its trace
+      if (when !== "idle") {
+        useToastStore.getState().addToast({
+          type: "info",
+          title: `Restarting ${sessionAndProject(agent)}`,
+          agentId: agent.id,
+        });
+      }
       // Held from the suspend on: the ended pane must not offer to replace it meanwhile
       markResuming([agent.id], true);
       void (async () => {
-        if (LIVE_STATUSES.has(agent.status)) await suspendAgent(agent.id);
+        if (when === "idle") {
+          // Main rechecks at the stop itself: the person may have come back since its push
+          markSuspended(agent.id);
+          if (!(await trpcMutate<boolean>("agents.idleRestartSuspend", { id: agent.id }))) {
+            markSuspended(agent.id, false);
+            return;
+          }
+        } else if (LIVE_STATUSES.has(agent.status)) await suspendAgent(agent.id);
         await resume(agent, pane);
       })()
         .catch(toastError(`${sessionAndProject(agent)} did not restart`))
         .finally(() => markResuming([agent.id], false));
     }
-  }, [pending, updates, agents, statuses, resume, now]);
+  }, [pending, updates, agents, statuses, resume, resumableCliTypes, now]);
 }
 
-/** The Commander asked for a session on the newer CLI: the same restart as the toolbar's */
+/** The Commander asked for a session on the newer CLI: the same restart as the toolbar's. Main's
+ *  idle sweep asks for the quiet one */
 export function useCommanderRestarts(): void {
-  useMountEffect(() =>
-    window.api.onCommanderRestart(({ agentId }) => useCliRestartStore.getState().request(agentId)),
-  );
+  useMountEffect(() => {
+    const offCommander = window.api.onCommanderRestart(({ agentId }) =>
+      useCliRestartStore.getState().request(agentId),
+    );
+    const offIdle = window.api.onCliIdleRestart(({ agentId }) => {
+      const restarts = useCliRestartStore.getState();
+      if (!(agentId in restarts.pending)) restarts.request(agentId, "idle");
+    });
+    return () => {
+      offCommander();
+      offIdle();
+    };
+  });
 }
 
 /** Every copy of each installed CLI on PATH (first = the one that runs): Settings > CLIs and the
@@ -212,7 +243,7 @@ export const selfUpdateTitle = (cliName: string, to: string) => `${cliName} upda
 
 /** A CLI updated itself and exited (codex: "Please restart Codex"): mark the session as updated
  *  (its pane offers Restart session instead of a plain end) and offer the restart in a toast.
- *  No auto-restart setting exists, so it is one click. Mounted once, in App */
+ *  An ended session is never restarted by itself, so it is one click. Mounted once, in App */
 export function useCliSelfUpdates(): void {
   const providers = useEnabledProviders();
   const { resume } = useResumeAgent();

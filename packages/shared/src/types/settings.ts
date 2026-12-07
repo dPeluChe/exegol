@@ -27,6 +27,11 @@ export type StatusBarWidgetSetting = {
 export const IDLE_SUSPEND_DAYS = [0, 1, 3, 7, 14] as const;
 export type IdleSuspendDays = (typeof IDLE_SUSPEND_DAYS)[number];
 
+/** Settings > General: restart an idle session onto a newer installed CLI after this many
+ *  minutes without input or output; 0 = Off */
+export const CLI_IDLE_RESTART_MINUTES = [0, 15, 30, 60, 120] as const;
+export type CliIdleRestartMinutes = (typeof CLI_IDLE_RESTART_MINUTES)[number];
+
 /** Settings > General: alert when a turn runs longer than this many minutes; 0 = Off */
 export const STUCK_TURN_PRESETS = [0, 30, 60, 120, 240] as const;
 export const STUCK_TURN_MIN = 5;
@@ -56,6 +61,8 @@ export type Settings = {
   keepBrowserCache: boolean;
   /** T205: no PTY output and no input for this many days suspends an agent or closes a shell */
   idleSuspendDays: IdleSuspendDays;
+  /** Idle this many minutes with a newer CLI installed: restarted in the same conversation */
+  cliIdleRestartMinutes: CliIdleRestartMinutes;
   /** T200.10: a turn running longer than this (or silent 10 min) raises an attention item; 0 = Off */
   stuckTurnAlertMinutes: number;
   /** T155.7: per-channel notification kill switches (NotificationMuteChannel ids) */
@@ -97,6 +104,7 @@ export const DEFAULT_SETTINGS: Settings = {
   worktreeWarnGb: 5,
   keepBrowserCache: false,
   idleSuspendDays: 7,
+  cliIdleRestartMinutes: 30,
   stuckTurnAlertMinutes: 0,
   mutedNotificationChannels: [],
   projectInterruption: {},

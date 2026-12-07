@@ -1,8 +1,9 @@
 import { create } from "zustand";
 
 /** true: once the turn ends; "now": even mid-turn; "update": once a newer CLI is installed (an
- *  update running in a shell) and the turn ends */
-export type RestartWhen = true | "now" | "update";
+ *  update running in a shell) and the turn ends; "idle": main found it idle on an older CLI, so
+ *  quietly and only while it is still free */
+export type RestartWhen = true | "now" | "update" | "idle";
 
 /** The update a pending "update" waits on: the shell running it, and when that shell ended */
 export interface UpdateRun {

@@ -1,4 +1,6 @@
 import {
+  CLI_IDLE_RESTART_MINUTES,
+  type CliIdleRestartMinutes,
   compactDuration,
   IDLE_SUSPEND_DAYS,
   type IdleSuspendDays,
@@ -13,6 +15,11 @@ import { SECTION_HEADING, SelectRow } from "./settings-ui";
 const OPTIONS: [IdleSuspendDays, string][] = IDLE_SUSPEND_DAYS.map((d) => [
   d,
   d === 0 ? "Off" : `${d} day${d === 1 ? "" : "s"}`,
+]);
+
+const RESTART_OPTIONS: [CliIdleRestartMinutes, string][] = CLI_IDLE_RESTART_MINUTES.map((m) => [
+  m,
+  m === 0 ? "Off" : compactDuration(m * 60_000),
 ]);
 
 const CUSTOM = -1;
@@ -78,7 +85,7 @@ export function SessionsSection({
   settings,
   onChange,
 }: {
-  settings: Pick<Settings, "idleSuspendDays" | "stuckTurnAlertMinutes">;
+  settings: Pick<Settings, "idleSuspendDays" | "stuckTurnAlertMinutes" | "cliIdleRestartMinutes">;
   onChange: (updates: Partial<Settings>) => void;
 }) {
   return (
@@ -100,6 +107,24 @@ export function SessionsSection({
           value={settings.idleSuspendDays}
           options={OPTIONS}
           onChange={(idleSuspendDays) => onChange({ idleSuspendDays })}
+        />
+        <SelectRow
+          label={
+            <>
+              Restart onto an updated CLI after idle
+              <span className="block text-[10px] text-text-muted">
+                When a newer version of a session&apos;s CLI is installed (Claude Code updates
+                itself), the session restarts in the same conversation once it has had no output and
+                no typing this long, so it is current when you come back. Never one on screen,
+                working, waiting on you, with a draft typed or a message queued, Watch PR, in a
+                pipeline, with a server or job running in its terminal, or whose CLI cannot resume
+                its conversation
+              </span>
+            </>
+          }
+          value={settings.cliIdleRestartMinutes}
+          options={RESTART_OPTIONS}
+          onChange={(cliIdleRestartMinutes) => onChange({ cliIdleRestartMinutes })}
         />
         <StuckTurnRow
           minutes={settings.stuckTurnAlertMinutes}

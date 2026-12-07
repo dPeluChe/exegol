@@ -174,6 +174,9 @@ contextBridge.exposeInMainWorld("api", {
   onCommanderUnread: (callback: (event: unknown) => void) => listen("commander:unread", callback),
   onCommanderRestart: (callback: (event: unknown) => void) =>
     listen("commander:restart-session", callback),
+  /** Main found a session idle on an older CLI than the one installed */
+  onCliIdleRestart: (callback: (event: unknown) => void) =>
+    listen("agent:cli-idle-restart", callback),
   /** A session's CLI updated itself and exited: the pane offers Restart session */
   onCliSelfUpdated: (callback: (event: unknown) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data);

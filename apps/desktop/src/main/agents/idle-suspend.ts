@@ -45,7 +45,7 @@ export interface IdleContext {
 export const isShellLike = (s: Pick<IdleSession, "cliType" | "launchedInShell" | "status">) =>
   s.cliType === "shell" || (s.launchedInShell && s.status === "idle");
 
-export function lastActiveAt(s: IdleSession, ctx: IdleContext): number {
+export function lastActiveAt(s: IdleSession, ctx: Pick<IdleContext, "activity" | "since">): number {
   const seen = ctx.activity(s.id) ?? 0;
   const started = s.startedAt * 1000;
   // A shell's status never moves: without a persisted time its clock starts with main

@@ -14,6 +14,8 @@ import {
 } from "../types/dictation";
 import { IDE_IDS } from "../types/ide";
 import {
+  CLI_IDLE_RESTART_MINUTES,
+  type CliIdleRestartMinutes,
   DEFAULT_SETTINGS,
   DEFAULT_TERMINAL_FONT,
   IDLE_SUSPEND_DAYS,
@@ -100,6 +102,12 @@ export const settingsSchema = z.object({
     .number()
     .refine((d): d is IdleSuspendDays => (IDLE_SUSPEND_DAYS as readonly number[]).includes(d))
     .default(DEFAULT_SETTINGS.idleSuspendDays),
+  cliIdleRestartMinutes: z
+    .number()
+    .refine((m): m is CliIdleRestartMinutes =>
+      (CLI_IDLE_RESTART_MINUTES as readonly number[]).includes(m),
+    )
+    .default(DEFAULT_SETTINGS.cliIdleRestartMinutes),
   stuckTurnAlertMinutes: z
     .number()
     .int()
