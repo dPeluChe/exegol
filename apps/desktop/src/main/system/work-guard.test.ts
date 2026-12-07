@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({ app: {}, BrowserWindow: {}, dialog: {}, powerSaveBlocker: {} }));
 
-const { agentSessionCounts } = await import("./work-guard");
+const { agentSessionCounts, quitPrompt } = await import("./work-guard");
 
 describe("agentSessionCounts", () => {
   it("counts sessions waiting at a prompt as open, not working; shells never count", () => {
@@ -21,5 +21,26 @@ describe("agentSessionCounts", () => {
     const db = new Database(":memory:");
     db.exec("CREATE TABLE agents (id TEXT, status TEXT, cli_type TEXT)");
     expect(agentSessionCounts(db)).toEqual({ working: 0, open: 0 });
+  });
+});
+
+describe("quitPrompt", () => {
+  it("asks nothing with no session and no unsaved file", () => {
+    expect(quitPrompt({ working: 0, open: 0, unsaved: 0 })).toBeNull();
+  });
+
+  it("asks for unsaved files alone", () => {
+    expect(quitPrompt({ working: 0, open: 0, unsaved: 2 })).toEqual({
+      message: "2 files have unsaved changes",
+      detail: "Quitting discards them.",
+    });
+  });
+
+  it("names unsaved files beside open sessions", () => {
+    const p = quitPrompt({ working: 1, open: 3, unsaved: 1 });
+    expect(p?.message).toBe("1 agent is still working");
+    expect(p?.detail).toMatch(
+      /^1 file has unsaved changes: quitting discards them\. Agent sessions/,
+    );
   });
 });
