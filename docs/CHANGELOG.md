@@ -10,6 +10,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Updates can be checked against Exegol's release signing key before they download, once releases are signed. If a new version fails to start twice, Exegol offers to download the version you had and does not fetch the failed one again by itself.
 - `EXEGOL_DATA_DIR` runs a second Exegol beside the installed one with its own database, terminals, sockets and logs, leaving the CLI configs to the installed app (`docs/GUIDES/SIDE_INSTANCE.md`).
 - Render monitor (Command Palette > Start Render Monitor): every 30 s the log gets how long each part of the window took to render (sidebar, tab bar, status bar, each Dashboard view, each pane type), the pushes that reached it, long frames and terminal output. Region times need a test build.
 

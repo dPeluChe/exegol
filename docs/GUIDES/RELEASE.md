@@ -277,9 +277,50 @@ gh release create v0.5.1 \
 
 Once a release is published:
 1. Running Exegol instances check `https://github.com/{owner}/{repo}/releases/latest/download/latest-mac.yml` (`latest.yml` on Windows, `latest-linux.yml` on Linux)
-2. If version in manifest > current version → auto-download in background
+2. If version in manifest > current version, and the metadata passes the signature check below
+   (when the build carries a key) and is not a version skipped after a failed start, it downloads
+   in the background
 3. User sees "Update ready — Restart to install" banner
 4. On restart (or app quit) → update installs automatically
+5. The install leaves `~/.exegol/update-pending.json`; each start of the new version counts one
+   until it runs 10 s past first paint (`[UpdateHealth] <v> started fine`). After two starts that
+   never got there, the third offers to download the previous release and records the failed
+   version in `update-skipped.json`, so the older app never downloads it again by itself
+   (`system/update-health.ts`). Limits: only an older version that has this reader honors the
+   skip (going back past the first release with it can download the failed one again), a quit
+   after first paint counts as a good start, packaged builds only, and an older version may not
+   open a database the newer one migrated
+
+### 8. Update signing
+
+The app trusts `latest*.yml` only when it carries a valid Ed25519 signature (`<file>.sig` beside
+it on the release) from the key whose public half is `UPDATE_PUBLIC_KEY` in
+`apps/desktop/src/main/system/update-signature.ts`. While that constant is empty, builds skip the
+check and log `metadata signature: not checked`. electron-updater then checks every download
+against the sha512 values the signed file names.
+
+One time, on the owner's machine (the private key never enters the repo or a log):
+
+```bash
+cd apps/desktop
+bun scripts/update-signing.ts keygen ~/.exegol-release/update-key.pem
+# paste the printed UPDATE_PUBLIC_KEY into update-signature.ts in its own PR
+```
+
+Keep a backup of the key: a lost key means a build with a new public key, which every installed
+copy must get by hand. For CI, store the PEM as the `EXEGOL_UPDATE_KEY` secret.
+
+Each release, after the metadata is final and before upload:
+
+```bash
+EXEGOL_UPDATE_KEY_FILE=~/.exegol-release/update-key.pem \
+  bun scripts/update-signing.ts sign dist/<v>/latest-mac.yml
+# upload latest-mac.yml.sig with the rest; Linux and Windows sign latest-linux.yml and latest.yml
+# in their workflows the same way and upload the .sig beside them
+```
+
+The first release built with a key must ship its `.sig` files: from then on an unsigned feed is
+refused ("Update refused: not signed by Exegol's release key").
 
 ## Version Bumping Convention
 
