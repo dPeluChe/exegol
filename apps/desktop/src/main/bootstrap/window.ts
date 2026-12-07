@@ -7,6 +7,7 @@ import { z } from "zod";
 import { logger } from "../lib/logger";
 import { parseJson } from "../lib/parse-json";
 import { fitSavedWindow } from "../lib/window-fit";
+import { noteFirstPaint } from "../system/update-health";
 import { registerMainWindow } from "../windows/floating";
 import { getMainWindow, setMainWindowRef } from "../windows/main-window-ref";
 import { registerMainWindowForSettings } from "../windows/settings";
@@ -106,6 +107,7 @@ export function createWindow(): void {
   mainWindow.on("ready-to-show", () => {
     mainWindow?.show();
     endMark("firstPaint");
+    noteFirstPaint();
   });
 
   if (mainWindow) {
