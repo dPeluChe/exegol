@@ -5,7 +5,7 @@ import {
   type ProcIndex,
   terminalProcesses,
 } from "../system/process-tree";
-import type { ProcRow } from "../system/shell-clis";
+import { type ProcRow, programTokens } from "../system/shell-clis";
 
 const DAY_MS = 86_400_000;
 /** Before this, main saw no input or output: a shell's clock never starts earlier */
@@ -107,6 +107,21 @@ export function shellAtRest(shellPid: number, rows: ProcRow[], cli?: ReadonlySet
 const subtree = (pid: number, rows: ProcRow[], index?: ProcIndex) =>
   new Set([pid, ...descendantsOf(pid, rows, index?.children).map((r) => r.pid)]);
 
+export const SHELL_PROGRAM = /^-?(sh|bash|zsh|ksh|dash|fish|pwsh|powershell|cmd)(\.exe)?$/i;
+
+/** A shell with no children that is not the terminal's own: a fork zsh plugins leave behind at
+ *  startup (often orphaned on the tty), running nothing a restart or suspend could lose */
+export function isIdleShellFork(row: ProcRow, index: ProcIndex): boolean {
+  return SHELL_PROGRAM.test(programTokens(row.args)[0] ?? "") && !index.children.has(row.pid);
+}
+
+/** The PTY's root and, under a shell, its foreground job leader: the CLI itself */
+function ownListener(pid: number, index: ProcIndex): Set<number> {
+  const fg = index.byPid.get(pid)?.tpgid ?? 0;
+  const leader = fg > 0 && index.byPid.get(fg)?.ppid === pid ? [fg] : [];
+  return new Set([pid, ...leader]);
+}
+
 /** What an agent's terminal runs besides its CLI (and the CLI's own children, MCP servers
  *  included), plus anything in it listening on a TCP port (a dev server it started) */
 export function agentExtras(
@@ -117,9 +132,12 @@ export function agentExtras(
 ): ProcRow[] {
   const cli = subtree(pid, rows, index);
   const all = new Set([...cli, ...terminalProcesses(pid, rows, index).map((r) => r.pid)]);
+  // Claude Code listens on 127.0.0.1 itself: only a listener below the CLI is a server it started
+  const own = ownListener(pid, index);
   return [...all]
-    .filter((p) => !cli.has(p) || listening.has(p))
-    .flatMap((p) => index.byPid.get(p) ?? []);
+    .filter((p) => !cli.has(p) || (listening.has(p) && !own.has(p)))
+    .flatMap((p) => index.byPid.get(p) ?? [])
+    .filter((r) => cli.has(r.pid) || listening.has(r.pid) || !isIdleShellFork(r, index));
 }
 
 export function agentBusy(pid: number, rows: ProcRow[], listening: ReadonlySet<number>): boolean {

@@ -1,11 +1,19 @@
-import { type CliUpdateStatus, cliRestartNeeded } from "@exegol/shared";
+import { type CliUpdateStatus, cliRestartNeeded, pathBase } from "@exegol/shared";
 import type { KnownServer } from "../mcp/claude-servers";
 import type { ProcRow } from "../system/process-table";
+import { indexProcesses } from "../system/process-tree";
 import { terminalKinds } from "../system/session-processes";
 import { programTokens } from "../system/shell-clis";
-import { type IdleContext, type IdleSession, lastActiveAt } from "./idle-suspend";
+import {
+  type IdleContext,
+  type IdleSession,
+  isIdleShellFork,
+  lastActiveAt,
+  SHELL_PROGRAM,
+} from "./idle-suspend";
 
-const SHELL = /^-?(sh|bash|zsh|ksh|dash|fish|pwsh|powershell|cmd)(\.exe)?$/i;
+// Codex's own tool hosts, started and ended with it
+const CLI_HELPER = /^(node_repl|codex-code-mode-host)$/;
 
 export interface RestartContext extends IdleContext {
   /** 0 = Off */
@@ -54,11 +62,21 @@ export function cliJobs(pid: number, rows: ProcRow[], known: KnownServer[]): Pro
   const self = rows.find((r) => r.pid === pid);
   if (!self) return null;
   let cli = pid;
-  if (SHELL.test(programTokens(self.args)[0] ?? "")) {
+  if (SHELL_PROGRAM.test(programTokens(self.args)[0] ?? "")) {
     const leader = rows.find((r) => r.ppid === pid && r.pid === self.tpgid);
     if (!leader) return null;
     cli = leader.pid;
   }
-  const { all, kindOf } = terminalKinds(pid, rows, known);
-  return all.filter((r) => r.pid !== pid && r.pid !== cli && kindOf(r).kind === "other");
+  const index = indexProcesses(rows);
+  const { all, kindOf } = terminalKinds(pid, rows, known, index);
+  const helper = (r: ProcRow) =>
+    r.ppid === cli && CLI_HELPER.test(pathBase(programTokens(r.args)[0] ?? ""));
+  return all.filter(
+    (r) =>
+      r.pid !== pid &&
+      r.pid !== cli &&
+      kindOf(r).kind === "other" &&
+      !helper(r) &&
+      !isIdleShellFork(r, index),
+  );
 }

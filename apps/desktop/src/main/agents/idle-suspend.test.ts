@@ -150,6 +150,15 @@ describe("agentBusy", () => {
     expect(agentBusy(40, [cli, mcp], new Set([41]))).toBe(true);
   });
 
+  it("the CLI's own port (Claude Code listens on localhost) does not keep it", () => {
+    expect(agentBusy(40, [cli, mcp], new Set([40]))).toBe(false);
+    const shell = row(30, 1, "-zsh", { pgid: 30, tpgid: 31 });
+    const claude = row(31, 30, "claude", { pgid: 31, tpgid: 31 });
+    const server = row(32, 31, "node vite", { pgid: 31, tpgid: 31 });
+    expect(agentBusy(30, [shell, claude], new Set([31]))).toBe(false);
+    expect(agentBusy(30, [shell, claude, server], new Set([31, 32]))).toBe(true);
+  });
+
   it("a CLI missing from the table keeps it", () => {
     expect(agentBusy(40, [], new Set())).toBe(true);
   });
