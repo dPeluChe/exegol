@@ -10,6 +10,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `EXEGOL_DATA_DIR` runs a second Exegol beside the installed one with its own database, terminals, sockets and logs, leaving the CLI configs to the installed app (`docs/GUIDES/SIDE_INSTANCE.md`).
 - Render monitor (Command Palette > Start Render Monitor): every 30 s the log gets how long each part of the window took to render (sidebar, tab bar, status bar, each Dashboard view, each pane type), the pushes that reached it, long frames and terminal output. Region times need a test build.
 
 - Settings > General > Sessions: "Restart onto an updated CLI after idle" (30 minutes by default, Off available). A session whose CLI has a newer version installed (Claude Code updates itself) restarts in the same conversation once it has been idle that long, a few at a time and without a toast, so sessions you have not opened are current when you come back. Only sessions that resume their own conversation qualify; one on screen, working, waiting on you, with a typed draft or a queued message, Watch PR, in a pipeline, or with a server or job in its terminal is left alone

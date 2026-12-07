@@ -24,10 +24,11 @@ import {
   CLAUDE_IDLE_NOTIFICATIONS,
   CLAUDE_SESSION_READY_SOURCES,
 } from "@exegol/shared";
+import { EXEGOL_HOME, OWNS_USER_CONFIG } from "../lib/data-dir";
 import { logger } from "../lib/logger";
 import { renameSyncWithRetry } from "../lib/rename-retry";
 
-const EXEGOL_DIR = join(homedir(), ".exegol");
+const EXEGOL_DIR = EXEGOL_HOME;
 export const HOOKS_DIR = join(EXEGOL_DIR, "hooks");
 const EVENTS_DIR = join(EXEGOL_DIR, "events");
 /** Hook commands run in Git Bash on Windows: `C:/x/notify.sh` there, which Node also opens */
@@ -43,8 +44,11 @@ export function ensureAgentWrappers(): void {
     mkdirSync(HOOKS_DIR, { recursive: true });
     mkdirSync(EVENTS_DIR, { recursive: true });
     createNotifyScript();
-    mergeClaudeHooks();
-    mergeCodexHooks();
+    // Global hooks name this install's script: a side instance (EXEGOL_DATA_DIR) leaves them be
+    if (OWNS_USER_CONFIG) {
+      mergeClaudeHooks();
+      mergeCodexHooks();
+    }
     logger.info("[AgentWrappers] Agent wrappers initialized");
   } catch (err) {
     logger.error("[AgentWrappers] Failed to initialize:", err);
@@ -91,7 +95,7 @@ export function notifyScript(): string {
 # A session with its own hooks file gets its events from there ("agent"); a global entry an
 # older Exegol build wrote unguarded must not send them twice
 [ -n "$EXEGOL_HOOKS_FILE" ] && [ "$2" != "agent" ] && exit 0
-EVENT_DIR="$HOME/.exegol/events"
+EVENT_DIR="\${EXEGOL_DATA_DIR:-$HOME/.exegol}/events"
 mkdir -p "$EVENT_DIR"
 EVENT_TYPE="\${1:-unknown}"
 TS=$(date +%s)

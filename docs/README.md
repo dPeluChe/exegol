@@ -45,6 +45,7 @@
 | [GUIDES/FEATURES.md](./GUIDES/FEATURES.md) | Everything the app does, by area (the README keeps the highlights) |
 | [GUIDES/KEYBOARD_SHORTCUTS.md](./GUIDES/KEYBOARD_SHORTCUTS.md) | App and terminal shortcuts |
 | [GUIDES/RELEASE.md](./GUIDES/RELEASE.md) | Release & distribution guide |
+| [GUIDES/SIDE_INSTANCE.md](./GUIDES/SIDE_INSTANCE.md) | Run a second Exegol beside the installed one (`EXEGOL_DATA_DIR`) |
 | [GUIDES/DICTATION_BENCH.md](./GUIDES/DICTATION_BENCH.md) | Compare speech models on kept dictation recordings (dev script) |
 | [PROJECT_DEFINITION/README.md](./PROJECT_DEFINITION/README.md) | Vision + problem statement + document map |
 

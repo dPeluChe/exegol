@@ -5,6 +5,7 @@ import type { LocalSession } from "../history/types";
 import { renameSession } from "../inbox/threads";
 import { childEnv } from "../lib/child-env";
 import { commandShape } from "../lib/command-shape";
+import { DATA_DIR_OVERRIDE } from "../lib/data-dir";
 import { PermanentError } from "../lib/errors";
 import { logger } from "../lib/logger";
 import { loadLifecycleConfig } from "../lifecycle/loader";
@@ -273,6 +274,9 @@ export function buildPtyInvocation(
           // the shim's resolve chain, keeping siblings distinct.
           const set = (kv: string) => `-c ${quoteArg(kind, `mcp_servers.exegol.env.${kv}`)}`;
           fullCommand = `${fullCommand} ${set('ELECTRON_RUN_AS_NODE="1"')} ${set(`EXEGOL_MCP_TOKEN="${mcpToken}"`)}`;
+          if (DATA_DIR_OVERRIDE) {
+            fullCommand = `${fullCommand} ${set(`EXEGOL_DATA_DIR=${JSON.stringify(DATA_DIR_OVERRIDE)}`)}`;
+          }
         }
       }
     } catch (err) {
