@@ -116,8 +116,9 @@ export function SessionsSection({
                 When a newer version of a session&apos;s CLI is installed (Claude Code updates
                 itself), the session restarts in the same conversation once it has had no output and
                 no typing this long, so it is current when you come back. Never one on screen,
-                working, waiting on you, with a draft typed, Watch PR, in a pipeline, or with a
-                server or job running in its terminal
+                working, waiting on you, with a draft typed or a message queued, Watch PR, in a
+                pipeline, with a server or job running in its terminal, or whose CLI cannot resume
+                its conversation
               </span>
             </>
           }
