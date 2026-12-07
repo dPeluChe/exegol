@@ -129,7 +129,8 @@ app.whenReady().then(async () => {
   installAgentBrowser(getDb());
   registerGlobalHotkey(settings.globalHotkey, showMainWindow);
   installAppMenu(); // Custom menu overrides Cmd+W to close pane, not window
-  ensureCanonicalPaths(); // path resolution; required by some tRPC procedures
+  // ~/.agents/skills and the CLIs' links to it are shared: a side instance only reads them
+  if (OWNS_USER_CONFIG) ensureCanonicalPaths();
   installAgentCli();
   // Before any pane loads: a project's first page in its own partition finds its logins there.
   // Capped, so a slow cookie store never holds the window back
@@ -157,7 +158,7 @@ app.whenReady().then(async () => {
   (() => {
     try {
       if (OWNS_USER_CONFIG) relocateAppPaths(getDb());
-      ensureDefaultSkills();
+      if (OWNS_USER_CONFIG) ensureDefaultSkills();
       ensureShellWrappers();
       ensureShellIntegration();
       ensureAgentWrappers();
@@ -210,7 +211,8 @@ app.whenReady().then(async () => {
   getAgentManager().startShellPromotion(getDb());
   startPrWatch();
   getPipelineExecutor().recoverOnStartup(getDb());
-  initAutoUpdater(); // Deferred: check for updates after window shows
+  // electron-updater caches by app name, not userData: a side instance would share it
+  if (OWNS_USER_CONFIG) initAutoUpdater(); // Deferred: check for updates after window shows
   if (OWNS_USER_CONFIG) integrateAppImage(); // Linux AppImage: a menu entry so it can be found again
 
   // Dock click: a floating or settings window left open used to count as "a

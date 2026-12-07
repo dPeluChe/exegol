@@ -25,15 +25,21 @@ Under the folder you give:
 The side instance does not write these, so the installed app keeps working as before:
 
 - The global hook entries in `~/.claude/settings.json` and `~/.codex/hooks.json`.
-- The Exegol block in `~/.codex/config.toml`. Codex sessions in the side instance reach the MCP
-  server only when the installed app is a build that reads `EXEGOL_DATA_DIR` (its shim inherits
-  the variable from the session).
+- The Exegol block in `~/.codex/config.toml`. Codex sessions in the side instance get
+  `EXEGOL_DATA_DIR` through `-c`, so they reach the side instance's MCP server only when the
+  installed app's shim is a build that reads it.
 - The `exegol://` scheme, the move to Applications, the app location record, the Linux AppImage
   menu entry.
+- Updates: a side instance never checks or installs them (electron-updater keeps its download
+  cache by app name, so the two would share it).
+- `~/.agents/skills`, the default skills and the CLIs' links to that folder: read, not set up.
 
 Shared on purpose or by nature:
 
 - The CLIs' own state (`~/.claude`, `~/.codex`, sessions, logins) and the projects themselves.
+  Claude's folder trust in `~/.claude.json` is still written for the folders a session starts in.
+- Every session the side instance starts gets `EXEGOL_DATA_DIR` (absolute), so its hooks, MCP
+  shim and `exegol-agent` reach the side instance.
 - Project MCP files a spawn writes (`.mcp.json`, `opencode.json`, `.gemini/settings.json`, ...):
   the last app to spawn there names its own shim. Claude sessions are unaffected; they use a
   per-session config inside the data folder.
