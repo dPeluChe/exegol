@@ -19,6 +19,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Terminal toolbar: the branch chip holds where the session works (a session in the repo's own checkout tints it amber with a warning icon, the menu says why) and what its last turn changed: a file count beside the branch opens the diff right under the chip, with Undo turn, also reachable from the menu; the separate Repo root and "N files changed" chips are gone
 - Settings > Storage > Worktrees: "Clean the safe ones" lists the worktrees of closed sessions that are safe to remove (clean, only build output ignored, every commit on a remote) with their size, and what stays and why, before removing them; once a day a toast warns when those worktrees pass a size (5 GB by default, "Warn above" there, Off available)
 
+### Changed
+
+- Sidebar projects: open sessions show as a layout icon and a number with no badge, sessions in a turn as an amber activity icon with their count, and a session waiting on you as an orange question icon instead of a dot.
+
 ### Fixed
 
 - Idle restart and idle suspend skipped every Claude Code session as busy: Claude Code's own local port, the idle zsh forks shell plugins leave behind and Codex's own helpers counted as work in the terminal.
