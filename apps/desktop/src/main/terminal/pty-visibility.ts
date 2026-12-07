@@ -59,6 +59,11 @@ export function hasVisibleViewer(agentId: string): boolean {
   return showing === undefined || showing.size > 0;
 }
 
+/** A view reported it is on screen now (a session never mounted counts as not shown) */
+export function isShownNow(agentId: string): boolean {
+  return (viewers.get(agentId)?.size ?? 0) > 0;
+}
+
 export function noteOutputDropped(agentId: string): void {
   missedOutput.add(agentId);
 }

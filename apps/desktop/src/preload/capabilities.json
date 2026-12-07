@@ -487,6 +487,7 @@
     "projects:changed",
     "repo:commands-review",
     "commander:restart-session",
+    "agent:cli-idle-restart",
     "commander:alert",
     "commander:open",
     "commander:unread",
