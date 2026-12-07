@@ -8,6 +8,7 @@ import { useAgent } from "../../hooks/use-trpc";
 import { closeWithConfirm } from "../../lib/close-target";
 import { dispatchRefitTerminals } from "../../lib/dispatch-refit";
 import { canFloat, floatPane } from "../../lib/float-pane";
+import { PerfRegion } from "../../lib/perf-monitor";
 import { splitAndFocus, splitWithBrowser, splitWithTerminal } from "../../lib/split-terminal";
 import { trpcMutate } from "../../lib/trpc-client";
 import { isPaneAgentStale, useAgentStore } from "../../stores/agents";
@@ -337,70 +338,72 @@ export function WorkspacePane({ paneId, tabId }: WorkspacePaneProps) {
   }
 
   return (
-    <div
-      role="none"
-      data-pane-id={paneId}
-      className={cn(
-        "group/pane relative flex h-full flex-col",
-        isFocused ? "border-2 border-accent/40" : "border-2 border-transparent",
-      )}
-      onMouseDown={() => {
-        setFocusedPane(paneId);
-        // T155.3: activating an agent's pane clears its attention state
-        if (pane.agentId) useAgentStore.getState().setFocusedAgent(pane.agentId);
-      }}
-      {...dropHandlers}
-    >
-      {/* Tab merge drop indicator */}
-      {dropSide && (
-        <div
-          className={cn(
-            "pointer-events-none absolute z-20 bg-accent/20 border-2 border-accent/50 rounded transition-all",
-            DROP_INDICATOR[dropSide],
-          )}
-        />
-      )}
-      <PaneToolbar tabId={tabId} paneId={paneId} paneType={pane.type} isSplitPane={isSplitPane} />
-      <PaneContextMenu
-        tabId={tabId}
-        paneId={paneId}
-        paneType={pane.type}
-        agentId={pane.agentId}
-        isSplitPane={isSplitPane}
-        onSplit={(dir, newType) => {
-          if (newType !== "browser") {
-            splitAndFocus(tabId, paneId, dir, newType ?? "empty");
-            return;
-          }
-          splitWithBrowser(tabId, paneId, dir);
+    <PerfRegion id={`pane:${pane.type}`}>
+      <div
+        role="none"
+        data-pane-id={paneId}
+        className={cn(
+          "group/pane relative flex h-full flex-col",
+          isFocused ? "border-2 border-accent/40" : "border-2 border-transparent",
+        )}
+        onMouseDown={() => {
+          setFocusedPane(paneId);
+          // T155.3: activating an agent's pane clears its attention state
+          if (pane.agentId) useAgentStore.getState().setFocusedAgent(pane.agentId);
         }}
-        onSplitTerminal={() => void splitWithTerminal(tabId, paneId)}
-        onEqualize={() => useWorkspaceStore.getState().equalizeSplits(tabId)}
-        onFloat={
-          canFloat(pane)
-            ? () =>
-                floatPane(
-                  paneId,
-                  pane,
-                  paneProjectId,
-                  useWorkspaceStore.getState().markPaneFloating,
-                )
-            : undefined
-        }
-        onScreenshot={
-          pane.type === "browser"
-            ? () =>
-                window.dispatchEvent(
-                  new CustomEvent("exegol:screenshot-pane", { detail: { paneId } }),
-                )
-            : undefined
-        }
-        onClose={() => closeWithConfirm(closeTargetFor(getProjectState(), tabId, paneId, false))}
+        {...dropHandlers}
       >
-        <div className="flex-1 overflow-hidden">
-          <PaneBody pane={pane} paneId={paneId} isFloating={isFloating} />
-        </div>
-      </PaneContextMenu>
-    </div>
+        {/* Tab merge drop indicator */}
+        {dropSide && (
+          <div
+            className={cn(
+              "pointer-events-none absolute z-20 bg-accent/20 border-2 border-accent/50 rounded transition-all",
+              DROP_INDICATOR[dropSide],
+            )}
+          />
+        )}
+        <PaneToolbar tabId={tabId} paneId={paneId} paneType={pane.type} isSplitPane={isSplitPane} />
+        <PaneContextMenu
+          tabId={tabId}
+          paneId={paneId}
+          paneType={pane.type}
+          agentId={pane.agentId}
+          isSplitPane={isSplitPane}
+          onSplit={(dir, newType) => {
+            if (newType !== "browser") {
+              splitAndFocus(tabId, paneId, dir, newType ?? "empty");
+              return;
+            }
+            splitWithBrowser(tabId, paneId, dir);
+          }}
+          onSplitTerminal={() => void splitWithTerminal(tabId, paneId)}
+          onEqualize={() => useWorkspaceStore.getState().equalizeSplits(tabId)}
+          onFloat={
+            canFloat(pane)
+              ? () =>
+                  floatPane(
+                    paneId,
+                    pane,
+                    paneProjectId,
+                    useWorkspaceStore.getState().markPaneFloating,
+                  )
+              : undefined
+          }
+          onScreenshot={
+            pane.type === "browser"
+              ? () =>
+                  window.dispatchEvent(
+                    new CustomEvent("exegol:screenshot-pane", { detail: { paneId } }),
+                  )
+              : undefined
+          }
+          onClose={() => closeWithConfirm(closeTargetFor(getProjectState(), tabId, paneId, false))}
+        >
+          <div className="flex-1 overflow-hidden">
+            <PaneBody pane={pane} paneId={paneId} isFloating={isFloating} />
+          </div>
+        </PaneContextMenu>
+      </div>
+    </PerfRegion>
   );
 }

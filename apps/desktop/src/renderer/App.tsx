@@ -32,6 +32,7 @@ import { useFloatingPaneSync } from "./hooks/use-floating-pane-sync";
 import { useHotkeys } from "./hooks/use-hotkeys";
 import { useIdleSuspend } from "./hooks/use-idle-suspend";
 import { useInboxSync } from "./hooks/use-inbox";
+import { useMountEffect } from "./hooks/use-mount-effect";
 import { useNotesSync } from "./hooks/use-notes";
 import { usePanelessAgentSweep } from "./hooks/use-paneless-agent-sweep";
 import { usePreloadTerminalFont } from "./hooks/use-preload-terminal-font";
@@ -44,6 +45,7 @@ import { useProjectsSync } from "./hooks/use-trpc";
 import { useUpdateStatusSync } from "./hooks/use-update-status";
 import { useWatchFollow } from "./hooks/use-watch-follow";
 import { useWorktreesHeavy } from "./hooks/use-worktrees-heavy";
+import { PerfRegion, startPerfMonitor } from "./lib/perf-monitor";
 import { useAppStore } from "./stores/app";
 
 // Lazy: rarely-used surfaces are not needed on first paint.
@@ -96,6 +98,7 @@ function AppEffects() {
   useWorktreesHeavy();
   useWatchFollow();
   useStopClosedViews();
+  useMountEffect(startPerfMonitor);
   return null;
 }
 
@@ -109,7 +112,9 @@ export default function App() {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex h-screen w-screen flex-col bg-bg-primary">
-        <TitleBar />
+        <PerfRegion id="titlebar">
+          <TitleBar />
+        </PerfRegion>
         <WhatsNewAfterUpdate />
         <CliUpdatesNotice />
         <CloseConfirmHost />
@@ -121,7 +126,11 @@ export default function App() {
           {showWorkspace && (
             <div className="flex h-full">
               {/* Collapsed = icon rail, not gone */}
-              {sidebarCollapsed && <SidebarRail />}
+              {sidebarCollapsed && (
+                <PerfRegion id="sidebar">
+                  <SidebarRail />
+                </PerfRegion>
+              )}
               <PanelGroup
                 direction="horizontal"
                 autoSaveId="exegol-layout"
@@ -130,7 +139,9 @@ export default function App() {
                 {!sidebarCollapsed && (
                   <>
                     <Panel id="sidebar" order={1} defaultSize={20} minSize={10} maxSize={40}>
-                      <Sidebar />
+                      <PerfRegion id="sidebar">
+                        <Sidebar />
+                      </PerfRegion>
                     </Panel>
                     <PanelDivider />
                   </>
@@ -153,7 +164,9 @@ export default function App() {
           )}
         </div>
 
-        <StatusBar />
+        <PerfRegion id="statusbar">
+          <StatusBar />
+        </PerfRegion>
         <ToastStack />
         <PaneSwitcher />
         <TerminalFileWindow />
