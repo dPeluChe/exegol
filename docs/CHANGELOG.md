@@ -21,7 +21,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Sidebar projects: open sessions show as a layout icon and a number with no badge, sessions in a turn as an amber activity icon with their count, and a session waiting on you as an orange question icon instead of a dot.
+- Sidebar projects: open sessions show as a layout icon and a number with no badge, sessions in a turn as a green activity icon with their count, and a session waiting on you as an orange question icon instead of a dot.
 
 ### Fixed
 

@@ -220,7 +220,7 @@ export function ProjectItem({
       )}
       {workingCount > 0 && (
         <span
-          className="flex h-4 shrink-0 items-center gap-0.5 text-[10px] text-amber-400"
+          className="flex h-4 shrink-0 items-center gap-0.5 text-[10px] text-success"
           title={`${workingCount} working now`}
         >
           <Activity className="h-3 w-3" />
