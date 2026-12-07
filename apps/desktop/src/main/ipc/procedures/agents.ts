@@ -4,6 +4,7 @@ import { z } from "zod";
 import { saveActiveView } from "../../agents/active-view";
 import { isAgentAwaitingApproval } from "../../agents/agent-message-queue";
 import { folderExists } from "../../agents/auto-resume";
+import { suspendForIdleRestart } from "../../agents/cli-idle-restart-sweep";
 import { deskFacts } from "../../agents/desk-facts";
 import {
   FOLLOW_UP_MAX_CHARS,
@@ -153,6 +154,10 @@ export const agentRouter = router({
     await ctx.agentManager.stop(ctx.db, input.id);
     return getAgent(ctx.db, input.id);
   }),
+  /** Suspend for an idle restart only if main still finds it free: false leaves it running */
+  idleRestartSuspend: publicProcedure
+    .input(z.object({ id: z.string().max(128) }))
+    .mutation(({ ctx, input }) => suspendForIdleRestart(ctx.db, input.id)),
   /** Sessions the idle sweep leaves alone: pinned in Watching or with an unread attention item */
   setIdleExempt: publicProcedure
     .input(z.object({ agentIds: z.array(z.string().max(128)).max(500) }))

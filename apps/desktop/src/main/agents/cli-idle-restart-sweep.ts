@@ -1,5 +1,6 @@
 import { userInfo } from "node:os";
 import type Database from "libsql";
+import { setAgentSuspended } from "../db/queries/agents";
 import { getAppSettings } from "../db/queries/settings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
@@ -17,6 +18,7 @@ import { listFollowUps } from "./follow-up-queue";
 import { idleExemptReported } from "./idle-exempt";
 import { agentBusy, lastActiveAt } from "./idle-suspend";
 import { freshContext, type LiveRow, liveSessions } from "./idle-suspend-sweep";
+import { getAgentManager } from "./manager";
 import { getProviderRegistry } from "./registry";
 
 const SWEEP_MS = 3 * 60_000;
@@ -152,6 +154,23 @@ async function workInTerminal(
   const known = await knownClaudeServers(s.projectPath).catch(() => []);
   const { all, kindOf } = terminalKinds(pid, rows, known);
   return all.some((r) => r.pid !== pid && kindOf(r).kind === "other");
+}
+
+/** The renderer's suspend for an idle restart: rechecked and marked suspended with no await in
+ *  between, so neither the person nor the idle-suspend sweep can slip in after the check */
+export async function suspendForIdleRestart(db: Database.Database, id: string): Promise<boolean> {
+  const minutes = getAppSettings(db).cliIdleRestartMinutes;
+  const [row] = liveSessions(db, id);
+  if (!minutes || !row) return false;
+  const [status] = await cliUpdateStatus([row.cliType]);
+  const reason = stillReady(db, id, minutes, status);
+  if (reason !== null) {
+    logger.info(`[CliIdleRestart] ${id} ${row.cliType} -> skipped at suspend (${reason})`);
+    return false;
+  }
+  setAgentSuspended(db, id, Math.floor(Date.now() / 1000));
+  await getAgentManager().stop(db, id);
+  return true;
 }
 
 export function startCliIdleRestart(db: Database.Database): void {

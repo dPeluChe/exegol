@@ -10,9 +10,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { sessionWhere } from "../lib/agent-label";
 import { queryClient } from "../lib/query-client";
-import { suspendAgent } from "../lib/session-quiet";
+import { markSuspended, suspendAgent } from "../lib/session-quiet";
 import { runCommandBeside, runCommandInNewTab } from "../lib/spawn-shell";
-import { trpcInvoke } from "../lib/trpc-client";
+import { trpcInvoke, trpcMutate } from "../lib/trpc-client";
 import {
   type AgentState,
   findAgentPane,
@@ -193,7 +193,14 @@ export function useCliRestarts(): void {
       // Held from the suspend on: the ended pane must not offer to replace it meanwhile
       markResuming([agent.id], true);
       void (async () => {
-        if (LIVE_STATUSES.has(agent.status)) await suspendAgent(agent.id);
+        if (when === "idle") {
+          // Main rechecks at the stop itself: the person may have come back since its push
+          markSuspended(agent.id);
+          if (!(await trpcMutate<boolean>("agents.idleRestartSuspend", { id: agent.id }))) {
+            markSuspended(agent.id, false);
+            return;
+          }
+        } else if (LIVE_STATUSES.has(agent.status)) await suspendAgent(agent.id);
         await resume(agent, pane);
       })()
         .catch(toastError(`${sessionAndProject(agent)} did not restart`))
