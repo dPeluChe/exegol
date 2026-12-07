@@ -1,4 +1,4 @@
-import { BellDot, BellOff } from "lucide-react";
+import { BellDot, BellOff, MessageCircleQuestion } from "lucide-react";
 import { useGitHubOverview } from "../../hooks/use-trpc";
 import { needsYou } from "../../lib/agent-groups";
 import { isLiveSession } from "../../lib/sidebar-views";
@@ -31,7 +31,10 @@ export function ProjectSignals({ projectId }: { projectId: string }) {
       )}
       <GitHubCounts prs={overview?.prs ?? []} issues={overview?.issues ?? []} />
       {waiting && (
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" title="Needs you" />
+        <MessageCircleQuestion
+          className="h-3 w-3 shrink-0 text-orange-400"
+          aria-label="Needs you"
+        />
       )}
     </>
   );
