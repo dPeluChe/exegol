@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idleOnOldCli, type RestartContext, restartBlocker } from "./cli-idle-restart";
+import { cliJobs, idleOnOldCli, type RestartContext, restartBlocker } from "./cli-idle-restart";
 import type { IdleSession } from "./idle-suspend";
 
 const MIN = 60_000;
@@ -69,5 +69,41 @@ describe("restartBlocker", () => {
     expect(restartBlocker(session(), ctx({ questionOnScreen: () => true }))).toBe(
       "needs attention",
     );
+  });
+});
+
+describe("cliJobs", () => {
+  const row = (pid: number, ppid: number, args: string, tpgid?: number) => ({
+    pid,
+    ppid,
+    args,
+    tpgid,
+  });
+  // As measured live: zsh runs claude in the foreground (its tpgid), claude runs Exegol's bridge
+  const tree = [
+    row(100, 1, "/bin/zsh -l", 101),
+    row(101, 100, "claude --resume abc"),
+    row(102, 101, "/Applications/Exegol.app/Contents/MacOS/Exegol /x/exegol-mcp-shim-bin.js"),
+  ];
+
+  it("counts neither the CLI under its shell nor the bridge", () => {
+    expect(cliJobs(100, tree, [])).toEqual([]);
+  });
+
+  it("counts a job the CLI started, and another child of the shell", () => {
+    const more = [...tree, row(103, 101, "node server.js"), row(104, 100, "sleep 600")];
+    expect(
+      cliJobs(100, more, [])
+        ?.map((r) => r.pid)
+        .sort(),
+    ).toEqual([103, 104]);
+  });
+
+  it("cannot tell the CLI without a foreground leader under the shell", () => {
+    expect(cliJobs(100, [row(100, 1, "/bin/zsh -l", 0), ...tree.slice(1)], [])).toBeNull();
+  });
+
+  it("takes the PTY's process as the CLI when it is not a shell", () => {
+    expect(cliJobs(101, tree.slice(1), [])).toEqual([]);
   });
 });

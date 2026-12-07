@@ -7,13 +7,12 @@ import { logger } from "../lib/logger";
 import { knownClaudeServers } from "../mcp/claude-servers";
 import { cliUpdateStatus } from "../system/cli-versions";
 import { listTcpListeners } from "../system/ports";
-import { terminalKinds } from "../system/session-processes";
 import type { ProcRow } from "../system/shell-clis";
 import { readProcessTable } from "../system/shell-clis";
 import { getPtyHost } from "../terminal/pty-host";
 import { isShownNow } from "../terminal/pty-visibility";
 import { holdsDelivery, queuedFor } from "./agent-message-queue";
-import { idleOnOldCli, type RestartContext, restartBlocker } from "./cli-idle-restart";
+import { cliJobs, idleOnOldCli, type RestartContext, restartBlocker } from "./cli-idle-restart";
 import { listFollowUps } from "./follow-up-queue";
 import { idleExemptReported } from "./idle-exempt";
 import { agentBusy, lastActiveAt } from "./idle-suspend";
@@ -152,8 +151,7 @@ async function workInTerminal(
 ): Promise<boolean> {
   if (agentBusy(pid, rows, listening)) return true;
   const known = await knownClaudeServers(s.projectPath).catch(() => []);
-  const { all, kindOf } = terminalKinds(pid, rows, known);
-  return all.some((r) => r.pid !== pid && kindOf(r).kind === "other");
+  return (cliJobs(pid, rows, known)?.length ?? 1) > 0;
 }
 
 /** The renderer's suspend for an idle restart: rechecked and marked suspended with no await in
