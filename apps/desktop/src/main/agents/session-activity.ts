@@ -11,9 +11,14 @@ const personInputAt = new Map<string, number>();
  *  wrote (message-chain.ts). Several are kept: a shorter, newer one can outlast a longer one */
 const chainHops = new Map<string, readonly (readonly number[])[]>();
 const CHAINS_KEPT = 8;
-let persist: ((agentId: string, at: number) => void) | null = null;
+export type ActivityKind = "bytes" | "person";
+let persist: ((agentId: string, at: number, kind: ActivityKind) => void) | null = null;
+const PERSON_PERSIST_MS = 60_000;
+const personPersistedAt = new Map<string, number>();
 
-export function setActivityPersister(fn: (agentId: string, at: number) => void): void {
+export function setActivityPersister(
+  fn: (agentId: string, at: number, kind: ActivityKind) => void,
+): void {
   persist = fn;
 }
 
@@ -23,15 +28,24 @@ export function noteSessionActivity(agentId: string, kind: "input" | "output"): 
   if (!persist || now - (lastPersistedAt.get(agentId) ?? 0) < PERSIST_MS) return;
   lastPersistedAt.set(agentId, now);
   try {
-    persist?.(agentId, now);
+    persist?.(agentId, now, "bytes");
   } catch {
     /* DB closed during shutdown */
   }
 }
 
 export function notePersonInput(agentId: string): void {
-  personInputAt.set(agentId, Date.now());
+  const now = Date.now();
+  personInputAt.set(agentId, now);
   chainHops.delete(agentId);
+  // Persisted so an app restart (the PTY survives) does not read the session as idle for days
+  if (!persist || now - (personPersistedAt.get(agentId) ?? 0) < PERSON_PERSIST_MS) return;
+  personPersistedAt.set(agentId, now);
+  try {
+    persist(agentId, now, "person");
+  } catch {
+    /* DB closed during shutdown */
+  }
 }
 
 export function chainHopsOf(agentId: string, now = Date.now()): number[] {
@@ -51,6 +65,10 @@ export function noteChainHops(agentId: string, hops: readonly number[], now = Da
   chainHops.set(agentId, newestFirst.slice(0, CHAINS_KEPT));
 }
 
+export function lastPersonInputOf(agentId: string): number | undefined {
+  return personInputAt.get(agentId);
+}
+
 export function msSincePersonInput(agentId: string): number | null {
   const at = personInputAt.get(agentId);
   return at === undefined ? null : Date.now() - at;
@@ -61,7 +79,7 @@ export function lastInputOf(agentId: string): number | undefined {
 }
 
 export function pruneSessionActivity(live: ReadonlySet<string>): void {
-  for (const map of [lastInputAt, lastPersistedAt, personInputAt, chainHops]) {
+  for (const map of [lastInputAt, lastPersistedAt, personInputAt, personPersistedAt, chainHops]) {
     for (const id of map.keys()) if (!live.has(id)) map.delete(id);
   }
 }

@@ -38,6 +38,10 @@ export interface IdleContext {
   questionOnScreen: (id: string) => boolean;
   /** Last input or output main saw this run */
   activity: (id: string) => number | undefined;
+  /** The person's own keys or chat line this run (never Exegol's repaints or xterm's replies) */
+  personInput?: (id: string) => number | undefined;
+  /** Unsent text the person left in its prompt, however long ago */
+  draft?: (id: string) => boolean;
   since?: number;
 }
 
@@ -45,12 +49,29 @@ export interface IdleContext {
 export const isShellLike = (s: Pick<IdleSession, "cliType" | "launchedInShell" | "status">) =>
   s.cliType === "shell" || (s.launchedInShell && s.status === "idle");
 
-export function lastActiveAt(s: IdleSession, ctx: Pick<IdleContext, "activity" | "since">): number {
+/** CLIs whose every turn reaches Exegol (hooks): their clock is turns plus the person's input.
+ *  The rest may work with no status change, so any terminal byte still counts */
+export const TURN_CLOCK_CLIS: ReadonlySet<string> = new Set(["claude-code", "codex"]);
+
+// A CLI typed in a shell runs without Exegol's hooks: parser only
+export const usesTurnClock = (s: Pick<IdleSession, "cliType" | "launchedInShell">) =>
+  !s.launchedInShell && TURN_CLOCK_CLIS.has(s.cliType);
+
+export function lastActiveAt(
+  s: IdleSession,
+  ctx: Pick<IdleContext, "activity" | "since" | "personInput">,
+): number {
   const seen = ctx.activity(s.id) ?? 0;
   const started = s.startedAt * 1000;
   // A shell's status never moves: without a persisted time its clock starts with main
   if (isShellLike(s))
     return Math.max(seen, s.lastActivityAt ?? ctx.since ?? trackingSince, started);
+  // Raw bytes move whenever a pane mounts (repaint, xterm's replies): for these CLIs only turns
+  // and the person's own input count (last_activity_at holds only that for them)
+  if (usesTurnClock(s)) {
+    const person = ctx.personInput?.(s.id) ?? 0;
+    return Math.max(person, s.lastActivityAt ?? 0, s.statusChangedAt ?? 0, started);
+  }
   return Math.max(seen, s.lastActivityAt ?? 0, s.statusChangedAt ?? 0, started);
 }
 
@@ -70,6 +91,7 @@ export function idleVerdict(s: IdleSession, ctx: IdleContext): IdleVerdict | nul
   if (isShellLike(s)) return { kind: "shell", idleMs };
   if (s.status === "running" || s.status === "spawning") return skip("running");
   if (ctx.awaitingApproval(s.id) || ctx.questionOnScreen(s.id)) return skip("needs attention");
+  if (ctx.draft?.(s.id)) return skip("draft");
   return { kind: "agent", idleMs };
 }
 

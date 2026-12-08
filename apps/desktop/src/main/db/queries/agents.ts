@@ -96,8 +96,22 @@ export function listPrWatchedAgents(db: Database.Database): PrWatchedAgent[] {
     .all(...statuses) as unknown as PrWatchedAgent[];
 }
 
-export function setAgentLastActivity(db: Database.Database, id: string, at: number): void {
-  db.prepare("UPDATE agents SET last_activity_at = ? WHERE id = ?").run(at, id);
+/** `person`: the person's own input, kept for every row. Terminal bytes only where the idle clock
+ *  reads them: shells and CLIs outside the turn clock (`TURN_CLOCK_CLIS` in idle-suspend.ts) */
+export function setAgentLastActivity(
+  db: Database.Database,
+  id: string,
+  at: number,
+  person = false,
+): void {
+  if (person) {
+    db.prepare("UPDATE agents SET last_activity_at = ? WHERE id = ?").run(at, id);
+    return;
+  }
+  db.prepare(
+    `UPDATE agents SET last_activity_at = ? WHERE id = ?
+       AND (cli_type NOT IN ('claude-code', 'codex') OR launched_in_shell = 1)`,
+  ).run(at, id);
 }
 
 /** Shells are terminal tabs with nothing to keep: closing one deletes its row */
