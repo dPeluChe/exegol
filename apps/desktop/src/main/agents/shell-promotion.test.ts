@@ -42,7 +42,11 @@ describe("planShellTransitions", () => {
       { id: "s1", kind: "prompt" },
     ]);
     // Already at the prompt: no repeated transition
-    expect(planShellTransitions([agent], {}, parsing([]))).toEqual([]);
+    expect(planShellTransitions([{ ...agent, status: "idle" }], {}, parsing([]))).toEqual([]);
+    // Reattached at its prompt under another status: brought back to idle
+    expect(planShellTransitions([{ ...agent, status: "waiting_input" }], {}, parsing([]))).toEqual([
+      { id: "s1", kind: "prompt" },
+    ]);
   });
 
   it("switches to another CLI started in the same terminal, or the same one again", () => {
