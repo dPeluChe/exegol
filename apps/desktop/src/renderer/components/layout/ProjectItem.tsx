@@ -32,6 +32,7 @@ import {
   useSettings,
   useWorktrees,
 } from "../../hooks/use-trpc";
+import { sessionName } from "../../lib/agent-label";
 import { openInBrowser } from "../../lib/open-in-browser";
 import { openProjectInIde } from "../../lib/open-in-ide";
 import { switchSection } from "../../lib/switch-section";
@@ -39,6 +40,7 @@ import type { AgentState } from "../../stores/agents";
 import { useWorkspaceStore } from "../../stores/workspace";
 import { AgentLauncher } from "../agents/AgentLauncher";
 import { ConfirmDialog } from "../common/ConfirmDialog";
+import { CountTip } from "../common/CountTip";
 import { ProjectAvatar } from "../common/ProjectAvatar";
 import { AgentMiniCard, VISIBLE_STATUSES } from "./AgentMiniCard";
 import { BranchGroup } from "./BranchGroup";
@@ -155,9 +157,10 @@ export function ProjectItem({
   const pausedCount = live.filter((a) => a.suspended).length;
   const runningCount = live.length - pausedCount;
   // Working = in a turn now; the rest wait at their prompt and show nothing of their own
-  const workingCount = live.filter(
+  const working = live.filter(
     (a) => !a.suspended && a.cliType !== "shell" && a.activityLevel === "busy",
-  ).length;
+  );
+  const workingCount = working.length;
 
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(project.name);
@@ -219,22 +222,26 @@ export function ProjectItem({
         </span>
       )}
       {workingCount > 0 && (
-        <span
+        <CountTip
+          label={`${workingCount} working now`}
+          lines={working.map((a) => sessionName(a))}
           className="flex h-4 shrink-0 items-center gap-0.5 text-[10px] text-success"
-          title={`${workingCount} working now`}
         >
           <Activity className="h-3 w-3" />
           {workingCount}
-        </span>
+        </CountTip>
       )}
       {runningCount > 0 && (
-        <span
+        <CountTip
+          label={`${runningCount} open session${runningCount === 1 ? "" : "s"}`}
+          lines={live
+            .filter((a) => !a.suspended)
+            .map((a) => `${sessionName(a)}${a.activityLevel === "busy" ? " (working)" : ""}`)}
           className="flex h-4 shrink-0 items-center gap-0.5 text-[10px] text-text-muted"
-          title={`${runningCount} open session${runningCount === 1 ? "" : "s"}`}
         >
           <PanelsTopLeft className="h-3 w-3" />
           {runningCount}
-        </span>
+        </CountTip>
       )}
     </>
   );

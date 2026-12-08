@@ -1,56 +1,51 @@
 import type { GitHubOverview, GitHubRepoRef } from "@exegol/shared";
 import { CircleDot, GitPullRequest } from "lucide-react";
-import type { ReactNode } from "react";
-
-function Count({ title, tone, children }: { title: string; tone: string; children: ReactNode }) {
-  return (
-    <span
-      title={title}
-      className={`flex shrink-0 items-center gap-0.5 text-[9px] tabular-nums ${tone}`}
-    >
-      {children}
-    </span>
-  );
-}
+import { CountTip } from "./CountTip";
 
 const plural = (n: number, word: string) => `${n} open ${word}${n === 1 ? "" : "s"}`;
 
-/** One line per repo, only when a project has several behind the count */
-function perRepo(items: { repo: GitHubRepoRef }[]): string {
-  const counts = new Map<string, number>();
-  for (const { repo } of items) {
-    const name = repo.folder || repo.name;
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  if (counts.size < 2) return "";
-  return [...counts].map(([name, n]) => `\n${name}: ${n}`).join("");
+type Item = { repo: GitHubRepoRef; number: number; title: string };
+
+/** One line per item, its repo named when a project has several */
+function itemLines(items: Item[]): string[] {
+  const several = new Set(items.map((i) => i.repo.folder || i.repo.name)).size > 1;
+  return items.map(
+    (i) => `${several ? `${i.repo.folder || i.repo.name} ` : ""}#${i.number} ${i.title}`,
+  );
 }
+
+const TONE = "flex shrink-0 items-center gap-0.5 text-[9px] tabular-nums";
 
 /** GitHub's own marks: the pull request glyph for PRs, the circled dot for issues */
 export function GitHubCounts({
   prs,
   issues,
 }: {
-  prs: Pick<GitHubOverview["prs"][number], "ci" | "repo">[];
-  issues: Pick<GitHubOverview["issues"][number], "repo">[];
+  prs: Pick<GitHubOverview["prs"][number], "ci" | "repo" | "number" | "title">[];
+  issues: Pick<GitHubOverview["issues"][number], "repo" | "number" | "title">[];
 }) {
   const failing = prs.filter((pr) => pr.ci === "failing").length;
   return (
     <>
       {prs.length > 0 && (
-        <Count
-          title={`${plural(prs.length, "PR")}${failing > 0 ? `, ${failing} with CI failing` : ""}${perRepo(prs)}`}
-          tone={failing > 0 ? "text-error" : "text-text-muted"}
+        <CountTip
+          label={`${plural(prs.length, "PR")}${failing > 0 ? `, ${failing} with CI failing` : ""}`}
+          lines={itemLines(prs)}
+          className={`${TONE} ${failing > 0 ? "text-error" : "text-text-muted"}`}
         >
           <GitPullRequest className="h-2.5 w-2.5" aria-hidden="true" />
           {prs.length}
-        </Count>
+        </CountTip>
       )}
       {issues.length > 0 && (
-        <Count title={`${plural(issues.length, "issue")}${perRepo(issues)}`} tone="text-text-muted">
+        <CountTip
+          label={plural(issues.length, "issue")}
+          lines={itemLines(issues)}
+          className={`${TONE} text-text-muted`}
+        >
           <CircleDot className="h-2.5 w-2.5" aria-hidden="true" />
           {issues.length}
-        </Count>
+        </CountTip>
       )}
     </>
   );
