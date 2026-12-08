@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `[Stall]` lines also name IPC handlers by channel and the startup phases, and watch from the moment the app is ready; creating `~/.exegol/profile-startup` saves one CPU profile of the main process's first 15 s to `logs/startup.cpuprofile`
 - The log names the code that ran when Exegol's main process stopped answering for 100 ms or more (a check every 50 ms that came that late, or tracked code that ran that long), apart from the tasks only waiting then: `[Stall] main blocked Xms | ran: ... | waiting: ...`
 - Generative UI: an agent can show you a table (`ui_show` kind `table`): rows to compare, with none, one or many to pick and a note per row.
 - Sidebar projects: a faint green activity icon counts sessions at their prompt whose terminal still runs something of theirs (a dev server, a build, a background command); hovering lists each one with its program names.

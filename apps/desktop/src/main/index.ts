@@ -63,8 +63,10 @@ import { initAutoUpdater, stopAutoUpdater } from "./system/auto-updater";
 import { captureConsole } from "./system/console-capture";
 import { handleGpuProcessGone, startGpuWatch, stopGpuWatch } from "./system/gpu-watch";
 import { scheduleHousekeeping } from "./system/housekeeping";
+import { trackIpcHandlers } from "./system/ipc-tracking";
 import { backfillProjectIcons } from "./system/project-icons";
 import { startMetricsCollector, stopMetricsCollector } from "./system/resources";
+import { profileStartupIfAsked } from "./system/startup-profile";
 import { destroyTray, initTray } from "./system/tray";
 import { checkUpdateHealth } from "./system/update-health";
 import { startWorkGuard } from "./system/work-guard";
@@ -96,6 +98,9 @@ registerPreviewScheme();
 
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
+  profileStartupIfAsked();
+  trackIpcHandlers();
+  startStallWatch();
   startMark("appReady");
   checkUpdateHealth();
   // ─── Critical path: everything the window needs before first paint ──
@@ -149,7 +154,7 @@ app.whenReady().then(async () => {
   // ────────────────────────────────────────────────────────────────────
 
   // Show window FIRST (fast TTI), then everything else in background
-  createWindow();
+  trackTask("startup window", createWindow);
   warmShellPath();
   endMark("windowCreated");
   initTray();
@@ -160,7 +165,7 @@ app.whenReady().then(async () => {
     );
 
   // Background: non-blocking filesystem init (skills + wrappers)
-  (() => {
+  trackTask("startup files", () => {
     try {
       if (OWNS_USER_CONFIG) relocateAppPaths(getDb());
       if (OWNS_USER_CONFIG) ensureDefaultSkills();
@@ -172,16 +177,16 @@ app.whenReady().then(async () => {
     } catch (err) {
       logger.error("[Startup] FS init failed (non-fatal):", err);
     }
-  })();
+  });
 
   // Background: stale data cleanup (not needed before first paint)
-  cleanupStaleData();
+  trackTask("startup cleanup", cleanupStaleData);
   // Once: projects added before icons were kept get theirs (off the startup path)
   setTimeout(() => void backfillProjectIcons(getDb()).catch(() => {}), 5_000);
 
   // Background: sidecar connection + agent recovery (non-blocking). The scheduler waits for it:
   // stopping an interrupted run's agent needs its reattached PTY
-  void runStartupRecovery().finally(() => {
+  void trackTask("startup recovery", runStartupRecovery).finally(() => {
     getSchedulerEngine().start(getDb());
     scheduleHousekeeping(getDb());
     scheduleMergedWorktreeSweep(getDb());
@@ -211,7 +216,6 @@ app.whenReady().then(async () => {
   });
   startMetricsCollector();
   startSidecarHealthWatch(() => getPtyHost().getSidecarClient());
-  startStallWatch();
   startGpuWatch();
   getQueueExecutor().start(getDb());
   getAgentManager().startShellPromotion(getDb());
