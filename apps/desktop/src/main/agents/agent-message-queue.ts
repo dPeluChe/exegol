@@ -118,6 +118,11 @@ export function draftNote(agentId: string): string {
   return ` (${draft.length} char(s), ${Math.round((Date.now() - draft.at) / 1000)}s since the last one)`;
 }
 
+/** Text the person typed and never sent, however old: a restart or suspend would lose it */
+export function hasUnsentText(agentId: string): boolean {
+  return drafts.has(agentId);
+}
+
 function hasDraft(agentId: string): boolean {
   const draft = drafts.get(agentId);
   return !!draft && Date.now() - draft.at < DRAFT_HOLD_MS;

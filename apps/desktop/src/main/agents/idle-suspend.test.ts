@@ -47,15 +47,22 @@ describe("idleVerdict", () => {
     expect(idleVerdict(agent(), ctx({ days: 0 }))).toBeNull();
   });
 
-  it("an agent's clock is its turns and the person's input, not raw terminal bytes", () => {
+  it("a hooked CLI's clock is its turns and the person's input, persisted across a restart", () => {
     expect(idleVerdict(agent(), ctx({ personInput: () => NOW - DAY }))).toBeNull();
     expect(idleVerdict(agent({ statusChangedAt: NOW - DAY }), ctx())).toBeNull();
+    expect(idleVerdict(agent({ lastActivityAt: NOW - DAY }), ctx())).toBeNull();
     // A pane mounting repaints and xterm answers: bytes in both directions, no work
-    expect(
-      idleVerdict(agent({ lastActivityAt: NOW - DAY }), ctx({ activity: () => NOW })),
-    ).toMatchObject({
-      kind: "agent",
-    });
+    expect(idleVerdict(agent(), ctx({ activity: () => NOW }))).toMatchObject({ kind: "agent" });
+  });
+
+  it("a CLI with no turn signal, or typed in a shell, still counts any terminal byte", () => {
+    expect(idleVerdict(agent({ cliType: "aider" }), ctx({ activity: () => NOW - DAY }))).toBeNull();
+    const typed = agent({ launchedInShell: true });
+    expect(idleVerdict(typed, ctx({ activity: () => NOW - DAY }))).toBeNull();
+  });
+
+  it("unsent text in its prompt keeps it, however old", () => {
+    expect(idleVerdict(agent(), ctx({ draft: () => true }))).toMatchObject({ reason: "draft" });
   });
 
   it("skips working, watched, PR-watched, driven and waiting sessions", () => {

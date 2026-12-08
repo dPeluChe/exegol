@@ -14,7 +14,7 @@ import { logger } from "../lib/logger";
 import { listTcpListeners } from "../system/ports";
 import { type ProcRow, readProcessTable } from "../system/shell-clis";
 import { getPtyHost } from "../terminal/pty-host";
-import { isAgentAwaitingApproval } from "./agent-message-queue";
+import { hasUnsentText, isAgentAwaitingApproval } from "./agent-message-queue";
 import { msSinceAgentOutput } from "./agent-message-sweep";
 import { keepWorktreeOnExit } from "./agent-worktree-ops";
 import { idleExempt, idleExemptReported } from "./idle-exempt";
@@ -109,6 +109,7 @@ export function freshContext(days: number): IdleContext {
     awaitingApproval: isAgentAwaitingApproval,
     questionOnScreen: (id) => host.holdsEnter(id),
     personInput: lastPersonInputOf,
+    draft: hasUnsentText,
     activity: (id) => {
       const out = msSinceAgentOutput(id);
       const times = [lastInputOf(id), Number.isFinite(out) ? now - out : undefined];
@@ -242,7 +243,7 @@ export async function sweepIdleSessions(db: Database.Database): Promise<void> {
 
 export function startIdleSuspend(db: Database.Database): void {
   if (timer) return;
-  setActivityPersister((id, at) => setAgentLastActivity(db, id, at));
+  setActivityPersister((id, at, kind) => setAgentLastActivity(db, id, at, kind === "person"));
   timer = setInterval(() => {
     if (busy) return;
     busy = true;

@@ -11,7 +11,7 @@ import type { ProcRow } from "../system/shell-clis";
 import { readProcessTable } from "../system/shell-clis";
 import { getPtyHost } from "../terminal/pty-host";
 import { isShownNow } from "../terminal/pty-visibility";
-import { holdsDelivery, queuedFor } from "./agent-message-queue";
+import { hasUnsentText, holdsDelivery, queuedFor } from "./agent-message-queue";
 import { cliJobs, idleOnOldCli, type RestartContext, restartBlocker } from "./cli-idle-restart";
 import { listFollowUps } from "./follow-up-queue";
 import { idleExemptReported } from "./idle-exempt";
@@ -122,7 +122,11 @@ function restartContext(minutes: number): RestartContext {
     ...freshContext(0),
     minutes,
     shown: isShownNow,
-    holds: (id) => holdsDelivery(id) || queuedFor(id).length > 0 || listFollowUps(id).length > 0,
+    holds: (id) =>
+      holdsDelivery(id) ||
+      hasUnsentText(id) ||
+      queuedFor(id).length > 0 ||
+      listFollowUps(id).length > 0,
     resumable: (cliType) => !!registry.get(cliType)?.capabilities?.supportsResume,
   };
 }
