@@ -14,6 +14,7 @@ import { isCommander } from "../commander/home";
 import { listLiveAgentClis, listLiveAgentSessions } from "../db/queries/agent-live";
 import { findBlockingClaim } from "../db/queries/path-claims";
 import { getProject } from "../db/queries/projects";
+import { genUi } from "../gen-ui/tools";
 import { sessionLine } from "../inbox/session-line";
 import { isNamedPipe } from "../lib/ipc-endpoint";
 import { logger } from "../lib/logger";
@@ -57,8 +58,9 @@ let connectionSeq = 0;
 
 export function revokeAgentMcpToken(agentId: string): void {
   revokeToken(agentId);
-  // Its browser waits and "needs you" alerts die with it
+  // Its browser waits, "needs you" alerts and UI window die with it
   forgetBrowserAgent(agentId);
+  genUi.forget(agentId);
 }
 
 /** Per live agent: a shim is connected with its token, it has a token but no shim yet, or Exegol

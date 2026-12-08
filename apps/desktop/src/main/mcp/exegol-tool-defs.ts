@@ -12,6 +12,7 @@ import {
   isCommanderTool,
   PROJECT_ARG,
 } from "./commander-tool-defs";
+import { GEN_UI_TOOL_DEFS, GEN_UI_TOOLS } from "./gen-ui-tool-defs";
 import { INBOX_TOOL_DEFS, INBOX_TOOLS, isInboxTool } from "./inbox-tool-defs";
 import { isNotesTool, NOTES_TOOL_DEFS, NOTES_TOOLS } from "./notes-tool-defs";
 
@@ -30,6 +31,7 @@ export const EXEGOL_TOOL_NAMES = [
   "list_claims",
   ...INBOX_TOOLS,
   ...NOTES_TOOLS,
+  ...GEN_UI_TOOLS,
   ...COMMANDER_TOOLS,
   ...BROWSER_READ_TOOLS,
   ...BROWSER_WRITE_TOOLS,
@@ -54,6 +56,8 @@ export const NON_WRITE_TOOLS = new Set<ExegolToolName>([
   // Coordination too: a thread or a note changes nothing in the repo
   ...INBOX_TOOLS,
   ...NOTES_TOOLS,
+  // It only shows something to the person
+  ...GEN_UI_TOOLS,
   // The Commander's own: its session is the only caller they answer
   ...COMMANDER_TOOLS,
   ...BROWSER_READ_TOOLS,
@@ -62,6 +66,7 @@ export const NON_WRITE_TOOLS = new Set<ExegolToolName>([
 const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
   ...INBOX_TOOL_DEFS,
   ...NOTES_TOOL_DEFS,
+  ...GEN_UI_TOOL_DEFS,
   ...COMMANDER_TOOL_DEFS,
   {
     name: "agents_list",

@@ -61,7 +61,7 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T238 CI and release hardening: pinned actions, zizmor, Dependabot cooldown, CODEOWNERS, tag vs
   version check, dry-run release, signed update metadata (M)
 - T239 review per hunk before the agent writes (analysis first)
-- T240 generative UI through an MCP tool (exploration)
+- T240 generative UI: pilot built, Antonio tries it
 - T242 smaller ideas
 
 > **Docs to review before Wave 3 design** (merged with PR #82, pending review, Antonio 2026-08-11):
@@ -239,17 +239,14 @@ The CLIs write files themselves, so Exegol cannot hold a write the way an RPC ho
 - [ ] After the fact for every CLI: the turn diff (T142's chip) with per hunk revert and a comment
   sent to the session as one message
 
-### T240: Generative UI through an MCP tool (exploration) `added: 2026-12-07`
-**Priority**: P2 | **Effort**: exploration M | **Source**: their `gentle_ui`.
-An agent answers with a diagram, a table, a form or a board the person edits, and the edits go
-back to it in words. Any CLI with Exegol's MCP could call it.
-- [ ] Exploration: tool shape (`ui_show` with a kind and a JSON spec, validated in shared), where
-  it shows (a pane, Company chat, a floating card), which kinds first (diagram, table, checklist,
-  form), how edits return (a message through `agent_send`'s path, described in words), what is
-  kept (rebuilt from the call, or stored)
-- [ ] A spike: one kind (checklist or table) end to end with Claude Code
+### T240: Generative UI through an MCP tool `added: 2026-12-07`
+**Priority**: P2 | **Effort**: M per kind | **Source**: their `gentle_ui`.
+Pilot built (checklist and form in a floating window, `RESEARCH/GENERATIVE_UI_2026_12.md`).
+- [ ] Antonio tries the pilot with a Claude Code session; decide what follows from it
+- [ ] Table, then diagram
 - [ ] HTML kind only in a sandbox (no network, CSP, own partition), like the Files preview
-- [ ] Write the design in `RESEARCH/` and decide with Antonio
+- [ ] Keep shown UIs in the session's history (decide after the pilot)
+- [ ] A Company placement once its visual style is settled
 
 ### T242: Smaller ideas from gentle-shell-gpui `added: 2026-12-07`
 **Priority**: P3 | **Effort**: each S-M | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`.

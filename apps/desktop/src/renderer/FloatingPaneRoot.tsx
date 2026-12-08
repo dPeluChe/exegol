@@ -3,6 +3,7 @@ import { LoadingSpinner } from "./components/common";
 import { ToastStack } from "./components/common/ToastStack";
 import { FloatingBrowser } from "./FloatingBrowser";
 import { FloatingChat } from "./FloatingChat";
+import { FloatingGenUi } from "./FloatingGenUi";
 import { useTheme } from "./hooks/use-theme";
 import { useWindowCloseKeys } from "./hooks/use-window-close-keys";
 import { COMMANDER_CHAT_PANE } from "./lib/floating-chat";
@@ -16,7 +17,7 @@ const TerminalInstance = lazy(() =>
  * Parameters passed to the floating window via query string.
  * See `apps/desktop/src/main/windows/floating.ts#buildUrl`.
  */
-type FloatingType = "terminal" | "browser" | "chat";
+type FloatingType = "terminal" | "browser" | "chat" | "ui";
 
 interface FloatingParams {
   paneId: string;
@@ -85,6 +86,7 @@ export function FloatingPaneRoot() {
             speak={params.paneId === COMMANDER_CHAT_PANE}
           />
         )}
+        {params.type === "ui" && <FloatingGenUi />}
       </div>
       <ToastStack />
     </div>
