@@ -26,7 +26,7 @@ function resumeInput({ localSessionId, useWorktree, session }: SpawnForm) {
   return {};
 }
 
-function spawnInput(projectId: string, c: SpawnForm, resumeFolder?: string, keepName?: string) {
+function spawnInput(projectId: string, c: SpawnForm, resumeFolder?: string) {
   return {
     projectId,
     cliType: c.providerId as AgentCliType,
@@ -40,10 +40,7 @@ function spawnInput(projectId: string, c: SpawnForm, resumeFolder?: string, keep
     model: MODEL_LAUNCH[c.providerId] && c.model.trim() ? c.model.trim() : undefined,
     modelRoles: Object.keys(c.modelRoles).length > 0 ? c.modelRoles : undefined,
     // A resumed session keeps the name it has (the form shows it instead of the field)
-    name:
-      (!c.session && !c.localSessionId && c.name.trim()) ||
-      (c.session && c.session !== "last" ? undefined : keepName) ||
-      undefined,
+    name: (!c.session && !c.localSessionId && c.name.trim()) || undefined,
     cwdOverride: startFolder(c) ?? (c.session ? resumeFolder : undefined),
     ...resumeInput(c),
   };
@@ -105,7 +102,6 @@ export function useSpawnAgent({
   onSpawned,
   resumeFolder,
   replacing,
-  keepName,
 }: {
   projectId: string;
   targetPaneId?: string;
@@ -113,8 +109,6 @@ export function useSpawnAgent({
   resumeFolder?: string;
   /** The session the target pane must still show for the new one to take it */
   replacing?: string;
-  /** The name a session replacing a terminal carries on (a resumed one keeps its own) */
-  keepName?: string;
   onClose: () => void;
   onSpawned?: (agentId: string) => void;
 }) {
@@ -129,7 +123,7 @@ export function useSpawnAgent({
       try {
         const agent = await trpcMutate<Agent>(
           "agents.spawn",
-          spawnInput(projectId, form, resumeFolder, keepName),
+          spawnInput(projectId, form, resumeFolder),
         );
         addAgent(
           toAgentState(agent, {
@@ -169,7 +163,6 @@ export function useSpawnAgent({
       targetPaneId,
       resumeFolder,
       replacing,
-      keepName,
     ],
   );
 

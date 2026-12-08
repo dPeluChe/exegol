@@ -1,11 +1,11 @@
-import { deleteAgent } from "../hooks/use-delete-agent";
+import { deleteAgent, pendingStop } from "../hooks/use-delete-agent";
 import { setPaneIn } from "../hooks/use-resume-agent";
 import { useAgentStore } from "../stores/agents";
 import { useToastStore } from "../stores/toasts";
 import { useWorkspaceStore } from "../stores/workspace";
 import { handOver } from "./ended-session-actions";
 import { startOutcome } from "./launch-here";
-import { trpcInvoke } from "./trpc-client";
+import { trpcInvoke, trpcMutate } from "./trpc-client";
 
 /** At its prompt this long before main is asked whether anything on it waits on the person */
 const UP_HOLD_MS = 4_000;
@@ -46,8 +46,15 @@ export function handOverWhenUp(
     if (outcome === "gone" || !holds()) return;
     const agents = useAgentStore.getState().agents;
     if (outcome === "up") {
-      if (hereState(agents[sourceId]) === sourceState) handOver(sourceId, newId);
-      else
+      if (hereState(agents[sourceId]) === sourceState) {
+        const name = agents[sourceId]?.alias;
+        handOver(sourceId, newId);
+        // The terminal's name carries on once it stopped: two live sessions never share it
+        if (name)
+          pendingStop(sourceId)
+            .then(() => trpcMutate("agents.setAlias", { id: newId, alias: name }))
+            .catch(() => {});
+      } else
         useToastStore.getState().addToast({
           type: "info",
           title: "The terminal changed meanwhile, so it was kept",

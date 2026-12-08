@@ -27,7 +27,6 @@ export function PaneLaunchForm({
   note,
   resumeFolder,
   replacing,
-  keepName,
 }: {
   projectId: string;
   paneId: string;
@@ -46,8 +45,6 @@ export function PaneLaunchForm({
   resumeFolder?: string;
   /** The session this pane must still show for the new one to take it */
   replacing?: string;
-  /** The terminal's name, carried on by what replaces it */
-  keepName?: string;
 }) {
   const enabledProviders = useEnabledProviders();
   const form = useSpawnForm({
@@ -66,7 +63,6 @@ export function PaneLaunchForm({
     onSpawned,
     resumeFolder,
     replacing,
-    keepName,
   });
   const promptRef = useRef<HTMLTextAreaElement>(null);
   useMountEffect(() => promptRef.current?.focus());
