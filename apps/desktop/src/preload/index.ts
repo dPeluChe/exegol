@@ -171,6 +171,11 @@ contextBridge.exposeInMainWorld("api", {
     listen("repo:commands-review", callback),
   onCommanderAlert: (callback: (event: unknown) => void) => listen("commander:alert", callback),
   onCommanderOpen: (callback: (event: unknown) => void) => listen("commander:open", callback),
+  /** T240: an agent's checklist or form window opened or ended (main window) */
+  onGenUiNeedsYou: (callback: (event: unknown) => void) => listen("genui:needs-you", callback),
+  /** T240: its window asked to show the session it belongs to (main window) */
+  onGenUiFocusSession: (callback: (event: unknown) => void) =>
+    listen("genui:focus-session", callback),
   onCommanderUnread: (callback: (event: unknown) => void) => listen("commander:unread", callback),
   onCommanderRestart: (callback: (event: unknown) => void) =>
     listen("commander:restart-session", callback),
@@ -431,6 +436,19 @@ contextBridge.exposeInMainWorld("api", {
       safe.on("settings:changed", handler as never);
       return () => {
         safe.off("settings:changed", handler as never);
+      };
+    },
+  },
+  // T240: inside an agent's UI window (main answers only the window it opened)
+  genUi: {
+    get: () => safe.invoke("genui:get"),
+    answer: (id: string, answer: unknown) => safe.invoke("genui:answer", id, answer),
+    focusSession: () => safe.send("genui:focus"),
+    onChanged: (callback: () => void) => {
+      const handler = () => callback();
+      safe.on("genui:changed", handler as never);
+      return () => {
+        safe.off("genui:changed", handler as never);
       };
     },
   },

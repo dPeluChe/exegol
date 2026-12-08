@@ -35,6 +35,8 @@ const EXEGOL_INSTRUCTIONS = [
   "Notes keep what a later session should know that the code and docs cannot show: decisions, " +
     "reminders, what you tried. Read the ones that matter before you start, and save one with " +
     "note_write when something is clearly worth keeping.",
+  "To have the person pick from a list or fill in a few values, ui_show shows them a checklist " +
+    "or a form in a small window; their answer comes back to you.",
   "In read and plan mode you can open a new pane and read it, not act on it. Use " +
     "agents_list and agent_send to reach another agent, messages_list to read again what you " +
     "and other sessions wrote, and claim_paths before editing files others may touch.",

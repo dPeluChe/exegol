@@ -29,6 +29,7 @@ import {
 import { getAgent, listActiveAgents } from "../db/queries/agents";
 import { claimPaths, listProjectClaims, releasePaths } from "../db/queries/path-claims";
 import { getWorktreeByAgentId } from "../db/queries/worktrees";
+import { callGenUiTool } from "../gen-ui/tools";
 import { sameName, text } from "../lib/names";
 import { requestIdOf } from "../lib/request-idempotency";
 import { isPathInside, realpathSafeSync } from "../security/path-guard";
@@ -37,6 +38,7 @@ import { callInboxTool } from "./exegol-inbox-tools";
 import { callNotesTool } from "./exegol-notes-tools";
 import { type ExegolToolContext, ExegolToolError, type ExegolToolName } from "./exegol-protocol";
 import { EXEGOL_TOOL_NAMES, NON_WRITE_TOOLS } from "./exegol-tool-defs";
+import { isGenUiTool } from "./gen-ui-tool-defs";
 import { isInboxTool } from "./inbox-tool-defs";
 import { isNotesTool } from "./notes-tool-defs";
 import { toolArguments } from "./tool-arguments";
@@ -363,6 +365,7 @@ async function dispatch(
       : context;
   if (isInboxTool(toolName)) return callInboxTool(db, toolName, args, acting);
   if (isNotesTool(toolName)) return callNotesTool(db, toolName, args, acting);
+  if (isGenUiTool(toolName)) return callGenUiTool(db, toolName, args, context);
 
   // Single translation point: messaging throws AgentMessagingError (its own
   // JSON-RPC codes), which the socket layer surfaces to the agent verbatim.

@@ -1,0 +1,188 @@
+import { z } from "zod";
+
+/** T240: what an agent may show through `ui_show`. Agent text is data: rendered as plain text */
+export const GEN_UI_KINDS = ["checklist", "form"] as const;
+export type GenUiKind = (typeof GEN_UI_KINDS)[number];
+
+export const GEN_UI_LIMITS = {
+  title: 120,
+  label: 200,
+  note: 500,
+  id: 64,
+  items: 50,
+  fields: 20,
+  options: 30,
+  value: 2_000,
+  reason: 500,
+} as const;
+
+const id = z.string().trim().min(1).max(GEN_UI_LIMITS.id);
+const label = z.string().trim().min(1).max(GEN_UI_LIMITS.label);
+
+const checklistItem = z.object({
+  id,
+  label,
+  checked: z.boolean().optional(),
+  note: z.string().max(GEN_UI_LIMITS.note).optional(),
+});
+
+export const GEN_UI_FIELD_TYPES = ["text", "textarea", "select", "checkbox", "number"] as const;
+export type GenUiFieldType = (typeof GEN_UI_FIELD_TYPES)[number];
+
+const formField = z
+  .object({
+    id,
+    label,
+    type: z.enum(GEN_UI_FIELD_TYPES),
+    options: z.array(label).max(GEN_UI_LIMITS.options).optional(),
+    required: z.boolean().optional(),
+    default: z.union([z.string().max(GEN_UI_LIMITS.value), z.number(), z.boolean()]).optional(),
+  })
+  .refine((f) => f.type !== "select" || (f.options?.length ?? 0) > 0, {
+    message: "a select field needs options",
+  });
+
+const uniqueIds = (list: { id: string }[]) => new Set(list.map((x) => x.id)).size === list.length;
+
+export const genUiChecklistSpec = z.object({
+  items: z.array(checklistItem).min(1).max(GEN_UI_LIMITS.items).refine(uniqueIds, {
+    message: "item ids must be unique",
+  }),
+});
+
+export const genUiFormSpec = z.object({
+  fields: z.array(formField).min(1).max(GEN_UI_LIMITS.fields).refine(uniqueIds, {
+    message: "field ids must be unique",
+  }),
+});
+
+export const genUiRequest = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("checklist"),
+    title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
+    spec: genUiChecklistSpec,
+  }),
+  z.object({
+    kind: z.literal("form"),
+    title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
+    spec: genUiFormSpec,
+  }),
+]);
+export type GenUiRequest = z.infer<typeof genUiRequest>;
+export type GenUiChecklist = z.infer<typeof genUiChecklistSpec>;
+export type GenUiForm = z.infer<typeof genUiFormSpec>;
+
+/** What the floating window shows: the request plus who asked */
+export type GenUiView = GenUiRequest & {
+  id: string;
+  agentId: string;
+  projectId: string;
+  projectName: string;
+  sessionName: string;
+};
+
+export type GenUiValue = string | number | boolean;
+
+export const genUiAnswer = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("submit"),
+    checked: z.array(id).max(GEN_UI_LIMITS.items).optional(),
+    notes: z.record(z.string().max(GEN_UI_LIMITS.note)).optional(),
+    values: z
+      .record(z.union([z.string().max(GEN_UI_LIMITS.value), z.number(), z.boolean()]))
+      .optional(),
+  }),
+  z.object({
+    action: z.literal("dismiss"),
+    reason: z.string().max(GEN_UI_LIMITS.reason).optional(),
+  }),
+]);
+export type GenUiAnswer = z.infer<typeof genUiAnswer>;
+
+/** How a shown UI ended, as the agent reads it */
+export type GenUiOutcome =
+  | { status: "answered"; answer: Record<string, unknown>; text: string }
+  | { status: "dismissed"; reason?: string; text: string }
+  | { status: "closed" | "replaced" | "timed_out"; text: string };
+
+/** Only what the spec offers: unknown ids and missing required fields are refused */
+export function checkGenUiAnswer(req: GenUiRequest, answer: GenUiAnswer): string | null {
+  if (answer.action === "dismiss") return null;
+  if (req.kind === "checklist") {
+    const ids = new Set(req.spec.items.map((i) => i.id));
+    const unknown = [...(answer.checked ?? []), ...Object.keys(answer.notes ?? {})].find(
+      (x) => !ids.has(x),
+    );
+    return unknown ? `unknown item ${unknown}` : null;
+  }
+  const values = answer.values ?? {};
+  const fields = new Map(req.spec.fields.map((f) => [f.id, f]));
+  const unknown = Object.keys(values).find((k) => !fields.has(k));
+  if (unknown) return `unknown field ${unknown}`;
+  for (const f of req.spec.fields) {
+    const v = values[f.id];
+    const empty = v === undefined || v === "" || (f.type === "checkbox" && v === false);
+    if (f.required && empty) return `${f.id} is required`;
+    if (v === undefined) continue;
+    if (f.type === "number" && typeof v !== "number") return `${f.id} must be a number`;
+    if (f.type === "checkbox" && typeof v !== "boolean") return `${f.id} must be true or false`;
+    if (["text", "textarea", "select"].includes(f.type) && typeof v !== "string")
+      return `${f.id} must be text`;
+    if (f.type === "select" && !f.options?.includes(v as string)) return `${f.id}: not an option`;
+  }
+  return null;
+}
+
+const quoted = (s: string) => `"${s.replace(/\s+/g, " ").trim()}"`;
+
+/** The person's answer in words for the agent, plus its structured form */
+export function genUiOutcome(req: GenUiRequest, answer: GenUiAnswer): GenUiOutcome {
+  if (answer.action === "dismiss") {
+    const reason = answer.reason?.trim();
+    return {
+      status: "dismissed",
+      ...(reason ? { reason } : {}),
+      text: `The person dismissed ${quoted(req.title)}${reason ? ` saying: ${quoted(reason)}` : " without an answer"}.`,
+    };
+  }
+  if (req.kind === "checklist") {
+    const checked = new Set(answer.checked ?? []);
+    const picked = req.spec.items.filter((i) => checked.has(i.id));
+    const notes = Object.entries(answer.notes ?? {}).filter(([, n]) => n.trim());
+    const label = new Map(req.spec.items.map((i) => [i.id, i.label]));
+    const list = picked.map((i) => `${i.id} (${i.label})`).join(", ");
+    const noteText = notes.map(([k, n]) => `${k} (${label.get(k)}): ${quoted(n)}`).join("; ");
+    return {
+      status: "answered",
+      answer: { checked: picked.map((i) => i.id), notes: Object.fromEntries(notes) },
+      text:
+        `The person answered ${quoted(req.title)}: checked ${picked.length} of ${req.spec.items.length}` +
+        `${list ? `: ${list}` : ""}.${noteText ? ` Notes: ${noteText}.` : ""}`,
+    };
+  }
+  const values = answer.values ?? {};
+  const parts = req.spec.fields
+    .filter((f) => values[f.id] !== undefined)
+    .map((f) => {
+      const v = values[f.id];
+      return `${f.id} (${f.label}) = ${typeof v === "string" ? quoted(v) : String(v)}`;
+    });
+  return {
+    status: "answered",
+    answer: { values },
+    text: `The person filled in ${quoted(req.title)}: ${parts.length ? parts.join("; ") : "nothing"}.`,
+  };
+}
+
+export const genUiEnded = (
+  status: "closed" | "replaced" | "timed_out",
+  title: string,
+): GenUiOutcome => ({
+  status,
+  text:
+    status === "closed"
+      ? `The person closed ${quoted(title)} without answering.`
+      : status === "replaced"
+        ? `${quoted(title)} was replaced by a newer ui_show from this session.`
+        : `No answer to ${quoted(title)} in time; the window was closed.`,
+});

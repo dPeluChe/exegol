@@ -16,6 +16,7 @@ export * from "./dictation";
 export * from "./dictation-punctuation";
 export * from "./dictation-repeats";
 export * from "./diff-comment";
+export * from "./gen-ui";
 export * from "./github";
 export * from "./ide";
 export * from "./inbox";
