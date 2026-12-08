@@ -2,7 +2,7 @@ import { agentStatusSchema, SESSION_NAME_MAX } from "@exegol/shared";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { saveActiveView } from "../../agents/active-view";
-import { isAgentAwaitingApproval } from "../../agents/agent-message-queue";
+import { isAgentAwaitingApproval, needsUser } from "../../agents/agent-message-queue";
 import { folderExists } from "../../agents/auto-resume";
 import { suspendForIdleRestart } from "../../agents/cli-idle-restart-sweep";
 import { deskFacts } from "../../agents/desk-facts";
@@ -169,6 +169,11 @@ export const agentRouter = router({
   screenDialog: publicProcedure
     .input(z.object({ id: z.string() }))
     .query(({ input }) => getPtyHost().screenDialog(input.id)),
+  /** Something on the session waits on the person: a hook-reported approval or a dialog or gate
+   *  on its screen, whatever its notification settings */
+  needsUser: publicProcedure
+    .input(z.object({ id: z.string() }))
+    .query(({ input }) => needsUser(input.id)),
   /** A prompt with no numbered options on its screen: answered only in its terminal */
   screenGate: publicProcedure
     .input(z.object({ id: z.string() }))
