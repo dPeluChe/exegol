@@ -51,6 +51,10 @@ export function noteChainHops(agentId: string, hops: readonly number[], now = Da
   chainHops.set(agentId, newestFirst.slice(0, CHAINS_KEPT));
 }
 
+export function lastPersonInputOf(agentId: string): number | undefined {
+  return personInputAt.get(agentId);
+}
+
 export function msSincePersonInput(agentId: string): number | null {
   const at = personInputAt.get(agentId);
   return at === undefined ? null : Date.now() - at;

@@ -30,7 +30,12 @@ import {
 } from "./idle-suspend";
 import { getAgentManager } from "./manager";
 import { getProviderRegistry } from "./registry";
-import { lastInputOf, pruneSessionActivity, setActivityPersister } from "./session-activity";
+import {
+  lastInputOf,
+  lastPersonInputOf,
+  pruneSessionActivity,
+  setActivityPersister,
+} from "./session-activity";
 import { broadcastShellClosed, coreRust } from "./spawn-env";
 
 const SWEEP_MS = 10 * 60_000;
@@ -103,6 +108,7 @@ export function freshContext(days: number): IdleContext {
     exempt: idleExempt(),
     awaitingApproval: isAgentAwaitingApproval,
     questionOnScreen: (id) => host.holdsEnter(id),
+    personInput: lastPersonInputOf,
     activity: (id) => {
       const out = msSinceAgentOutput(id);
       const times = [lastInputOf(id), Number.isFinite(out) ? now - out : undefined];

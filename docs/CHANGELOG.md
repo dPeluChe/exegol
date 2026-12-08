@@ -25,6 +25,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Idle restart and idle suspend no longer restart an agent session's idle clock when its pane comes on screen: the repaint and the terminal's replies counted as activity. An agent's clock is now its turns and the person's own input.
 - Branch chip: a session that ended keeps its last turn's diff and Undo in its pane (the 50 most recently ended sessions), also on a detached HEAD; the branch diff says new files not yet added to git are not counted, and the chip reads as expanded while the branch diff it opened is shown.
 - Idle restart and idle suspend skipped every Claude Code session as busy: Claude Code's own local port, the idle zsh forks shell plugins leave behind and Codex's own helpers counted as work in the terminal.
 - Quitting with unsaved edits in a Files pane now asks first; before, only open agent sessions did, and the edits were lost.

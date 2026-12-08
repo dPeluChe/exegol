@@ -47,9 +47,15 @@ describe("idleVerdict", () => {
     expect(idleVerdict(agent(), ctx({ days: 0 }))).toBeNull();
   });
 
-  it("recent activity, this run or persisted before a restart, resets the clock", () => {
-    expect(idleVerdict(agent(), ctx({ activity: () => NOW - DAY }))).toBeNull();
-    expect(idleVerdict(agent({ lastActivityAt: NOW - DAY }), ctx())).toBeNull();
+  it("an agent's clock is its turns and the person's input, not raw terminal bytes", () => {
+    expect(idleVerdict(agent(), ctx({ personInput: () => NOW - DAY }))).toBeNull();
+    expect(idleVerdict(agent({ statusChangedAt: NOW - DAY }), ctx())).toBeNull();
+    // A pane mounting repaints and xterm answers: bytes in both directions, no work
+    expect(
+      idleVerdict(agent({ lastActivityAt: NOW - DAY }), ctx({ activity: () => NOW })),
+    ).toMatchObject({
+      kind: "agent",
+    });
   });
 
   it("skips working, watched, PR-watched, driven and waiting sessions", () => {

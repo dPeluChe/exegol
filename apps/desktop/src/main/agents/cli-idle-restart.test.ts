@@ -44,7 +44,7 @@ describe("idleOnOldCli", () => {
   });
 
   it("leaves it while recent, already current, Off, or a shell", () => {
-    expect(idleOnOldCli(session(), ctx({ activity: () => NOW - 5 * MIN }), newer)).toBeNull();
+    expect(idleOnOldCli(session(), ctx({ personInput: () => NOW - 5 * MIN }), newer)).toBeNull();
     expect(idleOnOldCli(session({ cliVersion: "2.1.337" }), ctx(), newer)).toBeNull();
     expect(idleOnOldCli(session(), ctx({ minutes: 0 }), newer)).toBeNull();
     expect(idleOnOldCli(session({ launchedInShell: true }), ctx(), newer)).toBeNull();

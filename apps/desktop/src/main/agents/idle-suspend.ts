@@ -38,6 +38,8 @@ export interface IdleContext {
   questionOnScreen: (id: string) => boolean;
   /** Last input or output main saw this run */
   activity: (id: string) => number | undefined;
+  /** The person's own keys or chat line this run (never Exegol's repaints or xterm's replies) */
+  personInput?: (id: string) => number | undefined;
   since?: number;
 }
 
@@ -45,13 +47,18 @@ export interface IdleContext {
 export const isShellLike = (s: Pick<IdleSession, "cliType" | "launchedInShell" | "status">) =>
   s.cliType === "shell" || (s.launchedInShell && s.status === "idle");
 
-export function lastActiveAt(s: IdleSession, ctx: Pick<IdleContext, "activity" | "since">): number {
+export function lastActiveAt(
+  s: IdleSession,
+  ctx: Pick<IdleContext, "activity" | "since" | "personInput">,
+): number {
   const seen = ctx.activity(s.id) ?? 0;
   const started = s.startedAt * 1000;
   // A shell's status never moves: without a persisted time its clock starts with main
   if (isShellLike(s))
     return Math.max(seen, s.lastActivityAt ?? ctx.since ?? trackingSince, started);
-  return Math.max(seen, s.lastActivityAt ?? 0, s.statusChangedAt ?? 0, started);
+  // Raw bytes move whenever a pane mounts (repaint, xterm's replies): an agent's clock is its
+  // turns (status changes) and the person's own input
+  return Math.max(ctx.personInput?.(s.id) ?? 0, s.statusChangedAt ?? 0, started);
 }
 
 export type IdleVerdict =

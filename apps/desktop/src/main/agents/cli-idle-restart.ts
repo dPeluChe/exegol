@@ -29,7 +29,7 @@ export interface RestartContext extends IdleContext {
 /** Idle long enough with a newer CLI installed than the one it runs. Pure; null: nothing to do */
 export function idleOnOldCli(
   s: IdleSession & { cliVersion: string | null },
-  ctx: Pick<RestartContext, "now" | "minutes" | "activity" | "since">,
+  ctx: Pick<RestartContext, "now" | "minutes" | "activity" | "since" | "personInput">,
   status: Pick<CliUpdateStatus, "installed" | "installedAt"> | undefined,
 ): number | null {
   if (ctx.minutes <= 0 || s.cliType === "shell" || s.launchedInShell) return null;
