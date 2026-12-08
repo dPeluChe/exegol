@@ -102,7 +102,7 @@ export async function endTurn(agentId: string, projectId: string, provider: stri
     const files = parseNumstat(
       await git(open.cwd, ["diff", "--numstat", "-z", "--no-renames", startTree, endTree]),
     );
-    // The agent exited while this ran: nothing left to show it on
+    // Forgotten while this ran (evicted after it ended): nothing left to show it on
     if (files.length === 0 || agents.get(agentId) !== entry) return;
     const snapshotSha = commitStepSnapshot(
       open.cwd,
@@ -149,11 +149,8 @@ export function forgetTurns(agentId: string): void {
 export function settleTurns(agentId: string): void {
   const entry = agents.get(agentId);
   if (!entry) return;
+  // Kept even with no turn yet: a Stop still being diffed records into it
   entry.open = null;
-  if (entry.turns.length === 0) {
-    agents.delete(agentId);
-    return;
-  }
   const at = ended.indexOf(agentId);
   if (at >= 0) ended.splice(at, 1);
   ended.push(agentId);

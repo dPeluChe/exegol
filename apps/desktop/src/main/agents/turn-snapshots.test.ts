@@ -166,6 +166,16 @@ describe("turn bookkeeping", () => {
     expect(latestTurn(`b${MAX_ENDED_AGENTS - 1}`).turn).not.toBeNull();
   });
 
+  it("a Stop still being diffed when the session ends is recorded", async () => {
+    mocks.trees.push("t0", "t1");
+    mocks.numstat = "1\t0\tx.ts\0";
+    startTurn("a1", "/repo");
+    const ending = endTurn("a1", "p1", "claude-code");
+    settleTurns("a1");
+    await ending;
+    expect(latestTurn("a1").turn?.turnIndex).toBe(1);
+  });
+
   it("undo is refused while a turn is open", async () => {
     await turn("t0", "t1");
     startTurn("a1", "/repo");
