@@ -1,7 +1,7 @@
 import { type AgentStatus, LIVE_STATUSES } from "@exegol/shared";
 import type Database from "libsql";
 import { setAgentFinalOutput } from "../db/queries/agent-history";
-import { getAgent, getAgentCwd } from "../db/queries/agents";
+import { AGENT_FOLDER_SQL, getAgent, getAgentCwd } from "../db/queries/agents";
 import { releasePaths } from "../db/queries/path-claims";
 import { broadcast } from "../lib/event-bus";
 import { createLogLimiter, suppressedNote } from "../lib/log-limiter";
@@ -275,14 +275,15 @@ export function createSpawnCallbacks(
           if (cwd) {
             // The config file is per-DIRECTORY: agents sharing a cwd share it.
             // Deleting on exit would strip a LIVE sibling's server entry and
-            // leave it with no MCP at all (live incident 2026-08-12).
+            // leave it with no MCP at all (live incident 2026-08-12). Its folder as a spawn
+            // set it: a sibling started in a subfolder counts there, not at the root
             const statuses = [...LIVE_STATUSES];
             const sibling = db
               .prepare(
                 `SELECT a.id FROM agents a
                  LEFT JOIN worktrees w ON w.id = a.worktree_id
                  JOIN projects p ON p.id = a.project_id
-                 WHERE COALESCE(w.path, p.path) = ?
+                 WHERE ${AGENT_FOLDER_SQL} = ?
                    AND a.id != ?
                    AND a.status IN (${statuses.map(() => "?").join(",")})
                  LIMIT 1`,
