@@ -16,7 +16,15 @@ export const GEN_UI_LIMITS = {
   reason: 500,
 } as const;
 
-const id = z.string().trim().min(1).max(GEN_UI_LIMITS.id);
+const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
+const id = z
+  .string()
+  .regex(/^[A-Za-z0-9_.-]{1,64}$/, "letters, digits, _ . - only")
+  .refine((v) => !RESERVED.has(v), "reserved name");
+
+/** Answers come as plain records: only their own keys count */
+const own = <T>(rec: Record<string, T>, key: string): T | undefined =>
+  Object.hasOwn(rec, key) ? rec[key] : undefined;
 const label = z.string().trim().min(1).max(GEN_UI_LIMITS.label);
 
 const checklistItem = z.object({
@@ -120,7 +128,7 @@ export function checkGenUiAnswer(req: GenUiRequest, answer: GenUiAnswer): string
   const unknown = Object.keys(values).find((k) => !fields.has(k));
   if (unknown) return `unknown field ${unknown}`;
   for (const f of req.spec.fields) {
-    const v = values[f.id];
+    const v = own(values, f.id);
     const empty = v === undefined || v === "" || (f.type === "checkbox" && v === false);
     if (f.required && empty) return `${f.id} is required`;
     if (v === undefined) continue;
@@ -162,9 +170,9 @@ export function genUiOutcome(req: GenUiRequest, answer: GenUiAnswer): GenUiOutco
   }
   const values = answer.values ?? {};
   const parts = req.spec.fields
-    .filter((f) => values[f.id] !== undefined)
+    .filter((f) => own(values, f.id) !== undefined)
     .map((f) => {
-      const v = values[f.id];
+      const v = own(values, f.id);
       return `${f.id} (${f.label}) = ${typeof v === "string" ? quoted(v) : String(v)}`;
     });
   return {
@@ -186,3 +194,16 @@ export const genUiEnded = (
         ? `${quoted(title)} was replaced by a newer ui_show from this session.`
         : `No answer to ${quoted(title)} in time; the window was closed.`,
 });
+
+/** Under the agent message ceiling (12,000) by construction: words only, cut with a pointer to
+ *  ui_wait, which returns the full answer and its JSON */
+export const GEN_UI_MESSAGE_MAX = 8_000;
+
+export function genUiMessage(id: string, outcome: GenUiOutcome, max = GEN_UI_MESSAGE_MAX): string {
+  const head = `Answer from the person to your ui_show ${id}: `;
+  const tail = ` Full answer as JSON: ui_wait with id ${id}.`;
+  const room = max - head.length - tail.length;
+  const body =
+    outcome.text.length > room ? `${outcome.text.slice(0, room - 7)} [cut]` : outcome.text;
+  return `${head}${body}${tail}`;
+}

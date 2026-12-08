@@ -2,27 +2,76 @@ import type { GenUiAnswer, GenUiChecklist, GenUiForm, GenUiValue, GenUiView } fr
 import { Button, Input } from "@exegol/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { LoadingSpinner } from "./components/common";
 import { useMountEffect } from "./hooks/use-mount-effect";
 
 const KEY = ["genui"];
 
-/** T240: an agent's checklist or form. Everything it sent is shown as plain text */
+/** T240: a project's window, a tab per session that asked. Agent text is shown as plain text */
 export function FloatingGenUi() {
   const queryClient = useQueryClient();
-  const { data: view, isLoading } = useQuery({ queryKey: KEY, queryFn: window.api.genUi.get });
+  const { data: views = [], isLoading } = useQuery({
+    queryKey: KEY,
+    queryFn: window.api.genUi.get,
+  });
+  const [picked, setPicked] = useState<string | null>(null);
   useMountEffect(() =>
     window.api.genUi.onChanged(() => void queryClient.invalidateQueries({ queryKey: KEY })),
   );
   if (isLoading) return <LoadingSpinner label="Loading..." className="h-full" />;
-  if (!view) {
+  // The newest tab unless the person picked one that is still open
+  const active = views.find((v) => v.id === picked) ?? views.at(-1);
+  if (!active) {
     return <p className="p-4 text-xs text-text-muted">Nothing to answer here anymore.</p>;
   }
-  return <GenUiBody key={view.id} view={view} />;
+  return (
+    <div className="flex h-full flex-col text-xs">
+      <div className="flex items-center gap-1 border-b border-border px-2 py-1 text-[10px]">
+        <div role="tablist" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+          {views.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              role="tab"
+              aria-selected={v.id === active.id}
+              onClick={() => setPicked(v.id)}
+              className={`shrink-0 truncate rounded px-2 py-0.5 ${
+                v.id === active.id
+                  ? "bg-white/10 text-text-primary"
+                  : "text-text-muted hover:bg-white/5 hover:text-text-secondary"
+              }`}
+            >
+              {v.sessionName}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => window.api.genUi.focusSession(active.id)}
+          className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-text-muted hover:bg-white/10 hover:text-text-primary"
+        >
+          <ExternalLink className="h-3 w-3" />
+          Show session
+        </button>
+      </div>
+      {/* Every tab stays mounted: a half-filled form survives switching tabs */}
+      {views.map((v) => (
+        <div
+          key={v.id}
+          role="tabpanel"
+          className={v.id === active.id ? "min-h-0 flex-1" : "hidden"}
+        >
+          <GenUiBody view={v} active={v.id === active.id} />
+        </div>
+      ))}
+    </div>
+  );
 }
 
-function GenUiBody({ view }: { view: GenUiView }) {
+function GenUiBody({ view, active }: { view: GenUiView; active: boolean }) {
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [checked, setChecked] = useState<Set<string>>(
     () =>
       new Set(
@@ -54,7 +103,7 @@ function GenUiBody({ view }: { view: GenUiView }) {
 
   useMountEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") void send({ action: "dismiss" });
+      if (e.key === "Escape" && activeRef.current) void send({ action: "dismiss" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -62,19 +111,6 @@ function GenUiBody({ view }: { view: GenUiView }) {
 
   return (
     <div className="flex h-full flex-col text-xs">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[10px] text-text-muted">
-        <span className="truncate">
-          {view.projectName} · {view.sessionName}
-        </span>
-        <button
-          type="button"
-          onClick={() => window.api.genUi.focusSession()}
-          className="ml-auto flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 hover:bg-white/10 hover:text-text-primary"
-        >
-          <ExternalLink className="h-3 w-3" />
-          Show session
-        </button>
-      </div>
       <p className="whitespace-pre-wrap break-words px-3 pt-3 text-sm font-medium text-text-primary">
         {view.title}
       </p>

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { checkGenUiAnswer, type GenUiRequest, genUiOutcome, genUiRequest } from "./gen-ui";
+import {
+  checkGenUiAnswer,
+  type GenUiRequest,
+  genUiMessage,
+  genUiOutcome,
+  genUiRequest,
+} from "./gen-ui";
 
 const checklist: GenUiRequest = {
   kind: "checklist",
@@ -58,6 +64,10 @@ describe("genUiRequest", () => {
     };
     expect(genUiRequest.safeParse(many).success).toBe(false);
     expect(genUiRequest.safeParse({ kind: "html", title: "t", spec: {} }).success).toBe(false);
+    for (const bad of ["constructor", "__proto__", "a b", ""]) {
+      const item = { kind: "checklist", title: "t", spec: { items: [{ id: bad, label: "x" }] } };
+      expect(genUiRequest.safeParse(item).success).toBe(false);
+    }
   });
 });
 
@@ -99,5 +109,16 @@ describe("genUiOutcome", () => {
     const no = genUiOutcome(form, { action: "dismiss", reason: "not now" });
     expect(no).toMatchObject({ status: "dismissed", reason: "not now" });
     expect(no.text).toContain('saying: "not now"');
+  });
+});
+
+describe("genUiMessage", () => {
+  it("stays under the cap with the full answer one ui_wait away", () => {
+    const long = { status: "closed" as const, text: "x".repeat(50_000) };
+    const msg = genUiMessage("ui_1234abcd", long);
+    expect(msg.length).toBeLessThanOrEqual(8_000);
+    expect(msg).toContain("[cut]");
+    expect(msg).toContain("ui_wait with id ui_1234abcd");
+    expect(genUiMessage("ui_1234abcd", { status: "closed", text: "short" })).toContain("short");
   });
 });

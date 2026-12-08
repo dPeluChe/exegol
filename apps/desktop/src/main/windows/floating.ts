@@ -31,6 +31,11 @@ export interface FloatingPaneConfig {
   inactive?: boolean;
 }
 
+/** An agent's UI windows (gen-ui/window.ts): their ids belong to main, never to the renderer */
+export const GEN_UI_PANE_PREFIX = "genui-";
+const mainOnly = (paneId: unknown) =>
+  typeof paneId !== "string" || paneId.startsWith(GEN_UI_PANE_PREFIX);
+
 const floatingWindows = new Map<string, BrowserWindow>();
 const chatAgents = new Map<string, string | undefined>();
 /** Pending "floating:closed" notifications buffered until renderer attaches listener, with the
@@ -169,11 +174,11 @@ export function floatingChatOf(agentId: string): WebContents | null {
 
 export function registerFloatingIpcHandlers(): void {
   ipcMain.handle("floating:open", (_event, config: FloatingPaneConfig) => {
-    // An agent's UI window is opened by main only (gen-ui/window.ts)
-    if (config?.type === "ui") return;
+    if (config?.type === "ui" || mainOnly(config?.paneId)) return;
     openFloatingPane(config);
   });
   ipcMain.handle("floating:close", (_event, paneId: string) => {
+    if (mainOnly(paneId)) return;
     closeFloatingPane(paneId);
   });
   // A floating browser reports the page it is on; its pane reopens there when it docks back

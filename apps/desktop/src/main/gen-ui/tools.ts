@@ -6,13 +6,13 @@ import { logger } from "../lib/logger";
 import type { ExegolToolContext } from "../mcp/exegol-protocol";
 import { ExegolToolError } from "../mcp/exegol-protocol";
 import type { GenUiToolName } from "../mcp/gen-ui-tool-defs";
-import { type GenUiEffects, GenUiRegistry } from "./state";
+import { GEN_UI_ID, type GenUiEffects, GenUiError, GenUiRegistry } from "./state";
 
 const noEffects: GenUiEffects = {
   show: () => {},
   close: () => {},
   needsYou: () => {},
-  deliver: () => {},
+  deliver: () => false,
 };
 let effects: GenUiEffects = noEffects;
 
@@ -33,7 +33,7 @@ const invalid = (msg: string) => new ExegolToolError(msg, -32602);
 function issues(error: { issues: { path: (string | number)[]; message: string }[] }): string {
   return error.issues
     .slice(0, 5)
-    .map((i) => `${i.path.join(".") || "input"}: ${i.message}`)
+    .map((i) => `${i.path.join(".") || "input"}: ${i.message}`.slice(0, 120))
     .join("; ");
 }
 
@@ -55,9 +55,11 @@ export async function callGenUiTool(
   ctx: ExegolToolContext,
 ): Promise<unknown> {
   if (tool === "ui_wait") {
-    const id = typeof args.id === "string" ? args.id : "";
-    const out = await genUi.wait(ctx.agentId, id).catch(() => {
-      throw invalid(`No UI ${id || "(no id)"} from this session. ui_show returns the id.`);
+    // Fixed wording: an id the agent made up never reaches the activity log
+    const id = typeof args.id === "string" && GEN_UI_ID.test(args.id) ? args.id : null;
+    if (!id) throw invalid("No such UI from this session. ui_show returns the id.");
+    const out = await genUi.wait(ctx.agentId, id).catch((err) => {
+      throw invalid(err instanceof GenUiError ? err.message : "That UI ended");
     });
     if (out) return ended(id, out);
     const view = genUi.current(ctx.agentId);

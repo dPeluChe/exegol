@@ -525,6 +525,7 @@
     "floating:page",
     "floating:closed",
     "genui:get",
+    "genui:waiting",
     "genui:answer",
     "genui:focus",
     "genui:changed",

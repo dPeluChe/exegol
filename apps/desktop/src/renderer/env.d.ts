@@ -149,12 +149,13 @@ interface Window {
       callback: (event: { agentId: string; projectId: string }) => void,
     ) => () => void;
     genUi: {
-      get: () => Promise<import("@exegol/shared").GenUiView | null>;
+      get: () => Promise<import("@exegol/shared").GenUiView[]>;
+      waiting: () => Promise<string[]>;
       answer: (
         id: string,
         answer: import("@exegol/shared").GenUiAnswer,
       ) => Promise<{ ok?: true; error?: string }>;
-      focusSession: () => void;
+      focusSession: (id: string) => void;
       onChanged: (callback: () => void) => () => void;
     };
     onCommanderUnread: (

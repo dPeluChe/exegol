@@ -439,11 +439,12 @@ contextBridge.exposeInMainWorld("api", {
       };
     },
   },
-  // T240: inside an agent's UI window (main answers only the window it opened)
+  // T240: inside a project's UI window (main answers only the window it opened)
   genUi: {
     get: () => safe.invoke("genui:get"),
+    waiting: () => safe.invoke("genui:waiting"),
     answer: (id: string, answer: unknown) => safe.invoke("genui:answer", id, answer),
-    focusSession: () => safe.send("genui:focus"),
+    focusSession: (id: string) => safe.send("genui:focus", id),
     onChanged: (callback: () => void) => {
       const handler = () => callback();
       safe.on("genui:changed", handler as never);
