@@ -4,6 +4,7 @@
 import { connect, type Socket } from "node:net";
 import { createFrameReader } from "../lib/frame-reader";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import {
   type JsonRpcMessage,
   type JsonRpcResponse,
@@ -257,7 +258,9 @@ export class SidecarClient {
       switch (msg.method) {
         case "session.data": {
           const p = msg.params as SessionDataNotification;
-          for (const cb of this.dataCallbacks) cb(p.id, p.data, p.seq);
+          trackTask("terminal output", () => {
+            for (const cb of this.dataCallbacks) cb(p.id, p.data, p.seq);
+          });
           break;
         }
         case "session.exit": {

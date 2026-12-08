@@ -7,6 +7,7 @@ import {
   updateQueueTaskStatus,
 } from "../db/queries/queue";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { getAgentManager } from "./manager";
 
 const DEFAULT_MAX_CONCURRENT = 3;
@@ -45,7 +46,7 @@ export class QueueExecutor {
     this.loadMaxConcurrent(db);
 
     this.pollTimer = setInterval(() => {
-      this.pollCycle().catch((err) => {
+      trackTask("queue poll", () => this.pollCycle()).catch((err) => {
         logger.error("[QueueExecutor] Poll cycle error:", err);
       });
     }, POLL_INTERVAL_MS);

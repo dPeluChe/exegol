@@ -4,6 +4,7 @@ import { setAgentSuspended } from "../db/queries/agents";
 import { getAppSettings } from "../db/queries/settings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { knownClaudeServers } from "../mcp/claude-servers";
 import { cliUpdateStatus } from "../system/cli-versions";
 import { listTcpListeners } from "../system/ports";
@@ -180,7 +181,7 @@ export function startCliIdleRestart(db: Database.Database): void {
   timer = setInterval(() => {
     if (busy) return;
     busy = true;
-    sweepCliIdleRestarts(db)
+    trackTask("cli idle restart", () => sweepCliIdleRestarts(db))
       .catch((err) => logger.warn("[CliIdleRestart] sweep failed:", err))
       .finally(() => {
         busy = false;

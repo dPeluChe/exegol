@@ -3,6 +3,7 @@ import { getJsonSetting, setJsonSetting } from "../db/queries/settings";
 import { importScannedTokenUsage } from "../db/queries/token-usage";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { isInside } from "../system/ports";
 import { checkAllBudgets } from "./budget-check";
 import { scanAllLogs } from "./log-parser";
@@ -91,7 +92,7 @@ export function onUsageChanged(db: Database.Database): void {
 
 export function scheduleUsageImport(db: Database.Database): void {
   const run = () =>
-    void runUsageImport(db)
+    trackTask("usage import", () => runUsageImport(db))
       .then(async ({ imported }) => {
         if (imported === 0) return;
         await new Promise((resolve) => setImmediate(resolve));

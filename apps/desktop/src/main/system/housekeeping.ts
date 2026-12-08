@@ -10,6 +10,7 @@ import { getAppSettings, getJsonSetting, setJsonSetting } from "../db/queries/se
 import { sweepRecordings } from "../dictation/recordings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { MCP_CONFIG_DIR } from "../mcp/exegol-mcp-config";
 import { MCP_TOKENS_DIR, tokenKeyFor } from "../mcp/exegol-mcp-token-file";
 import { heavyWorktrees } from "./worktree-cleanup";
@@ -173,7 +174,10 @@ export function scheduleHousekeeping(db: Database.Database): void {
       broadcast("storage:worktrees-heavy", heavy);
     }
   };
-  const safeRun = () => void run().catch((err) => logger.warn("[Housekeeping] sweep failed:", err));
+  const safeRun = () =>
+    void trackTask("housekeeping", run).catch((err) =>
+      logger.warn("[Housekeeping] sweep failed:", err),
+    );
   setTimeout(safeRun, START_DELAY_MS).unref?.();
   setInterval(safeRun, DAY_MS).unref?.();
 }
