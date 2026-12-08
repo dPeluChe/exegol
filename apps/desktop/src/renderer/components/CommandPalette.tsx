@@ -109,6 +109,11 @@ export function CommandPalette() {
     return groups;
   }, [filtered]);
 
+  // The keys walk the rows as shown: grouping moves a command away from its place in `filtered`
+  const shown = useMemo(() => grouped.flatMap((g) => g.items), [grouped]);
+  // Project results arrive after the query changed, so the index is kept inside what is shown now
+  const active = Math.max(0, Math.min(selectedIndex, shown.length - 1));
+
   // Reset selection when query changes
   // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally reset index when query changes
   useEffect(() => {
@@ -122,7 +127,7 @@ export function CommandPalette() {
     if (!list) return;
     const selected = list.querySelector("[data-selected=true]");
     if (selected) selected.scrollIntoView({ block: "nearest" });
-  }, [selectedIndex]);
+  }, [active]);
 
   // T96: Bang command — execute shell command when query starts with "!"
   const executeBangCommand = useCallback(
@@ -145,21 +150,21 @@ export function CommandPalette() {
     (e: React.KeyboardEvent) => {
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1));
+        setSelectedIndex(Math.max(0, Math.min(active + 1, shown.length - 1)));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setSelectedIndex((i) => Math.max(i - 1, 0));
+        setSelectedIndex(Math.max(active - 1, 0));
       } else if (e.key === "Enter") {
         e.preventDefault();
         // T96: Bang command — ! prefix executes as shell
         if (isBangCommand && query.length > 1) {
           executeBangCommand(query.slice(1).trim());
         } else {
-          filtered[selectedIndex]?.action();
+          shown[active]?.action();
         }
       }
     },
-    [filtered, selectedIndex, isBangCommand, query, executeBangCommand],
+    [shown, active, isBangCommand, query, executeBangCommand],
   );
 
   return (
@@ -240,7 +245,7 @@ export function CommandPalette() {
                   </div>
                   {group.items.map((cmd, i) => {
                     const idx = globalIndex + i;
-                    const isSelected = idx === selectedIndex;
+                    const isSelected = idx === active;
                     const Icon = cmd.icon;
                     return (
                       <button
@@ -253,7 +258,12 @@ export function CommandPalette() {
                           background: isSelected ? "var(--bg-hover)" : "transparent",
                         }}
                         onClick={() => cmd.action()}
-                        onMouseEnter={() => setSelectedIndex(idx)}
+                        // Not mouseenter: scrolling the selection into view slides rows under a still pointer
+                        onPointerMove={() => {
+                          if (idx !== active) setSelectedIndex(idx);
+                        }}
+                        // A row reached with Tab is the one Enter runs
+                        onFocus={() => setSelectedIndex(idx)}
                       >
                         <Icon className="h-4 w-4 shrink-0" style={{ color: "var(--text-muted)" }} />
                         <span className="flex-1 truncate">{cmd.label}</span>
