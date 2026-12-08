@@ -1,5 +1,6 @@
 import { type Agent, type AgentCliType, MODEL_LAUNCH } from "@exegol/shared";
 import { useCallback, useState } from "react";
+import { setPaneIn } from "../../hooks/use-resume-agent";
 import { focusNewPane } from "../../lib/pane-focus";
 import { switchSection } from "../../lib/switch-section";
 import { trpcMutate } from "../../lib/trpc-client";
@@ -66,17 +67,9 @@ export function resumedAgentId(form: Pick<SpawnForm, "session" | "localSessionId
 }
 
 // T95: Reuse focused empty pane, otherwise create a new tab. Returns the pane it landed in
-function placeInWorkspace(
-  agentId: string,
-  targetPaneId: string | undefined,
-  replacing: string | undefined,
-): string | null {
+function placeInWorkspace(agentId: string, targetPaneId: string | undefined): string | null {
   const store = useWorkspaceStore.getState();
   const freshPw = getProjectState();
-  // The pane it was meant to take moved on during the spawn: a new tab instead of overwriting it
-  if (targetPaneId && replacing && freshPw.panes[targetPaneId]?.agentId !== replacing) {
-    targetPaneId = undefined;
-  }
   const activeTab = freshPw.tabs.find((t) => t.id === freshPw.activeTabId);
   const focusedId = activeTab ? getFocusedOrFirstPaneId(activeTab) : null;
   let paneId = targetPaneId ?? null;
@@ -88,6 +81,17 @@ function placeInWorkspace(
   }
   if (paneId) store.updatePane(paneId, { type: "terminal", agentId });
   return paneId;
+}
+
+/** The pane of `projectId` that still shows `replacing` takes the new session; one that moved on
+ *  during the spawn is left alone, and the session opens in a new tab only in the project shown */
+function takePane(projectId: string, paneId: string, replacing: string, agentId: string) {
+  const pane = useWorkspaceStore.getState().projectWorkspaces[projectId]?.panes[paneId];
+  if (pane?.agentId === replacing && setPaneIn(projectId, paneId, { type: "terminal", agentId }))
+    return paneId;
+  return useWorkspaceStore.getState()._activeProjectId === projectId
+    ? placeInWorkspace(agentId, undefined)
+    : null;
 }
 
 /** Spawns the agent, registers it in the stores and shows it in a pane. */
@@ -129,12 +133,16 @@ export function useSpawnAgent({
         );
         createTerminal(agent.id);
         // A pinned session resumed from here keeps its Dashboard card (and its font)
-        const replaced = resumedAgentId(form);
+        // (a replacement moves it once the new session is up, `handOverWhenUp`)
+        const replaced = replacing ? null : resumedAgentId(form);
         if (replaced) useWatchStore.getState().replaceAgent(replaced, agent.id);
         setFocusedAgent(agent.id);
         // Switch to Agents section
         switchSection("agents");
-        const paneId = placeInWorkspace(agent.id, targetPaneId, replacing);
+        const paneId =
+          replacing && targetPaneId
+            ? takePane(projectId, targetPaneId, replacing, agent.id)
+            : placeInWorkspace(agent.id, targetPaneId);
         if (paneId) focusNewPane(paneId);
         onSpawned?.(agent.id);
         onClose();
