@@ -209,7 +209,9 @@ export async function handleRequest(
   }
 
   const params = req.params as ExegolToolCallParams;
-  const resolved = resolveContext(db, params.token, params.ppid, conn);
+  const resolved = trackTask("mcp identity", () =>
+    resolveContext(db, params.token, params.ppid, conn),
+  );
   if (!resolved.ok) {
     record({ kind: "error", tool: params.tool, detail: resolved.message });
     socket.write(

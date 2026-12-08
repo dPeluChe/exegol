@@ -80,7 +80,7 @@ export class SidecarClient {
         resolve();
       });
 
-      sock.on("data", (chunk: Buffer) => this.feed(chunk));
+      sock.on("data", (chunk: Buffer) => trackTask("sidecar frames", () => this.feed(chunk)));
 
       sock.on("close", () => {
         const wasConnected = this.connected;
@@ -258,9 +258,7 @@ export class SidecarClient {
       switch (msg.method) {
         case "session.data": {
           const p = msg.params as SessionDataNotification;
-          trackTask("terminal output", () => {
-            for (const cb of this.dataCallbacks) cb(p.id, p.data, p.seq);
-          });
+          for (const cb of this.dataCallbacks) cb(p.id, p.data, p.seq);
           break;
         }
         case "session.exit": {
