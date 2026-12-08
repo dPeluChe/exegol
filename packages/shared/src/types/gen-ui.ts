@@ -17,6 +17,8 @@ export const GEN_UI_LIMITS = {
   columns: 12,
   rows: 200,
   cell: 500,
+  /** All text in one spec: 200 rows of 12 full cells would be over a million characters */
+  total: 200_000,
 } as const;
 
 const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
@@ -103,23 +105,27 @@ export function genUiRowLabel(spec: GenUiTable, rowId: string): string {
   return text.length > 80 ? `${text.slice(0, 79)}…` : text;
 }
 
-export const genUiRequest = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("checklist"),
-    title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
-    spec: genUiChecklistSpec,
-  }),
-  z.object({
-    kind: z.literal("form"),
-    title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
-    spec: genUiFormSpec,
-  }),
-  z.object({
-    kind: z.literal("table"),
-    title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
-    spec: genUiTableSpec,
-  }),
-]);
+export const genUiRequest = z
+  .discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("checklist"),
+      title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
+      spec: genUiChecklistSpec,
+    }),
+    z.object({
+      kind: z.literal("form"),
+      title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
+      spec: genUiFormSpec,
+    }),
+    z.object({
+      kind: z.literal("table"),
+      title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
+      spec: genUiTableSpec,
+    }),
+  ])
+  .refine((r) => JSON.stringify(r.spec).length <= GEN_UI_LIMITS.total, {
+    message: `the spec is over ${GEN_UI_LIMITS.total} characters`,
+  });
 export type GenUiRequest = z.infer<typeof genUiRequest>;
 export type GenUiChecklist = z.infer<typeof genUiChecklistSpec>;
 export type GenUiForm = z.infer<typeof genUiFormSpec>;

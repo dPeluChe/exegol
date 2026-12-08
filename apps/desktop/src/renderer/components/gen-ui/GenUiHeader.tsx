@@ -1,7 +1,7 @@
 import type { GenUiView } from "@exegol/shared";
 import { cn } from "@exegol/ui";
 import { ExternalLink, X } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, KeyboardEvent } from "react";
 import { useProject } from "../../hooks/use-trpc";
 import { IS_MAC } from "../../lib/keymap";
 import { ProjectAvatar } from "../common/ProjectAvatar";
@@ -11,15 +11,42 @@ const NO_DRAG = { WebkitAppRegion: "no-drag" } as CSSProperties;
 
 /** Which project asks, big enough to read at a glance, and a pill per session that asked. The
  *  whole header moves the window; on macOS the traffic lights keep their corner */
+export const genUiTabId = (base: string, id: string) => `${base}-tab-${id}`;
+export const genUiPanelId = (base: string, id: string) => `${base}-panel-${id}`;
+
+const ARROWS: Record<string, (i: number, n: number) => number> = {
+  ArrowRight: (i, n) => (i + 1) % n,
+  ArrowLeft: (i, n) => (i - 1 + n) % n,
+  Home: () => 0,
+  End: (_, n) => n - 1,
+};
+
 export function GenUiHeader({
   views,
   active,
   onPick,
+  ids,
 }: {
   views: GenUiView[];
   active: GenUiView;
   onPick: (id: string) => void;
+  ids: string;
 }) {
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = ARROWS[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next =
+      views[
+        step(
+          views.findIndex((v) => v.id === active.id),
+          views.length,
+        )
+      ];
+    if (!next) return;
+    onPick(next.id);
+    document.getElementById(genUiTabId(ids, next.id))?.focus();
+  };
   const { data: project } = useProject(active.projectId);
   const color = project?.color ?? undefined;
   return (
@@ -45,13 +72,22 @@ export function GenUiHeader({
       </div>
       <div className="flex items-center gap-1.5 px-3 pb-2">
         <span className="shrink-0 text-[11px] text-text-muted">from</span>
-        <div role="tablist" className="flex min-w-0 flex-1 gap-1 overflow-x-auto" style={NO_DRAG}>
+        <div
+          role="tablist"
+          aria-label="Sessions asking"
+          onKeyDown={onTabKey}
+          className="flex min-w-0 flex-1 gap-1 overflow-x-auto"
+          style={NO_DRAG}
+        >
           {views.map((v) => (
             <button
               key={v.id}
               type="button"
               role="tab"
+              id={genUiTabId(ids, v.id)}
+              aria-controls={genUiPanelId(ids, v.id)}
               aria-selected={v.id === active.id}
+              tabIndex={v.id === active.id ? 0 : -1}
               onClick={() => onPick(v.id)}
               className={cn(
                 "shrink-0 truncate rounded-full px-2.5 py-0.5 text-[11px]",

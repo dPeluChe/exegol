@@ -64,7 +64,8 @@ function showTab(view: GenUiView): void {
     if (!mine || now.x !== mine.x || now.y !== mine.y)
       placedAt.set(projectId, { x: now.x, y: now.y });
   };
-  win.on("moved", notePlaced);
+  // "move", not "moved": Linux emits only "move"; main's own setBounds matches setByMain
+  win.on("move", notePlaced);
   win.on("close", notePlaced);
   // Closing the window closes every tab still in it
   win.on("closed", () => {
@@ -77,16 +78,19 @@ function showTab(view: GenUiView): void {
   });
 }
 
-/** The display Exegol's main window is on, or the one the UI window already sits on once placed */
-function workAreaFor(win: BrowserWindow, placed: boolean): Rectangle {
+/** The display Exegol's main window is on, or, once placed, the one the person put it on */
+function workAreaFor(at: Rectangle, placed: boolean): Rectangle {
   const main = getMainWindow();
-  const anchor = placed || !main || main.isDestroyed() ? win.getBounds() : main.getBounds();
+  const anchor = placed || !main || main.isDestroyed() ? at : main.getBounds();
   return screen.getDisplayMatching(anchor).workArea;
 }
 
+const sameBounds = (a: Rectangle, b: Rectangle) =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
 function place(win: BrowserWindow, wcId: number, projectId: string, from: Rectangle): void {
   const placed = placedAt.has(projectId);
-  const bounds = genUiBounds(from, from.height, workAreaFor(win, placed), placed);
+  const bounds = genUiBounds(from, from.height, workAreaFor(from, placed), placed);
   setByMain.set(wcId, bounds);
   win.setBounds(bounds);
 }
@@ -149,9 +153,10 @@ export function registerGenUiWindows(): void {
     if (!projectId || !win || typeof height !== "number" || !Number.isFinite(height)) return;
     const placed = placedAt.has(projectId);
     const current = win.getBounds();
-    const bounds = genUiBounds(current, height, workAreaFor(win, placed), placed);
-    if (bounds.height === current.height && bounds.x === current.x && bounds.y === current.y)
-      return;
+    // The page measures CSS px; the window is sized in DIPs, which differ under app zoom
+    const dips = height * event.sender.getZoomFactor();
+    const bounds = genUiBounds(current, dips, workAreaFor(current, placed), placed);
+    if (sameBounds(bounds, current)) return;
     setByMain.set(event.sender.id, bounds);
     win.setBounds(bounds);
   });

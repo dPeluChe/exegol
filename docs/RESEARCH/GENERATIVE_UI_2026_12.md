@@ -10,7 +10,7 @@ letters, digits and `_ . -`). Exegol shows it in a small always-on-top floating 
 project (floating type `ui`, `main/gen-ui/window.ts`, `renderer/FloatingGenUi.tsx`), titled with
 the project, with one tab per session that asked (its name) and Show session, which brings that
 session's pane up in the main window. Agents of one project share the window and never stack
-windows; other projects get their own. Every tab stays mounted, so a half-filled form survives a
+windows; other projects get their own. Only the shown tab mounts; the others keep their drafts, so a half-filled form survives a
 tab switch. Everything the agent sent is rendered as plain text: no HTML, no Markdown, no links.
 
 The person checks items (with a note each) or fills the fields, then Send, or Dismiss with an

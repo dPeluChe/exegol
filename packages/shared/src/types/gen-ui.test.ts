@@ -174,3 +174,15 @@ describe("table kind", () => {
     });
   });
 });
+
+describe("total size", () => {
+  it("refuses a spec whose text adds up past the cap, though each cell fits", () => {
+    const columns = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, label: `C${i}` }));
+    const cells = Object.fromEntries(columns.map((c) => [c.id, "x".repeat(500)]));
+    const rows = Array.from({ length: 200 }, (_, i) => ({ id: `r${i}`, cells }));
+    const big = { kind: "table", title: "Big", spec: { columns, rows } };
+    expect(genUiRequest.safeParse(big).success).toBe(false);
+    const small = { ...big, spec: { columns, rows: rows.slice(0, 20) } };
+    expect(genUiRequest.safeParse(small).success).toBe(true);
+  });
+});

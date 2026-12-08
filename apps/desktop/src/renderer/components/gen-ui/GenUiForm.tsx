@@ -1,6 +1,7 @@
 import type { GenUiForm, GenUiValue } from "@exegol/shared";
 import { GEN_UI_LIMITS } from "@exegol/shared";
 import { cn } from "@exegol/ui";
+import { useId } from "react";
 
 const FIELD =
   "w-full rounded-md border bg-bg-primary px-2.5 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none";
@@ -34,10 +35,12 @@ export function FormBody({
   showProblems: boolean;
   onChange: (id: string, v: GenUiValue) => void;
 }) {
+  // Two sessions' forms can share field ids; DOM ids must not
+  const prefix = useId();
   return (
     <div className="flex flex-col gap-3.5">
       {spec.fields.map((f) => {
-        const id = `genui-${f.id}`;
+        const id = `${prefix}-${f.id}`;
         const v = values[f.id];
         const problem = showProblems ? problems[f.id] : undefined;
         const border = problem ? "border-error" : "border-border";
