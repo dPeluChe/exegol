@@ -32,6 +32,9 @@ export function handOverWhenUp(
   if (!holds()) return;
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // One stretch at the prompt: an answer from an earlier stretch never hands over
+  let stretch = 0;
+  let asking = false;
   const atPrompt = () => startOutcome(useAgentStore.getState().agents[newId]?.status) === "up";
 
   const settle = (outcome: "up" | "ended" | "gone") => {
@@ -63,8 +66,12 @@ export function handOverWhenUp(
 
   const ask = async () => {
     timer = undefined;
+    const mine = stretch;
     if (settled || !atPrompt()) return;
+    asking = true;
     const waits = await trpcInvoke<boolean>("agents.needsUser", { id: newId }).catch(() => true);
+    if (mine !== stretch) return;
+    asking = false;
     if (settled || !atPrompt()) return;
     if (!waits) return settle("up");
     timer = setTimeout(ask, ASK_EVERY_MS);
@@ -76,11 +83,13 @@ export function handOverWhenUp(
     if (!agent) return settle("gone");
     if (startOutcome(agent.status) === "ended") return settle("ended");
     if (!atPrompt()) {
+      if (timer || asking) stretch++;
       clearTimeout(timer);
       timer = undefined;
+      asking = false;
       return;
     }
-    timer ??= setTimeout(ask, UP_HOLD_MS);
+    if (!timer && !asking) timer = setTimeout(ask, UP_HOLD_MS);
   };
   // No overall time limit: a CLI still starting or on a question keeps the terminal
   const unsubAgents = useAgentStore.subscribe(check);
