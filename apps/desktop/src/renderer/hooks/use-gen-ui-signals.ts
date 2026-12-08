@@ -8,10 +8,11 @@ const GEN_UI_PANE = "genui-";
 export function useGenUiSignals(): void {
   useMountEffect(() => {
     // Items persist; a UI that ended while this window was gone must not keep one
-    void window.api.genUi.waiting().then((open) => {
+    void window.api.genUi.waiting().then((waiting) => {
+      const open = new Set(waiting);
       const store = useAgentStore.getState();
       for (const item of Object.values(store.attentionItems)) {
-        if (item.paneId?.startsWith(GEN_UI_PANE) && !open.includes(item.agentId)) {
+        if (item.paneId?.startsWith(GEN_UI_PANE) && !open.has(item.agentId)) {
           store.dismissAttention(item.agentId);
         }
       }

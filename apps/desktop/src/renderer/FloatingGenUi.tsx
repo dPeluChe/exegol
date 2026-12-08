@@ -2,8 +2,9 @@ import type { GenUiAnswer, GenUiChecklist, GenUiForm, GenUiValue, GenUiView } fr
 import { Button, Input } from "@exegol/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { LoadingSpinner } from "./components/common";
+import { useLatest } from "./hooks/use-latest";
 import { useMountEffect } from "./hooks/use-mount-effect";
 
 const KEY = ["genui"];
@@ -70,8 +71,7 @@ export function FloatingGenUi() {
 }
 
 function GenUiBody({ view, active }: { view: GenUiView; active: boolean }) {
-  const activeRef = useRef(active);
-  activeRef.current = active;
+  const activeRef = useLatest(active);
   const [checked, setChecked] = useState<Set<string>>(
     () =>
       new Set(
