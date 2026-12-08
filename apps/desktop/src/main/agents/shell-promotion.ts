@@ -55,8 +55,7 @@ export function planShellTransitions(
       if (s.cliType !== cli || !isParsing(s.id)) {
         plan.push({ id: s.id, kind: "promote", cliType: cli as AgentCliType });
       }
-    } else if (s.launchedInShell && (isParsing(s.id) || s.status !== "idle")) {
-      // Not parsing yet not idle: a restart reattached it at its prompt under another status
+    } else if (s.launchedInShell && isParsing(s.id)) {
       plan.push({ id: s.id, kind: "prompt" });
     }
   }
