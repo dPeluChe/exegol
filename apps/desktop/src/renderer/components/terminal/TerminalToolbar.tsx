@@ -2,6 +2,7 @@ import { type AgentAccessMode, type IsolationMode, LIVE_STATUSES } from "@exegol
 import { cn } from "@exegol/ui";
 import {
   AlertCircle,
+  Bot,
   ExternalLink,
   FolderTree,
   Github,
@@ -11,6 +12,7 @@ import {
   TerminalSquare,
   X,
 } from "lucide-react";
+import { relaunchState } from "../../lib/launch-here";
 import { openInBrowser } from "../../lib/open-in-browser";
 import { trpcMutate } from "../../lib/trpc-client";
 import { AccessModeBadge } from "../common/AccessModeBadge";
@@ -47,6 +49,8 @@ interface TerminalToolbarProps {
   /** Files panel beside the terminal */
   filesOpen?: boolean;
   onToggleFiles?: () => void;
+  /** Opens the launcher over this terminal (a plain shell, or a CLI typed in one) */
+  onLaunchHere?: () => void;
 }
 
 export function TerminalToolbar({
@@ -63,6 +67,7 @@ export function TerminalToolbar({
   onOpenRepo,
   filesOpen,
   onToggleFiles,
+  onLaunchHere,
 }: TerminalToolbarProps) {
   return (
     // The pane's hover actions (float, split, close) sit over the right edge: a pane's toolbar
@@ -74,7 +79,20 @@ export function TerminalToolbar({
       )}
     >
       {paneId && <PaneDragHandle paneId={paneId} className="-mr-1 h-4 w-3.5 shrink-0" />}
-      {agent && agent.cliType !== "shell" && <SessionControls agent={agent} />}
+      {agent && agent.cliType !== "shell" && (
+        <SessionControls agent={agent} onLaunchHere={onLaunchHere} />
+      )}
+      {agent?.cliType === "shell" && onLaunchHere && (
+        <button
+          type="button"
+          onClick={onLaunchHere}
+          className="flex shrink-0 items-center gap-1 text-[9px] text-text-muted transition-colors hover:text-text-primary"
+          title="Launch an agent in this pane, in this terminal's folder, connected to Exegol (the terminal closes)"
+        >
+          <Bot className="h-2.5 w-2.5" />
+          <ChipLabel>Launch agent</ChipLabel>
+        </button>
+      )}
       {agent && agent.cliType !== "shell" && (
         <McpStatusIndicator agentId={agent.id} accessMode={accessMode} />
       )}
@@ -315,7 +333,14 @@ export function LiveStartOverlay({
 
 /** The session's own controls: its name, Watch, Mute/Suspend/Main while live, and Continue once a
  *  CLI typed in the terminal exited back to the shell prompt */
-function SessionControls({ agent }: { agent: QuietAgent }) {
+function SessionControls({
+  agent,
+  onLaunchHere,
+}: {
+  agent: QuietAgent;
+  onLaunchHere?: () => void;
+}) {
+  const relaunch = onLaunchHere ? relaunchState(agent) : "none";
   return (
     <>
       <SessionAlias agent={agent} textClassName="text-[10px]" />
@@ -341,6 +366,22 @@ function SessionControls({ agent }: { agent: QuietAgent }) {
         >
           <Play className="h-2.5 w-2.5" />
           Continue
+        </button>
+      )}
+      {relaunch !== "none" && (
+        <button
+          type="button"
+          disabled={relaunch === "exit-first"}
+          onClick={onLaunchHere}
+          className="flex shrink-0 items-center gap-1 rounded border border-amber-500/40 px-1 text-[9px] text-amber-300 hover:text-text-primary disabled:opacity-60"
+          title={
+            relaunch === "ready"
+              ? "Typed in the terminal, it runs without Exegol's MCP, hooks or its own identity: relaunch it here from the launcher, continuing its conversation"
+              : "Typed in the terminal, it runs without Exegol's MCP, hooks or its own identity. Exit it first, then relaunch it here connected"
+          }
+        >
+          <Bot className="h-2.5 w-2.5" />
+          <ChipLabel>{relaunch === "ready" ? "Relaunch connected" : "Not connected"}</ChipLabel>
         </button>
       )}
     </>

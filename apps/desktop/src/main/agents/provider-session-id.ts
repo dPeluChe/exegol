@@ -34,6 +34,6 @@ export function providerSessionId(
       : // No declared prefix: the id is the last word of the command either way.
         resumeCommand;
 
-  const id = rest.trim().split(/\s+/)[0];
+  const id = rest.trim().replace(/^=/, "").split(/\s+/)[0];
   return id ? id.replace(/^['"]|['"]$/g, "") : null;
 }

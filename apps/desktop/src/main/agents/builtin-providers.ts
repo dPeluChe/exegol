@@ -87,7 +87,8 @@ export const BUILTIN_PROVIDERS: AgentProvider[] = [
       supportsWorktree: true,
       supportsResume: true,
       resumeFlag: "--continue",
-      resumeCommandPattern: "agy --conversation ",
+      // No trailing space: agy prints `--conversation=<id>`, older builds `--conversation <id>`
+      resumeCommandPattern: "agy --conversation",
       supportsRPC: false,
       supportsVision: true,
       supportsPromptArg: true,

@@ -194,6 +194,11 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 
 ## Active Backlog
 
+### T244: Pane toolbars in a narrow pane `added: 2026-12-08`
+
+- [ ] Antonio, 2026-12-08: a browser pane a third of the window wide keeps back/forward, zoom, Fit pane, Ask agent and the icons at full width and the URL shrinks to "http://localh..."; the code (Files) pane's bar cuts the same way
+- [ ] Under a width, the less used controls move into a "more" menu and the URL keeps a minimum width; same rule for the Files bar (`components/workspace/BrowserPaneContent.tsx`, `PaneToolbar.tsx`)
+
 ### T237: Render cost: animations on their own layer, then what else to split `added: 2026-12-07`
 **Priority**: P1 | **Effort**: M-L | **Source**: `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md` (their
 `LiveLayer`, batched drain, append-only Markdown).
