@@ -445,6 +445,7 @@ contextBridge.exposeInMainWorld("api", {
     waiting: () => safe.invoke("genui:waiting"),
     answer: (id: string, answer: unknown) => safe.invoke("genui:answer", id, answer),
     focusSession: (id: string) => safe.send("genui:focus", id),
+    fit: (height: number) => safe.send("genui:fit", height),
     onChanged: (callback: () => void) => {
       const handler = () => callback();
       safe.on("genui:changed", handler as never);

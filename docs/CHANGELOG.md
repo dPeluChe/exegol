@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Generative UI: an agent can show you a table (`ui_show` kind `table`): rows to compare, with none, one or many to pick and a note per row.
 - Generative UI pilot: an agent can show you a checklist or a form (`ui_show`) in a small window over Exegol, one per project with a tab per session that asked; you check, fill, add notes or dismiss, and the answer goes back to it in words and as JSON. With `wait` it stops until you answer and the session shows as needing you.
 - Updates can be checked against Exegol's release signing key before they download, once releases are signed. If a new version fails to start twice, Exegol offers to download the version you had and does not fetch the failed one again by itself.
 - `EXEGOL_DATA_DIR` runs a second Exegol beside the installed one with its own database, terminals, sockets and logs, leaving the CLI configs to the installed app (`docs/GUIDES/SIDE_INSTANCE.md`).
@@ -22,6 +23,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The window an agent's checklist or form opens in now moves by its header, opens centered on the screen Exegol is on (where you drag it is kept for that project while Exegol runs), fits its height to what it holds, and says which project asks with its icon, color and name and which session in a pill. Checklist rows are cards with a note button, forms show required fields and keep Send off until they are filled, and Cmd+Enter (Ctrl+Enter off macOS) sends.
 - Sidebar projects: open sessions show as a layout icon and a number with no badge, sessions in a turn as a green activity icon with their count, and a session waiting on you as an orange question icon instead of a dot. Hovering a count lists what it counts: the sessions working or open by name, and each PR or issue with its number and title.
 
 ### Fixed

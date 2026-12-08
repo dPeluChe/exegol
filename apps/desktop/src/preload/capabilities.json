@@ -528,6 +528,7 @@
     "genui:waiting",
     "genui:answer",
     "genui:focus",
+    "genui:fit",
     "genui:changed",
     "genui:needs-you",
     "genui:focus-session",

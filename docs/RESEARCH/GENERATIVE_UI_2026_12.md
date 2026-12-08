@@ -1,6 +1,6 @@
 # Generative UI (T240): pilot
 
-December 2026. Status: pilot built, waiting for Antonio to try it. Kinds: checklist and form.
+December 2026. Status: pilot built and tried once; redesigned after that try. Kinds: checklist, form and table.
 
 ## What was built
 
@@ -49,9 +49,33 @@ request), and on load the main window drops items left from a UI that is no long
 
 Logs: kind, item count, wait and the outcome status. Never the title, items or answers.
 
-## Next, after the pilot
+## After the first live try (2026-12-08)
 
-- Table, then diagram; HTML only in a sandbox (no network, CSP, own partition), like the Files
+Antonio tried it on macOS: the window could not be moved, the generic floating title bar put
+"EXEGOL" under the traffic lights, the window was mostly empty, and it needed more design.
+
+- The `ui` window skips the generic title bar and draws its own header
+  (`components/gen-ui/GenUiHeader.tsx`): the whole header is the drag region (buttons and tabs
+  opt out), 76 px kept clear for the traffic lights on macOS, a 3 px band in the project's color,
+  its avatar (`ProjectAvatar`) and name in larger text, then "from" and a pill per session that
+  asked, with a count when there are several.
+- Placement (`main/gen-ui/bounds.ts`, `genUiBounds`, pure and tested): centered on the display
+  that holds Exegol's main window. Once the person drags it, that spot is kept per project while
+  the app runs (a move that does not match the bounds main last set is the person's). The page
+  measures its content with a `ResizeObserver` and sends `genui:fit`; main clamps the height to
+  220-720 px and the display's work area, keeping a placed window inside it.
+- Checklist rows are cards with hover and an accent checkbox; the note is an icon that opens a
+  box under the row; the footer counts "N of M selected". Forms put labels above fields, mark
+  required ones, and keep Send off with a hint while one is empty (errors show after a try).
+  Cmd+Enter (Ctrl+Enter off macOS) sends, Esc dismisses.
+- Kind `table`: `{ columns: [{ id, label, type?: text | number }], rows: [{ id, cells }],
+  select?: none | one | many }`, 12 columns, 200 rows, 500 characters a cell, cells only for
+  known columns. A sticky header, radio or checkbox per row, a note per row. The answer is the
+  selected row ids and notes, each row named by its first cell in the words the agent reads.
+
+## Next
+
+- Diagram; HTML only in a sandbox (no network, CSP, own partition), like the Files
   preview.
 - Keep shown UIs in the session's history, if the pilot says it is worth it.
 - A Company placement once its style is decided.

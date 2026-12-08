@@ -64,7 +64,8 @@ export function FloatingPaneRoot() {
 
   return (
     <div className="flex h-screen w-screen flex-col bg-bg-primary">
-      <FloatingTitleBar title={params.title} type={params.type} />
+      {/* An agent's UI draws its own header: which project asks, the sessions, the drag area */}
+      {params.type !== "ui" && <FloatingTitleBar title={params.title} type={params.type} />}
       <div className="flex-1 overflow-hidden">
         {params.type === "terminal" && params.agentId && (
           <Suspense fallback={<LoadingSpinner label="Loading terminal..." className="h-full" />}>

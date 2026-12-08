@@ -122,3 +122,55 @@ describe("genUiMessage", () => {
     expect(genUiMessage("ui_1234abcd", { status: "closed", text: "short" })).toContain("short");
   });
 });
+
+describe("table kind", () => {
+  const table: GenUiRequest = {
+    kind: "table",
+    title: "Which PRs?",
+    spec: {
+      columns: [
+        { id: "pr", label: "PR" },
+        { id: "ci", label: "CI" },
+      ],
+      rows: [
+        { id: "r1", cells: { pr: "Fix login", ci: "green" } },
+        { id: "r2", cells: { pr: "Docs", ci: "red" } },
+      ],
+      select: "many",
+    },
+  };
+
+  it("refuses a cell for a column that does not exist and too many columns", () => {
+    const bad = { ...table, spec: { ...table.spec, rows: [{ id: "x", cells: { nope: 1 } }] } };
+    expect(genUiRequest.safeParse(bad).success).toBe(false);
+    const columns = Array.from({ length: 13 }, (_, i) => ({ id: `c${i}`, label: `C${i}` }));
+    const wide = { ...table, spec: { columns, rows: [{ id: "x", cells: {} }] } };
+    expect(genUiRequest.safeParse(wide).success).toBe(false);
+    expect(genUiRequest.safeParse(table).success).toBe(true);
+  });
+
+  it("holds the selection to what the table allows", () => {
+    expect(checkGenUiAnswer(table, { action: "submit", checked: ["r1", "r2"] })).toBeNull();
+    expect(checkGenUiAnswer(table, { action: "submit", checked: ["zz"] })).toMatch(/unknown row/);
+    const one = { ...table, spec: { ...table.spec, select: "one" as const } };
+    expect(checkGenUiAnswer(one, { action: "submit", checked: ["r1", "r2"] })).toMatch(/one/);
+    const none = { ...table, spec: { ...table.spec, select: undefined } };
+    expect(checkGenUiAnswer(none, { action: "submit", checked: ["r1"] })).toMatch(/no selection/);
+    expect(checkGenUiAnswer(none, { action: "submit", notes: { r2: "why red?" } })).toBeNull();
+  });
+
+  it("names the rows by their first cell in the words the agent reads", () => {
+    const out = genUiOutcome(table, {
+      action: "submit",
+      checked: ["r2"],
+      notes: { r1: "later" },
+    });
+    expect(out.text).toBe(
+      'The person answered "Which PRs?": selected 1 of 2 rows: r2 (Docs). Notes: r1 (Fix login): "later".',
+    );
+    expect(out.status === "answered" && out.answer).toEqual({
+      selected: ["r2"],
+      notes: { r1: "later" },
+    });
+  });
+});

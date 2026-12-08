@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** T240: what an agent may show through `ui_show`. Agent text is data: rendered as plain text */
-export const GEN_UI_KINDS = ["checklist", "form"] as const;
+export const GEN_UI_KINDS = ["checklist", "form", "table"] as const;
 export type GenUiKind = (typeof GEN_UI_KINDS)[number];
 
 export const GEN_UI_LIMITS = {
@@ -14,6 +14,9 @@ export const GEN_UI_LIMITS = {
   options: 30,
   value: 2_000,
   reason: 500,
+  columns: 12,
+  rows: 200,
+  cell: 500,
 } as const;
 
 const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
@@ -64,6 +67,42 @@ export const genUiFormSpec = z.object({
   }),
 });
 
+export const GEN_UI_TABLE_SELECT = ["none", "one", "many"] as const;
+export type GenUiTableSelect = (typeof GEN_UI_TABLE_SELECT)[number];
+
+const tableColumn = z.object({ id, label, type: z.enum(["text", "number"]).optional() });
+const tableRow = z.object({
+  id,
+  cells: z.record(z.union([z.string().max(GEN_UI_LIMITS.cell), z.number()])),
+});
+
+export const genUiTableSpec = z
+  .object({
+    columns: z.array(tableColumn).min(1).max(GEN_UI_LIMITS.columns).refine(uniqueIds, {
+      message: "column ids must be unique",
+    }),
+    rows: z.array(tableRow).min(1).max(GEN_UI_LIMITS.rows).refine(uniqueIds, {
+      message: "row ids must be unique",
+    }),
+    select: z.enum(GEN_UI_TABLE_SELECT).optional(),
+  })
+  .refine(
+    (t) => {
+      const cols = new Set(t.columns.map((c) => c.id));
+      return t.rows.every((r) => Object.keys(r.cells).every((k) => cols.has(k)));
+    },
+    { message: "a cell names a column that does not exist" },
+  );
+
+/** What a row is called in words: its first column's value, short */
+export function genUiRowLabel(spec: GenUiTable, rowId: string): string {
+  const row = spec.rows.find((r) => r.id === rowId);
+  const first = spec.columns[0];
+  const v = row && first ? own(row.cells, first.id) : undefined;
+  const text = v === undefined ? "" : String(v).replace(/\s+/g, " ").trim();
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+}
+
 export const genUiRequest = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("checklist"),
@@ -75,10 +114,16 @@ export const genUiRequest = z.discriminatedUnion("kind", [
     title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
     spec: genUiFormSpec,
   }),
+  z.object({
+    kind: z.literal("table"),
+    title: z.string().trim().min(1).max(GEN_UI_LIMITS.title),
+    spec: genUiTableSpec,
+  }),
 ]);
 export type GenUiRequest = z.infer<typeof genUiRequest>;
 export type GenUiChecklist = z.infer<typeof genUiChecklistSpec>;
 export type GenUiForm = z.infer<typeof genUiFormSpec>;
+export type GenUiTable = z.infer<typeof genUiTableSpec>;
 
 /** What the floating window shows: the request plus who asked */
 export type GenUiView = GenUiRequest & {
@@ -94,7 +139,7 @@ export type GenUiValue = string | number | boolean;
 export const genUiAnswer = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("submit"),
-    checked: z.array(id).max(GEN_UI_LIMITS.items).optional(),
+    checked: z.array(id).max(GEN_UI_LIMITS.rows).optional(),
     notes: z.record(z.string().max(GEN_UI_LIMITS.note)).optional(),
     values: z
       .record(z.union([z.string().max(GEN_UI_LIMITS.value), z.number(), z.boolean()]))
@@ -116,6 +161,16 @@ export type GenUiOutcome =
 /** Only what the spec offers: unknown ids and missing required fields are refused */
 export function checkGenUiAnswer(req: GenUiRequest, answer: GenUiAnswer): string | null {
   if (answer.action === "dismiss") return null;
+  if (req.kind === "table") {
+    const ids = new Set(req.spec.rows.map((r) => r.id));
+    const picked = answer.checked ?? [];
+    const unknown = [...picked, ...Object.keys(answer.notes ?? {})].find((x) => !ids.has(x));
+    if (unknown) return `unknown row ${unknown}`;
+    const select = req.spec.select ?? "none";
+    if (select === "none" && picked.length > 0) return "this table takes no selection";
+    if (select === "one" && picked.length > 1) return "pick one row";
+    return null;
+  }
   if (req.kind === "checklist") {
     const ids = new Set(req.spec.items.map((i) => i.id));
     const unknown = [...(answer.checked ?? []), ...Object.keys(answer.notes ?? {})].find(
@@ -151,6 +206,25 @@ export function genUiOutcome(req: GenUiRequest, answer: GenUiAnswer): GenUiOutco
       status: "dismissed",
       ...(reason ? { reason } : {}),
       text: `The person dismissed ${quoted(req.title)}${reason ? ` saying: ${quoted(reason)}` : " without an answer"}.`,
+    };
+  }
+  if (req.kind === "table") {
+    const picked = new Set(answer.checked ?? []);
+    const rows = req.spec.rows.filter((r) => picked.has(r.id)).map((r) => r.id);
+    const notes = Object.entries(answer.notes ?? {}).filter(([, n]) => n.trim());
+    const named = (rowId: string) => {
+      const label = genUiRowLabel(req.spec, rowId);
+      return label ? `${rowId} (${label})` : rowId;
+    };
+    const selected =
+      (req.spec.select ?? "none") === "none"
+        ? "looked at it"
+        : `selected ${rows.length} of ${req.spec.rows.length} rows${rows.length ? `: ${rows.map(named).join(", ")}` : ""}`;
+    const noteText = notes.map(([k, n]) => `${named(k)}: ${quoted(n)}`).join("; ");
+    return {
+      status: "answered",
+      answer: { selected: rows, notes: Object.fromEntries(notes) },
+      text: `The person answered ${quoted(req.title)}: ${selected}.${noteText ? ` Notes: ${noteText}.` : ""}`,
     };
   }
   if (req.kind === "checklist") {
