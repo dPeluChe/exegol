@@ -38,6 +38,7 @@ import { registerTrpcIpcHandler } from "./ipc/trpc-ipc";
 import { DATA_DIR_OVERRIDE, OWNS_USER_CONFIG } from "./lib/data-dir";
 import { broadcast } from "./lib/event-bus";
 import { flushLogSync, logger, markShutdown, startLogFile } from "./lib/logger";
+import { startStallWatch, trackTask } from "./lib/main-stalls";
 import { installAgentCli } from "./mcp/agent-cli-install";
 import {
   ensureExegolMcpServerStarted,
@@ -203,13 +204,14 @@ app.whenReady().then(async () => {
       logger.info(`[NotifyHandler] Agent event: ${event.type} from ${event.agentId}`);
     }
     try {
-      getAgentManager().handleAgentFileEvent(getDb(), event);
+      trackTask("agent file event", () => getAgentManager().handleAgentFileEvent(getDb(), event));
     } catch (err) {
       logger.warn("[NotifyHandler] Failed to apply agent event:", err);
     }
   });
   startMetricsCollector();
   startSidecarHealthWatch(() => getPtyHost().getSidecarClient());
+  startStallWatch();
   startGpuWatch();
   getQueueExecutor().start(getDb());
   getAgentManager().startShellPromotion(getDb());

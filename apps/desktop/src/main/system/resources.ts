@@ -5,6 +5,7 @@ import type { MetricsSnapshot } from "@exegol/shared";
 import { app, BrowserWindow } from "electron";
 import { broadcast } from "../lib/event-bus";
 import { execFileAsync } from "../lib/exec-file";
+import { trackTask } from "../lib/main-stalls";
 import { getNotificationBus } from "../notifications/bus";
 import { getPtyHost } from "../terminal/pty-host";
 import { readPidFile } from "../terminal/pty-sidecar-discovery";
@@ -203,7 +204,7 @@ export function startMetricsCollector(): void {
   collectMetrics().catch(() => {});
 
   collectorTimer = setInterval(() => {
-    tick().catch(() => {});
+    trackTask("resource metrics", tick).catch(() => {});
   }, COLLECT_INTERVAL);
   if (windowsWatched) return;
   windowsWatched = true;

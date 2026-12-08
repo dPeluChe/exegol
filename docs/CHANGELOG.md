@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The log names the code that ran when Exegol's main process stopped answering for 100 ms or more (a check every 50 ms that came that late, or tracked code that ran that long), apart from the tasks only waiting then: `[Stall] main blocked Xms | ran: ... | waiting: ...`
 - Generative UI: an agent can show you a table (`ui_show` kind `table`): rows to compare, with none, one or many to pick and a note per row.
 - Sidebar projects: a faint green activity icon counts sessions at their prompt whose terminal still runs something of theirs (a dev server, a build, a background command); hovering lists each one with its program names.
 - Generative UI pilot: an agent can show you a checklist or a form (`ui_show`) in a small window over Exegol, one per project with a tab per session that asked; you check, fill, add notes or dismiss, and the answer goes back to it in words and as JSON. With `wait` it stops until you answer and the session shows as needing you.

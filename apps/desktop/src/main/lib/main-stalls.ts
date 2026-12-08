@@ -1,0 +1,123 @@
+import { logger } from "./logger";
+
+// T237: when main stops answering, say which tracked code ran meanwhile (measured: the synchronous
+// stretch of each `trackTask` call) apart from the async tasks only waiting then (candidates).
+
+const TICK_MS = 50;
+export const STALL_MS = 100;
+/** Longer is a machine asleep or a debugger pause: the health watch already reports real ones */
+const IGNORE_OVER_MS = 10_000;
+const LOG_EVERY_MS = 10_000;
+const KEPT = 64;
+
+export interface Run {
+  label: string;
+  start: number;
+  /** When `fn` returned: the end of its synchronous stretch */
+  syncEnd?: number;
+}
+
+const waiting = new Set<Run>();
+const recent: Run[] = [];
+let next = 0;
+/** The longest tracked stretch of 100 ms since the last tick, kept apart: the ring may rotate it out */
+let longest: Run | null = null;
+let timer: ReturnType<typeof setInterval> | null = null;
+let lastLogAt = -Infinity;
+let held = { count: 0, worstMs: 0 };
+
+const spanOf = (r: Run) => (r.syncEnd ?? r.start) - r.start;
+
+function keep(run: Run): void {
+  recent[next] = run;
+  next = (next + 1) % KEPT;
+}
+
+/** Runs `fn` as a named task, sync or async; labels are fixed names, never data */
+export function trackTask<T>(label: string, fn: () => T): T {
+  const run: Run = { label, start: performance.now() };
+  let result: T;
+  try {
+    result = fn();
+  } finally {
+    run.syncEnd = performance.now();
+    const ms = run.syncEnd - run.start;
+    if (ms >= STALL_MS && (!longest || ms > spanOf(longest))) longest = run;
+    keep(run);
+  }
+  if (result instanceof Promise) {
+    waiting.add(run);
+    return result.finally(() => waiting.delete(run)) as T;
+  }
+  return result;
+}
+
+export interface Blame {
+  ran: { label: string; ms: number }[];
+  waiting: string[];
+}
+
+/** Code whose synchronous stretch overlaps [from, to], longest first; async tasks waiting across it */
+export function blame(
+  runs: Iterable<Run>,
+  pending: Iterable<Run>,
+  from: number,
+  to: number,
+): Blame {
+  const ran = new Map<string, number>();
+  for (const r of runs) {
+    if (r.syncEnd === undefined || r.start > to || r.syncEnd < from) continue;
+    ran.set(r.label, (ran.get(r.label) ?? 0) + (r.syncEnd - r.start));
+  }
+  const wait = new Set<string>();
+  for (const r of pending) if (r.syncEnd !== undefined && r.syncEnd < from) wait.add(r.label);
+  return {
+    ran: [...ran]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([label, ms]) => ({ label, ms })),
+    waiting: [...wait].slice(0, 6),
+  };
+}
+
+export function stallLine(blockMs: number, b: Blame, suppressed: typeof held): string {
+  const more =
+    suppressed.count > 0
+      ? ` (+${suppressed.count} more since the last line, worst ${Math.round(suppressed.worstMs)}ms)`
+      : "";
+  return [
+    `[Stall] main blocked ${Math.round(blockMs)}ms${more}`,
+    `ran: ${b.ran.map((r) => `${r.label} ${Math.round(r.ms)}ms`).join(", ") || "no tracked code"}`,
+    ...(b.waiting.length ? [`waiting: ${b.waiting.join(", ")}`] : []),
+  ].join(" | ");
+}
+
+/** The tick came late, or a tracked stretch ran long between two ticks */
+function tick(last: number): void {
+  const now = performance.now();
+  const lateMs = now - last - TICK_MS;
+  const long = longest;
+  longest = null;
+  if (lateMs > IGNORE_OVER_MS || (lateMs < STALL_MS && !long)) return;
+  const from = lateMs >= STALL_MS ? now - lateMs : last;
+  if (now - lastLogAt < LOG_EVERY_MS) {
+    held.count++;
+    held.worstMs = Math.max(held.worstMs, lateMs, long ? spanOf(long) : 0);
+    return;
+  }
+  const runs = long && !recent.includes(long) ? [...recent, long] : recent;
+  const b = blame(runs, waiting, Math.min(from, long?.start ?? from), now);
+  logger.warn(stallLine(Math.max(lateMs, b.ran[0]?.ms ?? 0), b, held));
+  lastLogAt = now;
+  held = { count: 0, worstMs: 0 };
+}
+
+export function startStallWatch(): void {
+  if (timer) return;
+  let last = performance.now();
+  timer = setInterval(() => {
+    tick(last);
+    last = performance.now();
+  }, TICK_MS);
+  timer.unref?.();
+}

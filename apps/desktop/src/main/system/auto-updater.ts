@@ -7,6 +7,7 @@ import { app, BrowserWindow, net } from "electron";
 import { autoUpdater } from "electron-updater";
 import { prerelease } from "semver";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { EXEGOL_REPO_URL } from "../lib/repo";
 import { getPtyHost } from "../terminal/pty-host";
 import { stopSidecarProcess } from "../terminal/pty-sidecar-discovery";
@@ -166,7 +167,7 @@ export function initAutoUpdater(): void {
 
   // Delay initial check by 10s (let app finish startup)
   setTimeout(check, 10_000);
-  checkTimer = setInterval(check, UPDATE_CHECK_INTERVAL_MS);
+  checkTimer = setInterval(() => trackTask("update check", check), UPDATE_CHECK_INTERVAL_MS);
 
   logger.info(
     `[AutoUpdater] Initialized (channel: ${IS_PRERELEASE ? "canary" : "stable"}, feed: ${UPDATE_FEED_URL}, metadata signature: ${UPDATE_PUBLIC_KEY ? "checked" : "not checked, no key in this build"})`,

@@ -6,6 +6,7 @@ import { countLiveAgentsInWorktree } from "../db/queries/agent-live";
 import { getAppSettings } from "../db/queries/settings";
 import { ghPace, runGh } from "../integrations/github/gh-gateway";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { type GitRunner, pathKey, runGit } from "../lib/worktree-safety";
 import { inUse, projectRepoKeys, removeIfSafe } from "./worktree-housekeeping";
 
@@ -129,7 +130,7 @@ export async function sweepMergedWorktrees(
 
 export function scheduleMergedWorktreeSweep(db: Database.Database): void {
   const run = () =>
-    void sweepMergedWorktrees(db)
+    void trackTask("merged worktrees", () => sweepMergedWorktrees(db))
       .then((n) => {
         if (n > 0) logger.info(`[Worktrees] removed ${n} worktree(s) whose PR merged`);
       })

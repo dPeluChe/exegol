@@ -18,6 +18,7 @@ import { genUi } from "../gen-ui/tools";
 import { sessionLine } from "../inbox/session-line";
 import { isNamedPipe } from "../lib/ipc-endpoint";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { getNotificationBus } from "../notifications/bus";
 import { realpathSafeSync } from "../security/path-guard";
 import { record } from "./exegol-activity";
@@ -143,7 +144,9 @@ export async function handleRequest(
   // comes from the same token as the shim, so an agent cannot ask on someone's behalf.
   if (req.method === "check_path") {
     const params = req.params as { token?: string; ppid?: number; path?: string };
-    const resolved = resolveContext(db, params.token, params.ppid, conn);
+    const resolved = trackTask("mcp identity", () =>
+      resolveContext(db, params.token, params.ppid, conn),
+    );
     if (!resolved.ok || !params.path) {
       // Fail open, but counted: a silent allow looks like a session that never needed enforcement
       record({
@@ -206,7 +209,9 @@ export async function handleRequest(
   }
 
   const params = req.params as ExegolToolCallParams;
-  const resolved = resolveContext(db, params.token, params.ppid, conn);
+  const resolved = trackTask("mcp identity", () =>
+    resolveContext(db, params.token, params.ppid, conn),
+  );
   if (!resolved.ok) {
     record({ kind: "error", tool: params.tool, detail: resolved.message });
     socket.write(

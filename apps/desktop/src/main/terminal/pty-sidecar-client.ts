@@ -4,6 +4,7 @@
 import { connect, type Socket } from "node:net";
 import { createFrameReader } from "../lib/frame-reader";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import {
   type JsonRpcMessage,
   type JsonRpcResponse,
@@ -79,7 +80,7 @@ export class SidecarClient {
         resolve();
       });
 
-      sock.on("data", (chunk: Buffer) => this.feed(chunk));
+      sock.on("data", (chunk: Buffer) => trackTask("sidecar frames", () => this.feed(chunk)));
 
       sock.on("close", () => {
         const wasConnected = this.connected;

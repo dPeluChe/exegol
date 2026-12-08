@@ -2,6 +2,7 @@ import { getDb } from "../db/client";
 import { getAgent, isAgentQuiet } from "../db/queries/agents";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { getNotificationBus } from "../notifications/bus";
 import { isEchoingInjection } from "./agent-message-injection";
 import { draftNote, type HoldReason, holdReason, queuedAgentIds } from "./agent-message-queue";
@@ -142,7 +143,10 @@ function sweepQuietAgents(deliver: (agentId: string) => void): void {
 
 export function ensureSweep(deliver: (agentId: string) => void): void {
   if (sweepTimer) return;
-  sweepTimer = setInterval(() => sweepQuietAgents(deliver), SWEEP_MS);
+  sweepTimer = setInterval(
+    () => trackTask("message sweep", () => sweepQuietAgents(deliver)),
+    SWEEP_MS,
+  );
   sweepTimer.unref?.();
 }
 

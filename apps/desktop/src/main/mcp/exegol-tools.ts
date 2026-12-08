@@ -30,6 +30,7 @@ import { getAgent, listActiveAgents } from "../db/queries/agents";
 import { claimPaths, listProjectClaims, releasePaths } from "../db/queries/path-claims";
 import { getWorktreeByAgentId } from "../db/queries/worktrees";
 import { callGenUiTool } from "../gen-ui/tools";
+import { trackTask } from "../lib/main-stalls";
 import { sameName, text } from "../lib/names";
 import { requestIdOf } from "../lib/request-idempotency";
 import { isPathInside, realpathSafeSync } from "../security/path-guard";
@@ -336,6 +337,15 @@ export async function callExegolTool(
     throw new ExegolToolError(`Unknown tool: ${tool}`, -32601);
   }
   const toolName = tool as ExegolToolName;
+  return trackTask(`mcp ${toolName}`, () => runTool(db, toolName, given, context));
+}
+
+async function runTool(
+  db: Database.Database,
+  toolName: ExegolToolName,
+  given: unknown,
+  context: ExegolToolContext,
+): Promise<unknown> {
   requireWriteAccess(toolName, context);
   const args = toolArguments(toolName, given);
   if (isBrowserTool(toolName)) return callBrowserTool(db, toolName, args, context);

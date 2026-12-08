@@ -6,6 +6,7 @@ import { listActiveAgents } from "../db/queries/agents";
 import { countPersonalThreads } from "../db/queries/inbox";
 import { listTalkSince, messageCursor } from "../db/queries/messages";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { getNotificationBus } from "../notifications/bus";
 import { isReadingAloud } from "../speech/reading";
 import {
@@ -106,7 +107,7 @@ export function startCommanderFeed(db: Database.Database): void {
   timer = setInterval(() => {
     if (busy) return;
     busy = true;
-    checkFeed(db)
+    trackTask("commander feed", () => checkFeed(db))
       .catch((err) => logger.warn("[Commander] feed check failed:", err))
       .finally(() => {
         busy = false;

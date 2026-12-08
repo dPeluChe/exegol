@@ -2,6 +2,7 @@ import type Database from "libsql";
 import { getAppSettings } from "../db/queries/settings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { getNotificationBus } from "../notifications/bus";
 import { getPtyHost } from "../terminal/pty-host";
 import { needsUser } from "./agent-message-queue";
@@ -97,7 +98,7 @@ export function startStuckTurnSweep(db: Database.Database): void {
   if (timer) return;
   timer = setInterval(() => {
     try {
-      checkStuckTurns(db);
+      trackTask("stuck turn", () => checkStuckTurns(db));
     } catch (err) {
       logger.warn("[StuckTurn] check failed:", err);
     }

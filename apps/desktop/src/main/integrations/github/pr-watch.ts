@@ -11,6 +11,7 @@ import {
 import { broadcast } from "../../lib/event-bus";
 import { execFileAsync } from "../../lib/exec-file";
 import { logger } from "../../lib/logger";
+import { trackTask } from "../../lib/main-stalls";
 import { getNotificationBus } from "../../notifications/bus";
 import { currentBranch, detectGhCli, ghEnv, isDefaultBranch } from "./gh";
 import { ghPace, runGh } from "./gh-gateway";
@@ -187,7 +188,7 @@ async function tick(only?: string): Promise<void> {
 
 export function startPrWatch(): void {
   if (timer) return;
-  timer = setInterval(() => void tick(), POLL_MS);
+  timer = setInterval(() => void trackTask("pr watch", tick), POLL_MS);
   timer.unref?.();
 }
 

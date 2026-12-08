@@ -1,6 +1,7 @@
 import { app, dialog, powerSaveBlocker } from "electron";
 import type Database from "libsql";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { getMainWindow } from "../windows/main-window-ref";
 
 const CHECK_MS = 15_000;
@@ -144,7 +145,7 @@ export function startWorkGuard(db: Database.Database): () => void {
       logger.info("[WorkGuard] no agent working: idle sleep allowed again");
     }
   };
-  const timer = setInterval(sync, CHECK_MS);
+  const timer = setInterval(() => trackTask("work guard", sync), CHECK_MS);
   sync();
 
   let asking = false;

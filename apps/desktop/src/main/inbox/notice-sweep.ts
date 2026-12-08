@@ -6,6 +6,7 @@ import { msSincePersonInput } from "../agents/session-activity";
 import { isAgentQuiet, listActiveAgents } from "../db/queries/agents";
 import { listColabNews, markNoticed } from "../db/queries/inbox-news";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { mayNotice, NOTICE_AGENT_TURNS, noticeTargets, noticeText } from "./notice";
 
 const CHECK_MS = 60_000;
@@ -51,7 +52,7 @@ export function startInboxNotices(db: Database.Database): void {
   if (timer) return;
   timer = setInterval(() => {
     try {
-      checkInboxNotices(db);
+      trackTask("inbox notices", () => checkInboxNotices(db));
     } catch (err) {
       logger.warn("[Inbox] notice check failed:", err);
     }

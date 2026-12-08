@@ -1,6 +1,7 @@
 import type { AgentStatus, ScreenDialog } from "@exegol/shared";
 import type Database from "libsql";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { getNotificationBus } from "../notifications/bus";
 import { getPtyHost } from "../terminal/pty-host";
 import {
@@ -113,7 +114,7 @@ export function startQuestionWatch(db: Database.Database): void {
   if (timer) return;
   timer = setInterval(() => {
     try {
-      checkQuestions(db);
+      trackTask("question watch", () => checkQuestions(db));
     } catch (err) {
       logger.warn("[QuestionWatch] check failed:", err);
     }
