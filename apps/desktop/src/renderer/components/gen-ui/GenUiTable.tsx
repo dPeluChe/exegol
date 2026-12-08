@@ -1,6 +1,6 @@
 import type { GenUiTable } from "@exegol/shared";
 import { cn } from "@exegol/ui";
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { NoteBox, NoteButton } from "./GenUiNote";
 
 /** Rows to compare, picked with a radio (one) or a checkbox (many); a note per row either way */
@@ -18,6 +18,8 @@ export function TableBody({
   onNote: (id: string, note: string) => void;
 }) {
   const [noting, setNoting] = useState<string | null>(null);
+  // Each tab stays mounted: radio groups must not span two tables
+  const group = useId();
   const select = spec.select ?? "none";
   const span = spec.columns.length + (select === "none" ? 1 : 2);
   return (
@@ -65,7 +67,7 @@ export function TableBody({
                     <td className="px-2 py-1.5 align-top">
                       <input
                         type={select === "one" ? "radio" : "checkbox"}
-                        name="genui-table-row"
+                        name={group}
                         checked={on}
                         onChange={() => onToggle(row.id)}
                         aria-label={name}
