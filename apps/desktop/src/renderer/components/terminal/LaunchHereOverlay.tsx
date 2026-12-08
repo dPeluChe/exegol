@@ -68,6 +68,7 @@ export function LaunchHereOverlay({
           // Outside the project a resume starts at the root it says, not where the row last ran
           resumeFolder={folder ?? project?.path}
           replacing={source.id}
+          keepName={source.alias ?? undefined}
           onBack={onClose}
           onSpawned={(id) => handOverWhenUp(source.id, sourceState, id, projectId, paneId)}
           note="Starts in this pane, connected to Exegol (MCP, hooks, its own name). Once it is at its prompt this terminal closes, and anything still running in it stops."
