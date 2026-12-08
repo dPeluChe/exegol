@@ -19,9 +19,10 @@ export function trackIpcHandlers(): void {
 
   ipcMain.handle = (channel, listener) => handle(channel, wrap(channel, listener as Listener));
   ipcMain.on = (channel, listener) => {
-    const w = wrap(channel, listener as Listener);
     const byListener = wrappers.get(channel) ?? new WeakMap<Listener, Listener>();
     wrappers.set(channel, byListener);
+    // The same listener twice gets the same wrapper, so two offs remove both, as Node does
+    const w = byListener.get(listener as Listener) ?? wrap(channel, listener as Listener);
     byListener.set(listener as Listener, w);
     return on(channel, w);
   };
