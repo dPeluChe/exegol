@@ -31,6 +31,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Sidebar projects: open sessions show as a layout icon and a number with no badge, sessions in a turn as a green activity icon with their count, and a session waiting on you as an orange question icon instead of a dot. Hovering a count lists what it counts: the sessions working or open by name, and each PR or issue with its number and title.
 
 ### Fixed
+- A CLI typed in a terminal and exited before a restart now comes back at its shell prompt, so "Relaunch connected" shows instead of "Not connected".
+- A session closing in a subfolder no longer deletes the Exegol MCP config of another live session there (a relaunched agy lost its MCP when the terminal it replaced closed).
 
 - Antigravity sessions resume their own conversation again: agy now prints `agy --conversation=<id>`, which Exegol did not recognize
 - Command Palette: the arrow keys walk the rows in the order shown and Enter runs the one highlighted; before, grouping by category could leave Enter on another command, and scrolling a row into view under a still pointer moved the selection back

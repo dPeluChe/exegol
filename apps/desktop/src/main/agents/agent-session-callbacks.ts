@@ -1,6 +1,7 @@
-import { type AgentStatus, LIVE_STATUSES } from "@exegol/shared";
+import type { AgentStatus } from "@exegol/shared";
 import type Database from "libsql";
 import { setAgentFinalOutput } from "../db/queries/agent-history";
+import { listLiveAgentFolderRows, liveSiblingOf } from "../db/queries/agent-live";
 import { getAgent, getAgentCwd } from "../db/queries/agents";
 import { releasePaths } from "../db/queries/path-claims";
 import { broadcast } from "../lib/event-bus";
@@ -273,24 +274,12 @@ export function createSpawnCallbacks(
         try {
           const cwd = getAgentCwd(db, agent.id);
           if (cwd) {
-            // The config file is per-DIRECTORY: agents sharing a cwd share it.
-            // Deleting on exit would strip a LIVE sibling's server entry and
-            // leave it with no MCP at all (live incident 2026-08-12).
-            const statuses = [...LIVE_STATUSES];
-            const sibling = db
-              .prepare(
-                `SELECT a.id FROM agents a
-                 LEFT JOIN worktrees w ON w.id = a.worktree_id
-                 JOIN projects p ON p.id = a.project_id
-                 WHERE COALESCE(w.path, p.path) = ?
-                   AND a.id != ?
-                   AND a.status IN (${statuses.map(() => "?").join(",")})
-                 LIMIT 1`,
-              )
-              .get(cwd, agent.id, ...statuses) as { id?: string } | undefined;
-            if (sibling?.id) {
+            // Per-folder file: a live sibling in this folder (its start folder, however
+            // spelled) still reads it (live incidents 2026-08-12, 2026-12-08)
+            const sibling = liveSiblingOf(listLiveAgentFolderRows(db), cwd, agent.id);
+            if (sibling) {
               logger.info(
-                `[AgentCallback] Keeping MCP config in ${cwd} — agent ${sibling.id} still lives there`,
+                `[AgentCallback] Keeping MCP config in ${cwd} — agent ${sibling} still lives there`,
               );
             } else {
               removeAgentMcpConfig(cwd);

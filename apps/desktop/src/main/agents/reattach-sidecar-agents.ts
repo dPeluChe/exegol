@@ -237,11 +237,13 @@ export async function reattachSidecarAgents(
       // is almost always sitting at its prompt — blanket "running" left stale
       // spinners on providers without live signals (codex, verify round 3).
       // Real activity self-promotes via the first signal/scrape instantly.
-      updateAgentStatus(db, agentId, "waiting_input");
+      // A typed CLI that had exited stays at its shell prompt: "Relaunch connected" reads idle
+      const status = atShellPrompt ? "idle" : "waiting_input";
+      updateAgentStatus(db, agentId, status);
       broadcastAgentStatus({
         agentId,
         projectId,
-        status: "waiting_input",
+        status,
         currentStep: readableStep((row.current_step as string | null) ?? undefined) ?? null,
         cliType,
         timestamp: Date.now(),
