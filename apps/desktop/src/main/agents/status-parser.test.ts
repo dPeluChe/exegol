@@ -65,6 +65,17 @@ describe("parseResumeCommandFromPattern", () => {
     expect(parseResumeCommandFromPattern("", "claude --resume abc123")).toBeNull();
   });
 
+  it("reads agy's id after = or a space, never a longer flag", () => {
+    const p = "agy --conversation";
+    expect(parseResumeCommandFromPattern(p, "agy --conversation=0f30bc6d-92ff")).toBe(
+      "agy --conversation=0f30bc6d-92ff",
+    );
+    expect(parseResumeCommandFromPattern(p, "agy --conversation 0f30bc6d")).toBe(
+      "agy --conversation 0f30bc6d",
+    );
+    expect(parseResumeCommandFromPattern(p, "see agy --conversation-list")).toBeNull();
+  });
+
   it("should extract each CLI's resume command", () => {
     const cases = [
       ["claude --resume ", "To resume this session: claude --resume abc123def456"],

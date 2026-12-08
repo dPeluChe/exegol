@@ -28,6 +28,9 @@ export function providerSessionId(
 
   const pattern = getProviderRegistry().get(cliType as AgentCliType)?.capabilities
     ?.resumeCommandPattern;
+  if (pattern && resumeCommand.startsWith(pattern) && !/\s$/.test(pattern)) {
+    if (!/^[ =]/.test(resumeCommand.slice(pattern.length))) return null;
+  }
   const rest =
     pattern && resumeCommand.startsWith(pattern)
       ? resumeCommand.slice(pattern.length)

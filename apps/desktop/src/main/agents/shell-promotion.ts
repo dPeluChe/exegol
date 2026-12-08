@@ -105,8 +105,10 @@ function applyTransition(
     const alias = session.alias ?? pickAgentCodename(db);
     db.prepare(
       `UPDATE agents SET cli_type = ?, launched_in_shell = 1, alias = ?, status = 'running',
-       current_step = NULL WHERE id = ?`,
+       current_step = NULL, resume_command = NULL, claude_session_id = NULL WHERE id = ?`,
     ).run(step.cliType, alias, session.id);
+    // A handle from an earlier CLI run in this shell names another conversation
+    maps.sessionIdsCaptured.delete(session.id);
     // Typed with --dangerously-skip-permissions or --model: Suspend + Resume (or a restart onto
     // an update) relaunches it from Exegol, which only knows what the row says
     const flags = launchFlagsFromArgs(step.cliType, cliArgs);

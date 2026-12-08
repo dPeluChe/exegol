@@ -78,7 +78,7 @@ export async function recoverLostSessionId(
   if (!session) return false;
   // Every resumable CLI declares its prefix (claude's is "claude --resume ")
   db.prepare("UPDATE agents SET resume_command = ? WHERE id = ?").run(
-    `${pattern}${session.sessionId}`,
+    `${pattern.trimEnd()} ${session.sessionId}`,
     agentId,
   );
   logger.info(`[Resume] Found ${row.cli_type} session for ${agentId} in the CLI's own store`);

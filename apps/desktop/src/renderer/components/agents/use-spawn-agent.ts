@@ -5,6 +5,7 @@ import { switchSection } from "../../lib/switch-section";
 import { trpcMutate } from "../../lib/trpc-client";
 import { toAgentState, useAgentStore } from "../../stores/agents";
 import { useTerminalStore } from "../../stores/terminals";
+import { toastError } from "../../stores/toasts";
 import { useWatchStore } from "../../stores/watch";
 import {
   findFirstPaneId,
@@ -24,7 +25,7 @@ function resumeInput({ localSessionId, useWorktree, session }: SpawnForm) {
   return {};
 }
 
-function spawnInput(projectId: string, c: SpawnForm) {
+function spawnInput(projectId: string, c: SpawnForm, resumeFolder?: string) {
   return {
     projectId,
     cliType: c.providerId as AgentCliType,
@@ -39,7 +40,7 @@ function spawnInput(projectId: string, c: SpawnForm) {
     modelRoles: Object.keys(c.modelRoles).length > 0 ? c.modelRoles : undefined,
     // A resumed session keeps the name it has (the form shows it instead of the field)
     name: (!c.session && !c.localSessionId && c.name.trim()) || undefined,
-    cwdOverride: startFolder(c),
+    cwdOverride: startFolder(c) ?? (c.session ? resumeFolder : undefined),
     ...resumeInput(c),
   };
 }
@@ -87,9 +88,12 @@ export function useSpawnAgent({
   targetPaneId,
   onClose,
   onSpawned,
+  resumeFolder,
 }: {
   projectId: string;
   targetPaneId?: string;
+  /** Where a resumed session starts instead of the folder it last ran in */
+  resumeFolder?: string;
   onClose: () => void;
   onSpawned?: (agentId: string) => void;
 }) {
@@ -102,7 +106,10 @@ export function useSpawnAgent({
     async (form: SpawnForm) => {
       setSpawning(true);
       try {
-        const agent = await trpcMutate<Agent>("agents.spawn", spawnInput(projectId, form));
+        const agent = await trpcMutate<Agent>(
+          "agents.spawn",
+          spawnInput(projectId, form, resumeFolder),
+        );
         addAgent(
           toAgentState(agent, {
             activityLevel: "busy",
@@ -122,11 +129,21 @@ export function useSpawnAgent({
         onClose();
       } catch (err) {
         console.error("[SpawnAgentModal] Spawn failed:", err);
+        toastError("The agent did not start")(err);
       } finally {
         setSpawning(false);
       }
     },
-    [projectId, addAgent, createTerminal, setFocusedAgent, onClose, onSpawned, targetPaneId],
+    [
+      projectId,
+      addAgent,
+      createTerminal,
+      setFocusedAgent,
+      onClose,
+      onSpawned,
+      targetPaneId,
+      resumeFolder,
+    ],
   );
 
   return { spawning, spawn };

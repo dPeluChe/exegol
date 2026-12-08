@@ -28,6 +28,7 @@ describe("providerSessionId", () => {
   it("reads agy's id printed with = or a space", () => {
     expect(providerSessionId("agy", null, "agy --conversation=0f30bc6d")).toBe("0f30bc6d");
     expect(providerSessionId("agy", null, "agy --conversation 0f30bc6d")).toBe("0f30bc6d");
+    expect(providerSessionId("agy", null, "agy --conversation-list")).toBeNull();
   });
 
   it("takes the first token when the command carries extra flags", () => {

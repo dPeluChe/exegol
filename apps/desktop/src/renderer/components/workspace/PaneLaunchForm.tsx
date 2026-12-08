@@ -25,6 +25,7 @@ export function PaneLaunchForm({
   onBack,
   onSpawned,
   note,
+  resumeFolder,
 }: {
   projectId: string;
   paneId: string;
@@ -39,6 +40,8 @@ export function PaneLaunchForm({
   onSpawned?: (agentId: string) => void;
   /** One line under the header (what launching here does to the pane) */
   note?: string;
+  /** A resumed session starts here (the terminal's folder) instead of where it last ran */
+  resumeFolder?: string;
 }) {
   const enabledProviders = useEnabledProviders();
   const form = useSpawnForm({
@@ -55,6 +58,7 @@ export function PaneLaunchForm({
     targetPaneId: paneId,
     onClose: onBack,
     onSpawned,
+    resumeFolder,
   });
   const promptRef = useRef<HTMLTextAreaElement>(null);
   useMountEffect(() => promptRef.current?.focus());

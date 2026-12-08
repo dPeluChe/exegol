@@ -4,6 +4,7 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import { usePanePolling, usePaneProject } from "../../contexts/ProjectScope";
 import { useResumeAgent } from "../../hooks/use-resume-agent";
 import { useAgent, useStopAgent } from "../../hooks/use-trpc";
+import { relaunchState } from "../../lib/launch-here";
 import { useSessionRecovery } from "../../lib/session-recovery";
 import { isShellish } from "../../lib/split-terminal";
 import { trpcMutate } from "../../lib/trpc-client";
@@ -43,8 +44,13 @@ export function TerminalPanel({ agentId, paneId, onReady }: TerminalPanelProps) 
   const { scrollAtTop, scrollAtBottom, hasNewOutput, handleScrollPosition } =
     useTerminalScrollState();
   const terminalRef = useRef<TerminalInstanceHandle>(null);
-  const [launchHere, setLaunchHere] = useState(false);
+  // The session's status when the form opened: a CLI typed meanwhile closes it for good
+  const [launchHereAt, setLaunchHereAt] = useState<string | null>(null);
   const canLaunchHere = !!paneId && !!storeAgent && isShellish(storeAgent);
+  const launchHere =
+    canLaunchHere &&
+    launchHereAt === `${storeAgent?.cliType}:${storeAgent?.status}` &&
+    relaunchState(storeAgent) !== "exit-first";
   const { sendSections, showSendTo, setShowSendTo, onSelectionChange, onTuiCopy, getSelection } =
     useSendTo(agentId, storeAgent?.projectId ?? paneProjectId ?? undefined, terminalRef, paneId);
   const { viewMode, setViewMode, liveSnapshot, toggleLiveView } = useLiveViewMode(terminalRef);
@@ -163,7 +169,11 @@ export function TerminalPanel({ agentId, paneId, onReady }: TerminalPanelProps) 
         onOpenRepo={openBesideInBrowser}
         filesOpen={filesPeek.filesOpen}
         onToggleFiles={filesPeek.toggleFiles}
-        onLaunchHere={canLaunchHere ? () => setLaunchHere(true) : undefined}
+        onLaunchHere={
+          canLaunchHere
+            ? () => setLaunchHereAt(`${storeAgent?.cliType}:${storeAgent?.status}`)
+            : undefined
+        }
       />
       {/* min-h-0: a flex item never shrinks below its content by default, so the
           terminal's own rows set the box height and each fit stepped it down a row */}
@@ -190,8 +200,8 @@ export function TerminalPanel({ agentId, paneId, onReady }: TerminalPanelProps) 
             <LaunchHereOverlay
               projectId={storeAgent.projectId}
               paneId={paneId}
-              source={storeAgent}
-              onClose={() => setLaunchHere(false)}
+              source={{ ...storeAgent, resumeCommand: agent?.resumeCommand ?? null }}
+              onClose={() => setLaunchHereAt(null)}
             />
           )}
           {filesPeek.peekFile && (

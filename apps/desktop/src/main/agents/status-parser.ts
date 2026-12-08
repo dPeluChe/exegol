@@ -397,6 +397,8 @@ export function parseResumeCommandFromPattern(pattern: string, line: string): st
   const idx = line.toLowerCase().indexOf(pattern.toLowerCase());
   if (idx === -1) return null;
   const fromMatch = line.slice(idx);
+  // A prefix without its separator (`agy --conversation`) takes only ` <id>` or `=<id>`
+  if (!/\s$/.test(pattern) && !/^[ =]/.test(fromMatch.slice(pattern.length))) return null;
   // Stop at newline or box-drawing characters
   const end = fromMatch.search(/[\n│|]/);
   const result = (end === -1 ? fromMatch : fromMatch.slice(0, end)).trim();
