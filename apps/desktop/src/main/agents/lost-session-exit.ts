@@ -10,7 +10,7 @@ import { addLost } from "./lost-sessions";
 import { detachOutputPipeline } from "./output-pipeline";
 import type { SessionMaps } from "./session-maps";
 import { type AgentContext, broadcastAgentStatus, forgetBroadcastStatus } from "./spawn-env";
-import { forgetTurns } from "./turn-snapshots";
+import { settleTurns } from "./turn-snapshots";
 
 export const lostStep = (reason: string) => `Session interrupted: sidecar stopped (${reason})`;
 
@@ -32,7 +32,7 @@ export function handleLostSession(
   forgetBroadcastStatus(agent.id);
   forgetTerminalViewers(agent.id);
   forgetTerminalLogs(agent.id);
-  forgetTurns(agent.id);
+  settleTurns(agent.id);
   if (!persist) return;
 
   const row = db

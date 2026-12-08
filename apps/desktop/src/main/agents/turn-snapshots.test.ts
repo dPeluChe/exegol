@@ -37,8 +37,10 @@ import {
   endTurn,
   forgetTurns,
   latestTurn,
+  MAX_ENDED_AGENTS,
   MAX_TURNS_PER_AGENT,
   parseNumstat,
+  settleTurns,
   startTurn,
   undoLatestTurn,
 } from "./turn-snapshots";
@@ -146,6 +148,22 @@ describe("turn bookkeeping", () => {
     await ending;
     expect(mocks.commit).not.toHaveBeenCalled();
     expect(latestTurn("a1").turn).toBeNull();
+  });
+
+  it("an ended session keeps its turns for its pane, the oldest ended ones dropped", async () => {
+    await turn("t0", "t1");
+    startTurn("a1", "/repo");
+    settleTurns("a1");
+    expect(latestTurn("a1")).toMatchObject({ turn: { turnIndex: 1 }, inTurn: false });
+    for (let i = 0; i < MAX_ENDED_AGENTS; i++) {
+      mocks.trees.push("s", "e");
+      mocks.numstat = "1\t0\tx.ts";
+      startTurn(`b${i}`, "/repo");
+      await endTurn(`b${i}`, "p1", "claude-code");
+      settleTurns(`b${i}`);
+    }
+    expect(latestTurn("a1").turn).toBeNull();
+    expect(latestTurn(`b${MAX_ENDED_AGENTS - 1}`).turn).not.toBeNull();
   });
 
   it("undo is refused while a turn is open", async () => {

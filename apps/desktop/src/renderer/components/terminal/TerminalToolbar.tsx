@@ -81,8 +81,8 @@ export function TerminalToolbar({
       {branchName ||
       dirtyCount > 0 ||
       agent?.prWatch ||
-      // A git session's last turn stays reachable on a detached HEAD
-      (isolationMode && agent && agent.cliType !== "shell" && LIVE_STATUSES.has(agent.status)) ? (
+      // A git session's last turn stays reachable on a detached HEAD, ended or not
+      (isolationMode && agent && agent.cliType !== "shell") ? (
         <BranchMenu
           agent={agent ?? null}
           isolation={isolationMode ?? null}

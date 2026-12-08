@@ -137,8 +137,30 @@ export async function endTurn(agentId: string, projectId: string, provider: stri
   }
 }
 
+/** Ended sessions whose turns stay reviewable from their pane (diff, undo), oldest first */
+const ended: string[] = [];
+export const MAX_ENDED_AGENTS = 50;
+
 export function forgetTurns(agentId: string): void {
   agents.delete(agentId);
+}
+
+/** A session ended: its recorded turns stay for its pane until enough others ended after it */
+export function settleTurns(agentId: string): void {
+  const entry = agents.get(agentId);
+  if (!entry) return;
+  entry.open = null;
+  if (entry.turns.length === 0) {
+    agents.delete(agentId);
+    return;
+  }
+  const at = ended.indexOf(agentId);
+  if (at >= 0) ended.splice(at, 1);
+  ended.push(agentId);
+  while (ended.length > MAX_ENDED_AGENTS) {
+    const old = ended.shift();
+    if (old) agents.delete(old);
+  }
 }
 
 export function latestTurn(agentId: string): LatestTurn {
