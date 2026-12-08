@@ -67,6 +67,7 @@
       "resetProviderArgs",
       "screenDialog",
       "screenGate",
+      "needsUser",
       "sessionFolder",
       "sessionNames",
       "setActiveView",

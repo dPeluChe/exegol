@@ -1,10 +1,12 @@
 import { type Agent, type AgentCliType, MODEL_LAUNCH } from "@exegol/shared";
 import { useCallback, useState } from "react";
+import { setPaneIn } from "../../hooks/use-resume-agent";
 import { focusNewPane } from "../../lib/pane-focus";
 import { switchSection } from "../../lib/switch-section";
 import { trpcMutate } from "../../lib/trpc-client";
 import { toAgentState, useAgentStore } from "../../stores/agents";
 import { useTerminalStore } from "../../stores/terminals";
+import { toastError } from "../../stores/toasts";
 import { useWatchStore } from "../../stores/watch";
 import {
   findFirstPaneId,
@@ -24,7 +26,7 @@ function resumeInput({ localSessionId, useWorktree, session }: SpawnForm) {
   return {};
 }
 
-function spawnInput(projectId: string, c: SpawnForm) {
+function spawnInput(projectId: string, c: SpawnForm, resumeFolder?: string) {
   return {
     projectId,
     cliType: c.providerId as AgentCliType,
@@ -39,7 +41,7 @@ function spawnInput(projectId: string, c: SpawnForm) {
     modelRoles: Object.keys(c.modelRoles).length > 0 ? c.modelRoles : undefined,
     // A resumed session keeps the name it has (the form shows it instead of the field)
     name: (!c.session && !c.localSessionId && c.name.trim()) || undefined,
-    cwdOverride: startFolder(c),
+    cwdOverride: startFolder(c) ?? (c.session ? resumeFolder : undefined),
     ...resumeInput(c),
   };
 }
@@ -81,15 +83,32 @@ function placeInWorkspace(agentId: string, targetPaneId: string | undefined): st
   return paneId;
 }
 
+/** The pane of `projectId` that still shows `replacing` takes the new session; one that moved on
+ *  during the spawn is left alone, and the session opens in a new tab only in the project shown */
+function takePane(projectId: string, paneId: string, replacing: string, agentId: string) {
+  const pane = useWorkspaceStore.getState().projectWorkspaces[projectId]?.panes[paneId];
+  if (pane?.agentId === replacing && setPaneIn(projectId, paneId, { type: "terminal", agentId }))
+    return paneId;
+  return useWorkspaceStore.getState()._activeProjectId === projectId
+    ? placeInWorkspace(agentId, undefined)
+    : null;
+}
+
 /** Spawns the agent, registers it in the stores and shows it in a pane. */
 export function useSpawnAgent({
   projectId,
   targetPaneId,
   onClose,
   onSpawned,
+  resumeFolder,
+  replacing,
 }: {
   projectId: string;
   targetPaneId?: string;
+  /** Where a resumed session starts instead of the folder it last ran in */
+  resumeFolder?: string;
+  /** The session the target pane must still show for the new one to take it */
+  replacing?: string;
   onClose: () => void;
   onSpawned?: (agentId: string) => void;
 }) {
@@ -102,7 +121,10 @@ export function useSpawnAgent({
     async (form: SpawnForm) => {
       setSpawning(true);
       try {
-        const agent = await trpcMutate<Agent>("agents.spawn", spawnInput(projectId, form));
+        const agent = await trpcMutate<Agent>(
+          "agents.spawn",
+          spawnInput(projectId, form, resumeFolder),
+        );
         addAgent(
           toAgentState(agent, {
             activityLevel: "busy",
@@ -111,22 +133,37 @@ export function useSpawnAgent({
         );
         createTerminal(agent.id);
         // A pinned session resumed from here keeps its Dashboard card (and its font)
-        const replaced = resumedAgentId(form);
+        // (a replacement moves it once the new session is up, `handOverWhenUp`)
+        const replaced = replacing ? null : resumedAgentId(form);
         if (replaced) useWatchStore.getState().replaceAgent(replaced, agent.id);
         setFocusedAgent(agent.id);
         // Switch to Agents section
         switchSection("agents");
-        const paneId = placeInWorkspace(agent.id, targetPaneId);
+        const paneId =
+          replacing && targetPaneId
+            ? takePane(projectId, targetPaneId, replacing, agent.id)
+            : placeInWorkspace(agent.id, targetPaneId);
         if (paneId) focusNewPane(paneId);
         onSpawned?.(agent.id);
         onClose();
       } catch (err) {
         console.error("[SpawnAgentModal] Spawn failed:", err);
+        toastError("The agent did not start")(err);
       } finally {
         setSpawning(false);
       }
     },
-    [projectId, addAgent, createTerminal, setFocusedAgent, onClose, onSpawned, targetPaneId],
+    [
+      projectId,
+      addAgent,
+      createTerminal,
+      setFocusedAgent,
+      onClose,
+      onSpawned,
+      targetPaneId,
+      resumeFolder,
+      replacing,
+    ],
   );
 
   return { spawning, spawn };

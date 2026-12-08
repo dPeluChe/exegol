@@ -66,6 +66,9 @@
     { "name": "session_id_not_captured_other_cli", "cliType": "codex", "chunks": ["Session ID: abc123def456\n"], "expectedStatus": null, "expectedStep": null, "expectedSessionId": null },
     { "name": "resume_command_claude", "cliType": "claude-code", "resumePattern": "claude --resume ", "chunks": ["Resume this session with:\nclaude --resume b916619f-7df7-47eb-96c5-1ddd53b11050\n"], "expectedStatus": null, "expectedStep": null, "expectedResume": "claude --resume b916619f-7df7-47eb-96c5-1ddd53b11050" },
     { "name": "resume_command_box_drawing", "cliType": "claude-code", "resumePattern": "claude --resume ", "chunks": ["│ claude --resume abc12345 │\n"], "expectedStatus": null, "expectedStep": null, "expectedResume": "claude --resume abc12345" },
+    { "name": "resume_command_agy_equals", "cliType": "agy", "resumePattern": "agy --conversation", "chunks": ["Resume with -c (or command below):\nagy --conversation=0f30bc6d-92ff-4c8c\n"], "expectedStatus": null, "expectedStep": null, "expectedResume": "agy --conversation=0f30bc6d-92ff-4c8c" },
+    { "name": "resume_command_agy_longer_flag", "cliType": "agy", "resumePattern": "agy --conversation", "chunks": ["see agy --conversation-list for more\n"], "expectedStatus": null, "expectedStep": null, "expectedResume": null },
+    { "name": "resume_command_cursor_equals_prefix", "cliType": "cursor", "resumePattern": "cursor-agent --resume=", "chunks": ["cursor-agent --resume=abc12345-def\n"], "expectedStatus": null, "expectedStep": null, "expectedResume": "cursor-agent --resume=abc12345-def" },
     { "name": "resume_not_captured_without_pattern", "cliType": "codex", "chunks": ["To resume: codex resume 019d9315\n"], "expectedStatus": null, "expectedStep": null, "expectedResume": null },
     { "name": "mixed_noise_stream", "cliType": "claude-code", "chunks": ["\u001b[1mStarting\u001b[0m\r\n\u001b]0;title\u0007", "Read(src/a.ts)\nnoise line\n"], "expectedStatus": null, "expectedStep": "Tool: Read" }
   ],

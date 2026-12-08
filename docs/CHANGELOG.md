@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Launch agent from a terminal pane: the launcher's form opens over the terminal, in the folder the terminal is in, and the agent starts in the same pane connected to Exegol (MCP, hooks, its own name); the terminal closes. A CLI typed in a terminal shows Not connected, and once it exits to the prompt, Relaunch connected starts it again from the launcher continuing its conversation
 - `[Stall]` lines also name IPC handlers by channel and the startup phases, and watch from the moment the app is ready; creating `~/.exegol/profile-startup` saves one CPU profile of the main process's first 15 s to `logs/startup.cpuprofile`
 - The log names the code that ran when Exegol's main process stopped answering for 100 ms or more (a check every 50 ms that came that late, or tracked code that ran that long), apart from the tasks only waiting then: `[Stall] main blocked Xms | ran: ... | waiting: ...`
 - Generative UI: an agent can show you a table (`ui_show` kind `table`): rows to compare, with none, one or many to pick and a note per row.
@@ -31,6 +32,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Antigravity sessions resume their own conversation again: agy now prints `agy --conversation=<id>`, which Exegol did not recognize
 - Command Palette: the arrow keys walk the rows in the order shown and Enter runs the one highlighted; before, grouping by category could leave Enter on another command, and scrolling a row into view under a still pointer moved the selection back
 - Idle restart and idle suspend no longer count Claude Code's caffeinate or Devin's and opencode's own helpers (in the exact form each CLI runs them) as work in the terminal.
 - Idle restart and idle suspend no longer restart an agent session's idle clock when its pane comes on screen: the repaint and the terminal's replies counted as activity. An agent's clock is now its turns and the person's own input.

@@ -1,10 +1,12 @@
 import { deriveIsolationMode, isSessionReconnecting } from "@exegol/shared";
 import { AlertCircle } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePanePolling, usePaneProject } from "../../contexts/ProjectScope";
 import { useResumeAgent } from "../../hooks/use-resume-agent";
 import { useAgent, useStopAgent } from "../../hooks/use-trpc";
+import { relaunchState } from "../../lib/launch-here";
 import { useSessionRecovery } from "../../lib/session-recovery";
+import { isShellish } from "../../lib/split-terminal";
 import { trpcMutate } from "../../lib/trpc-client";
 import { useAgentStore } from "../../stores/agents";
 import { getProjectState, layoutHasPane, useWorkspaceStore } from "../../stores/workspace";
@@ -12,6 +14,7 @@ import { EmptyState, LoadingSpinner } from "../common";
 import { ChatView } from "./ChatView";
 import { EndedSessionLauncher } from "./EndedSessionLauncher";
 import { FilesPeek, PeekFileOverlay } from "./FilesPeek";
+import { LaunchHereOverlay } from "./LaunchHereOverlay";
 import { TerminalFloatingButtons } from "./TerminalFloatingButtons";
 import { TerminalInstance, type TerminalInstanceHandle } from "./TerminalInstance";
 import { type ScrollbackAgent, TerminalScrollback } from "./TerminalScrollback";
@@ -41,6 +44,13 @@ export function TerminalPanel({ agentId, paneId, onReady }: TerminalPanelProps) 
   const { scrollAtTop, scrollAtBottom, hasNewOutput, handleScrollPosition } =
     useTerminalScrollState();
   const terminalRef = useRef<TerminalInstanceHandle>(null);
+  // The session's status when the form opened: a CLI typed meanwhile closes it for good
+  const [launchHereAt, setLaunchHereAt] = useState<string | null>(null);
+  const canLaunchHere = !!paneId && !!storeAgent && isShellish(storeAgent);
+  const launchHere =
+    canLaunchHere &&
+    launchHereAt === `${storeAgent?.cliType}:${storeAgent?.status}` &&
+    relaunchState(storeAgent) !== "exit-first";
   const { sendSections, showSendTo, setShowSendTo, onSelectionChange, onTuiCopy, getSelection } =
     useSendTo(agentId, storeAgent?.projectId ?? paneProjectId ?? undefined, terminalRef, paneId);
   const { viewMode, setViewMode, liveSnapshot, toggleLiveView } = useLiveViewMode(terminalRef);
@@ -159,6 +169,11 @@ export function TerminalPanel({ agentId, paneId, onReady }: TerminalPanelProps) 
         onOpenRepo={openBesideInBrowser}
         filesOpen={filesPeek.filesOpen}
         onToggleFiles={filesPeek.toggleFiles}
+        onLaunchHere={
+          canLaunchHere
+            ? () => setLaunchHereAt(`${storeAgent?.cliType}:${storeAgent?.status}`)
+            : undefined
+        }
       />
       {/* min-h-0: a flex item never shrinks below its content by default, so the
           terminal's own rows set the box height and each fit stepped it down a row */}
@@ -180,6 +195,14 @@ export function TerminalPanel({ agentId, paneId, onReady }: TerminalPanelProps) 
               />
               {floatingButtons}
             </>
+          )}
+          {launchHere && paneId && storeAgent && (
+            <LaunchHereOverlay
+              projectId={storeAgent.projectId}
+              paneId={paneId}
+              source={storeAgent}
+              onClose={() => setLaunchHereAt(null)}
+            />
           )}
           {filesPeek.peekFile && (
             <PeekFileOverlay
