@@ -4,6 +4,7 @@ import { findLostSession } from "../history";
 import { logger } from "../lib/logger";
 import { providerSessionId } from "./provider-session-id";
 import { getProviderRegistry } from "./registry";
+import { resumeLine } from "./status-parser";
 
 /** Provider session ids that live agents of this CLI in the project are running */
 export function liveSessionIds(
@@ -78,7 +79,7 @@ export async function recoverLostSessionId(
   if (!session) return false;
   // Every resumable CLI declares its prefix (claude's is "claude --resume ")
   db.prepare("UPDATE agents SET resume_command = ? WHERE id = ?").run(
-    `${pattern.trimEnd()} ${session.sessionId}`,
+    resumeLine(pattern, session.sessionId),
     agentId,
   );
   logger.info(`[Resume] Found ${row.cli_type} session for ${agentId} in the CLI's own store`);

@@ -1,5 +1,6 @@
 import type { AgentCliType } from "@exegol/shared";
 import { getProviderRegistry } from "./registry";
+import { needsSeparator } from "./status-parser";
 
 /** What may come from a hook or a command line and name a file */
 export const SESSION_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
@@ -28,7 +29,7 @@ export function providerSessionId(
 
   const pattern = getProviderRegistry().get(cliType as AgentCliType)?.capabilities
     ?.resumeCommandPattern;
-  if (pattern && resumeCommand.startsWith(pattern) && !/\s$/.test(pattern)) {
+  if (pattern && resumeCommand.startsWith(pattern) && needsSeparator(pattern)) {
     if (!/^[ =]/.test(resumeCommand.slice(pattern.length))) return null;
   }
   const rest =

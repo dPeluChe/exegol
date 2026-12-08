@@ -58,6 +58,14 @@ pub(super) fn parse_resume_command_pattern(pattern: &str, line: &str) -> Option<
     let lower = line.to_ascii_lowercase();
     let pattern_lower = pattern.to_ascii_lowercase();
     let pos = lower.find(pattern_lower.as_str())?;
+    // A prefix ending in a word (`agy --conversation`) takes only ` <id>` or `=<id>`
+    let ends_in_word = pattern
+        .chars()
+        .last()
+        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if ends_in_word && !line[pos + pattern.len()..].starts_with([' ', '=']) {
+        return None;
+    }
     let cmd = line[pos..].trim();
     let end = cmd
         .find(['\n', '│', '|'])

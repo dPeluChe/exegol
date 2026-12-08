@@ -66,9 +66,17 @@ export function resumedAgentId(form: Pick<SpawnForm, "session" | "localSessionId
 }
 
 // T95: Reuse focused empty pane, otherwise create a new tab. Returns the pane it landed in
-function placeInWorkspace(agentId: string, targetPaneId: string | undefined): string | null {
+function placeInWorkspace(
+  agentId: string,
+  targetPaneId: string | undefined,
+  replacing: string | undefined,
+): string | null {
   const store = useWorkspaceStore.getState();
   const freshPw = getProjectState();
+  // The pane it was meant to take moved on during the spawn: a new tab instead of overwriting it
+  if (targetPaneId && replacing && freshPw.panes[targetPaneId]?.agentId !== replacing) {
+    targetPaneId = undefined;
+  }
   const activeTab = freshPw.tabs.find((t) => t.id === freshPw.activeTabId);
   const focusedId = activeTab ? getFocusedOrFirstPaneId(activeTab) : null;
   let paneId = targetPaneId ?? null;
@@ -89,11 +97,14 @@ export function useSpawnAgent({
   onClose,
   onSpawned,
   resumeFolder,
+  replacing,
 }: {
   projectId: string;
   targetPaneId?: string;
   /** Where a resumed session starts instead of the folder it last ran in */
   resumeFolder?: string;
+  /** The session the target pane must still show for the new one to take it */
+  replacing?: string;
   onClose: () => void;
   onSpawned?: (agentId: string) => void;
 }) {
@@ -123,7 +134,7 @@ export function useSpawnAgent({
         setFocusedAgent(agent.id);
         // Switch to Agents section
         switchSection("agents");
-        const paneId = placeInWorkspace(agent.id, targetPaneId);
+        const paneId = placeInWorkspace(agent.id, targetPaneId, replacing);
         if (paneId) focusNewPane(paneId);
         onSpawned?.(agent.id);
         onClose();
@@ -143,6 +154,7 @@ export function useSpawnAgent({
       onSpawned,
       targetPaneId,
       resumeFolder,
+      replacing,
     ],
   );
 

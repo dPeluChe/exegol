@@ -392,13 +392,20 @@ export function parseSessionId(line: string): string | null {
  * @param pattern - provider's `resumeCommandPattern` capability (e.g. "claude --resume ")
  * @param line - cleaned output line to search
  */
+/** A prefix ending in a word (`agy --conversation`) takes only ` <id>` or `=<id>`, never a longer
+ *  flag; one ending in a space or `=` (`claude --resume `, `cursor-agent --resume=`) is complete */
+export const needsSeparator = (pattern: string) => /[\w-]$/.test(pattern);
+
+/** The stored resume line for a session id found later */
+export const resumeLine = (pattern: string, id: string) =>
+  needsSeparator(pattern) ? `${pattern} ${id}` : `${pattern}${id}`;
+
 export function parseResumeCommandFromPattern(pattern: string, line: string): string | null {
   if (!pattern) return null;
   const idx = line.toLowerCase().indexOf(pattern.toLowerCase());
   if (idx === -1) return null;
   const fromMatch = line.slice(idx);
-  // A prefix without its separator (`agy --conversation`) takes only ` <id>` or `=<id>`
-  if (!/\s$/.test(pattern) && !/^[ =]/.test(fromMatch.slice(pattern.length))) return null;
+  if (needsSeparator(pattern) && !/^[ =]/.test(fromMatch.slice(pattern.length))) return null;
   // Stop at newline or box-drawing characters
   const end = fromMatch.search(/[\n│|]/);
   const result = (end === -1 ? fromMatch : fromMatch.slice(0, end)).trim();

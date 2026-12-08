@@ -200,7 +200,7 @@ export function TerminalPanel({ agentId, paneId, onReady }: TerminalPanelProps) 
             <LaunchHereOverlay
               projectId={storeAgent.projectId}
               paneId={paneId}
-              source={{ ...storeAgent, resumeCommand: agent?.resumeCommand ?? null }}
+              source={storeAgent}
               onClose={() => setLaunchHereAt(null)}
             />
           )}

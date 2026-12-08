@@ -26,6 +26,7 @@ export function PaneLaunchForm({
   onSpawned,
   note,
   resumeFolder,
+  replacing,
 }: {
   projectId: string;
   paneId: string;
@@ -42,6 +43,8 @@ export function PaneLaunchForm({
   note?: string;
   /** A resumed session starts here (the terminal's folder) instead of where it last ran */
   resumeFolder?: string;
+  /** The session this pane must still show for the new one to take it */
+  replacing?: string;
 }) {
   const enabledProviders = useEnabledProviders();
   const form = useSpawnForm({
@@ -59,6 +62,7 @@ export function PaneLaunchForm({
     onClose: onBack,
     onSpawned,
     resumeFolder,
+    replacing,
   });
   const promptRef = useRef<HTMLTextAreaElement>(null);
   useMountEffect(() => promptRef.current?.focus());
