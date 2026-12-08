@@ -92,6 +92,17 @@ export function useSessionProcesses() {
   });
 }
 
+/** Program names per session; the sidebar shows them only for sessions not in a turn */
+export function useBackgroundWork() {
+  return useQuery({
+    queryKey: ["resources", "backgroundWork"],
+    queryFn: () =>
+      trpcInvoke<{ agentId: string; programs: string[] }[]>("resources.backgroundWork"),
+    refetchInterval: 30_000,
+    select: (list) => new Map(list.map((w) => [w.agentId, w.programs])),
+  });
+}
+
 export function useDevServers() {
   return useQuery({
     queryKey: ["resources", "devServers"],

@@ -12,8 +12,14 @@ import {
   SHELL_PROGRAM,
 } from "./idle-suspend";
 
-// Codex's own tool hosts, started and ended with it; a listener in one still blocks (agentBusy)
-const CLI_HELPERS: Record<string, RegExp> = { codex: /^(node_repl|codex-code-mode-host)$/ };
+// Each CLI's own helpers, started and ended with it (checked live); a listener in one still
+// blocks (agentBusy). Claude Code keeps the Mac awake with caffeinate
+const CLI_HELPERS: Record<string, RegExp> = {
+  "claude-code": /^caffeinate$/,
+  codex: /^(node_repl|codex-code-mode-host)$/,
+  devin: /^devin$/,
+  opencode: /^opencode(-pty)?$/,
+};
 
 export interface RestartContext extends IdleContext {
   /** 0 = Off */
@@ -54,6 +60,35 @@ export function restartBlocker(
   return null;
 }
 
+/** The CLI's process: the PTY's own, or under a shell its foreground job leader (`tpgid`).
+ *  null when the PTY's process is gone or no leader tells the CLI apart */
+export function cliPidOf(pid: number, rows: ProcRow[]): number | null {
+  const self = rows.find((r) => r.pid === pid);
+  if (!self) return null;
+  if (!SHELL_PROGRAM.test(programTokens(self.args)[0] ?? "")) return pid;
+  return rows.find((r) => r.ppid === pid && r.pid === self.tpgid)?.pid ?? null;
+}
+
+/** The CLI's own helpers: named in `CLI_HELPERS` and started by the CLI or by another helper
+ *  (opencode's server starts opencode-pty) */
+export function cliHelpers(cli: number, rows: ProcRow[], cliType?: string): Set<number> {
+  const re = cliType ? CLI_HELPERS[cliType] : undefined;
+  const found = new Set<number>();
+  if (!re) return found;
+  const parents = new Set([cli]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const r of rows) {
+      if (found.has(r.pid) || !parents.has(r.ppid)) continue;
+      if (!re.test(pathBase(programTokens(r.args)[0] ?? ""))) continue;
+      found.add(r.pid);
+      parents.add(r.pid);
+      grew = true;
+    }
+  }
+  return found;
+}
+
 /** Processes in the session's terminal that are neither the CLI itself, an MCP server nor
  *  Exegol's bridge: work a restart would kill. `pid` is the PTY's process: the CLI itself, or a
  *  shell whose foreground job leader (`tpgid`) is the CLI. null when the CLI cannot be told
@@ -64,19 +99,12 @@ export function cliJobs(
   known: KnownServer[],
   cliType?: string,
 ): ProcRow[] | null {
-  const self = rows.find((r) => r.pid === pid);
-  if (!self) return null;
-  let cli = pid;
-  if (SHELL_PROGRAM.test(programTokens(self.args)[0] ?? "")) {
-    const leader = rows.find((r) => r.ppid === pid && r.pid === self.tpgid);
-    if (!leader) return null;
-    cli = leader.pid;
-  }
+  const cli = cliPidOf(pid, rows);
+  if (cli === null) return null;
   const index = indexProcesses(rows);
   const { all, kindOf } = terminalKinds(pid, rows, known, index);
-  const helpers = cliType ? CLI_HELPERS[cliType] : undefined;
-  const helper = (r: ProcRow) =>
-    !!helpers && r.ppid === cli && helpers.test(pathBase(programTokens(r.args)[0] ?? ""));
+  const helpers = cliHelpers(cli, rows, cliType);
+  const helper = (r: ProcRow) => helpers.has(r.pid);
   return all.filter(
     (r) =>
       r.pid !== pid &&
