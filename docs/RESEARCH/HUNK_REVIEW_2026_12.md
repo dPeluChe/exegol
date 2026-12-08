@@ -1,6 +1,6 @@
 # Review per hunk (T239): analysis
 
-December 2026. Status: proposal, waiting for Antonio's scope decision. Nothing built.
+December 2026. Status: parked (Antonio, 2026-12-07: he reviews in the PR or the deploy). Nothing built.
 
 ## The constraint
 

@@ -232,12 +232,12 @@ DMG): 30+ sessions, 3 projects mounted, Company open and two agents streaming.
 - [ ] Branch protection settings for the owner to apply, written in `docs/GUIDES/RELEASE.md`
 
 ### T239: Review per hunk before the agent writes (analysis first) `added: 2026-12-07`
-**Priority**: P2 | **Effort**: analysis S, build L | **Source**: their change review.
+**Priority**: P3, parked | **Effort**: analysis S, build L | **Source**: their change review.
+> Antonio 2026-12-07: lowered. He reviews in the PR or checks the deploy; agent collisions are already covered by worktrees, the claim guard and the message chain cap. Revisit if per-change review becomes a need.
 The CLIs write files themselves, so Exegol cannot hold a write the way an RPC host can.
 - Analysis written: `RESEARCH/HUNK_REVIEW_2026_12.md` (proposal and three questions)
 - [ ] After the fact for every CLI: the turn diff (T142's chip) with per hunk revert and a comment
   sent to the session as one message
-- [ ] Decide scope with Antonio before building
 
 ### T240: Generative UI through an MCP tool (exploration) `added: 2026-12-07`
 **Priority**: P2 | **Effort**: exploration M | **Source**: their `gentle_ui`.
