@@ -1,0 +1,40 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from "@exegol/ui";
+import type { ReactNode } from "react";
+
+const MAX_LINES = 8;
+
+/** A count in a row with what it counts on hover: a heading and one line per item */
+export function CountTip({
+  label,
+  lines,
+  className,
+  children,
+}: {
+  label: string;
+  lines: string[];
+  className: string;
+  children: ReactNode;
+}) {
+  const shown = lines.slice(0, MAX_LINES);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className={className} role="img" aria-label={label}>
+          {children}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="right" className="max-w-72">
+        <p className="font-medium">{label}</p>
+        {shown.map((line, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: lines can repeat; the list never reorders
+          <p key={i} className="truncate text-text-muted">
+            {line}
+          </p>
+        ))}
+        {lines.length > MAX_LINES && (
+          <p className="text-text-muted">+{lines.length - MAX_LINES} more</p>
+        )}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
