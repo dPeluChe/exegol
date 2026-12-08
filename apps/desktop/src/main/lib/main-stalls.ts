@@ -20,10 +20,13 @@ export interface Run {
 const waiting = new Set<Run>();
 const recent: Run[] = [];
 let next = 0;
-let longSince = false;
+/** The longest tracked stretch of 100 ms since the last tick, kept apart: the ring may rotate it out */
+let longest: Run | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let lastLogAt = -Infinity;
 let held = { count: 0, worstMs: 0 };
+
+const spanOf = (r: Run) => (r.syncEnd ?? r.start) - r.start;
 
 function keep(run: Run): void {
   recent[next] = run;
@@ -38,7 +41,8 @@ export function trackTask<T>(label: string, fn: () => T): T {
     result = fn();
   } finally {
     run.syncEnd = performance.now();
-    if (run.syncEnd - run.start >= STALL_MS) longSince = true;
+    const ms = run.syncEnd - run.start;
+    if (ms >= STALL_MS && (!longest || ms > spanOf(longest))) longest = run;
     keep(run);
   }
   if (result instanceof Promise) {
@@ -92,16 +96,17 @@ export function stallLine(blockMs: number, b: Blame, suppressed: typeof held): s
 function tick(last: number): void {
   const now = performance.now();
   const lateMs = now - last - TICK_MS;
-  const long = longSince;
-  longSince = false;
+  const long = longest;
+  longest = null;
   if (lateMs > IGNORE_OVER_MS || (lateMs < STALL_MS && !long)) return;
   const from = lateMs >= STALL_MS ? now - lateMs : last;
   if (now - lastLogAt < LOG_EVERY_MS) {
     held.count++;
-    held.worstMs = Math.max(held.worstMs, lateMs);
+    held.worstMs = Math.max(held.worstMs, lateMs, long ? spanOf(long) : 0);
     return;
   }
-  const b = blame(recent, waiting, from, now);
+  const runs = long && !recent.includes(long) ? [...recent, long] : recent;
+  const b = blame(runs, waiting, Math.min(from, long?.start ?? from), now);
   logger.warn(stallLine(Math.max(lateMs, b.ran[0]?.ms ?? 0), b, held));
   lastLogAt = now;
   held = { count: 0, worstMs: 0 };
