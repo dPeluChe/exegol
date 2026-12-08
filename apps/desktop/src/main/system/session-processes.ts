@@ -1,4 +1,4 @@
-import type { SessionProcesses, SessionProcessGroup } from "@exegol/shared";
+import { pathBase, type SessionProcesses, type SessionProcessGroup } from "@exegol/shared";
 import type { LiveSessionProcess } from "../db/queries/agent-live";
 import { AGENT_BIN } from "../mcp/agent-cli";
 import type { KnownServer } from "../mcp/claude-servers";
@@ -7,7 +7,12 @@ import type { ProcRow } from "./process-table";
 import { indexProcesses, type ProcIndex, terminalProcesses } from "./process-tree";
 import { programTokens } from "./shell-clis";
 
-type Kind = Pick<SessionProcessGroup, "kind" | "name">;
+/** `guess`: named like an MCP server but not one the person configured. Shown as one; never a
+ *  reason to stop a session over it */
+type Kind = Pick<SessionProcessGroup, "kind" | "name"> & { guess?: boolean };
+
+const MCP_NAME = /(^|[-_@.])mcp([-_@.]|$)/i;
+const CONFIG_FILE = /\.(json|toml|ya?ml)$/i;
 
 /** Only a program's or a server's name ever leaves main: a command line can carry a token */
 function classifyProcess(row: ProcRow, shellPid: number, known: KnownServer[]): Kind {
@@ -19,7 +24,18 @@ function classifyProcess(row: ProcRow, shellPid: number, known: KnownServer[]): 
   if (row.args.includes(AGENT_BIN)) return { kind: "bridge", name: "Exegol command" };
   const parts = new Set([program, ...rest, ...row.args.split(/\s+/)]);
   const server = known.find((s) => parts.has(s.hint));
-  return server ? { kind: "mcp", name: server.name } : { kind: "other", name };
+  if (server) return { kind: "mcp", name: server.name };
+  // A server another CLI configured (Devin's `npm exec @upstash/context7-mcp`): named by its package
+  // The program or package name only: flags (`--mcp-config`) and config paths (`~/.exegol/mcp/x.json`)
+  // name the CLI that reads them, not a server
+  const mcp = [program, ...rest]
+    .filter((t) => !t.startsWith("-") && !CONFIG_FILE.test(t))
+    .map(pathBase)
+    .find((t) => MCP_NAME.test(t));
+  // A fixed label: the matching token may be any argument, and only program names leave main
+  return mcp
+    ? { kind: "mcp", name: `${pathBase(program)} (MCP)`, guess: true }
+    : { kind: "other", name };
 }
 
 /** A terminal's processes (its own pid first) and the kind of each: what an MCP server or the

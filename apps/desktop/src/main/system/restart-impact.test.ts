@@ -51,7 +51,12 @@ describe("lostPrograms", () => {
     const server = row(44, 43, "node /x/acme-server.js", { tty: "ttys005" });
     const view = processView([cli, npx, server], new Map([[44, [7777]]]));
     expect(lostPrograms(live(), view, [{ name: "acme", hint: "@acme/mcp" }])).toEqual([]);
-    expect(lostPrograms(live(), view)).toEqual([{ name: "acme-server", count: 1, ports: [7777] }]);
+    // Only named like one (config unread): listed under a fixed label, never its arguments
+    expect(lostPrograms(live(), view)).toEqual([{ name: "npm (MCP)", count: 1, ports: [7777] }]);
+    const dev = row(45, 40, "node /x/vite.js", { tty: "ttys005" });
+    expect(lostPrograms(live(), processView([cli, dev], new Map([[45, [5173]]])))).toEqual([
+      { name: "vite", count: 1, ports: [5173] },
+    ]);
   });
 
   it("a shell at its prompt loses nothing; its foreground command is named, never its args", () => {
