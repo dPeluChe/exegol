@@ -12,6 +12,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Generative UI: an agent can show you a table (`ui_show` kind `table`): rows to compare, with none, one or many to pick and a note per row.
+- Sidebar projects: a faint green activity icon counts sessions at their prompt whose terminal still runs something of theirs (a dev server, a build, a background command); hovering lists each one with its program names.
 - Generative UI pilot: an agent can show you a checklist or a form (`ui_show`) in a small window over Exegol, one per project with a tab per session that asked; you check, fill, add notes or dismiss, and the answer goes back to it in words and as JSON. With `wait` it stops until you answer and the session shows as needing you.
 - Updates can be checked against Exegol's release signing key before they download, once releases are signed. If a new version fails to start twice, Exegol offers to download the version you had and does not fetch the failed one again by itself.
 - `EXEGOL_DATA_DIR` runs a second Exegol beside the installed one with its own database, terminals, sockets and logs, leaving the CLI configs to the installed app (`docs/GUIDES/SIDE_INSTANCE.md`).
@@ -28,6 +29,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Idle restart and idle suspend no longer count Claude Code's caffeinate or Devin's and opencode's own helpers (in the exact form each CLI runs them) as work in the terminal.
 - Idle restart and idle suspend no longer restart an agent session's idle clock when its pane comes on screen: the repaint and the terminal's replies counted as activity. An agent's clock is now its turns and the person's own input.
 - Branch chip: a session that ended keeps its last turn's diff and Undo in its pane (the 50 most recently ended sessions), also on a detached HEAD; the branch diff says new files not yet added to git are not counted, and the chip reads as expanded while the branch diff it opened is shown.
 - Idle restart and idle suspend skipped every Claude Code session as busy: Claude Code's own local port, the idle zsh forks shell plugins leave behind and Codex's own helpers counted as work in the terminal.

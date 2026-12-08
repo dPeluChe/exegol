@@ -109,6 +109,30 @@ describe("cliJobs", () => {
 });
 
 describe("cliJobs leaves out what dies harmlessly with the CLI", () => {
+  it("takes a helper only in the exact form its CLI runs it, and keeps a job named like a server", () => {
+    const sh = { pid: 1, ppid: 0, pgid: 1, tpgid: 2, tty: "s1", args: "/bin/zsh -ic devin" };
+    const devin = { pid: 2, ppid: 1, pgid: 2, tpgid: 2, tty: "s1", args: "devin" };
+    const acp = {
+      pid: 3,
+      ppid: 2,
+      pgid: 2,
+      tpgid: 2,
+      tty: "s1",
+      args: "/u/.local/bin/devin acp --process-model=in-process",
+    };
+    const other = { pid: 4, ppid: 2, pgid: 2, tpgid: 2, tty: "s1", args: "devin run long-job" };
+    const build = {
+      pid: 5,
+      ppid: 2,
+      pgid: 2,
+      tpgid: 2,
+      tty: "s1",
+      args: "vite build --outDir dist-mcp",
+    };
+    const rows = [sh, devin, acp, other, build] as never;
+    expect(cliJobs(1, rows, [], "devin")?.map((r) => r.pid)).toEqual([4, 5]);
+  });
+
   const shell = { pid: 1, ppid: 0, pgid: 1, tpgid: 2, tty: "s1", args: "/bin/zsh -ic codex" };
   const codex = { pid: 2, ppid: 1, pgid: 2, tpgid: 2, tty: "s1", args: "codex" };
   it("ignores Codex's node_repl and a childless zsh fork left on the tty", () => {

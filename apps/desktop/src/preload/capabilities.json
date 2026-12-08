@@ -118,6 +118,7 @@
       "runPins",
       "setPreferredPort",
       "sessionProcesses",
+      "backgroundWork",
       "sidecarMemory",
       "system",
       "toggleRunPin"

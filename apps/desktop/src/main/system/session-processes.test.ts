@@ -49,6 +49,19 @@ describe("sessionProcesses", () => {
     expect(JSON.stringify(out)).not.toContain("secret");
   });
 
+  it("names a server by its package, never the CLI by its config path or flags", () => {
+    const rows2 = [
+      row(100, 1, "-zsh"),
+      row(101, 100, "claude --mcp-config /home/u/.exegol/mcp/a1.json", 1),
+      row(102, 101, "npm exec @upstash/context7-mcp@latest", 1),
+      row(103, 101, "sleep 90", 1),
+    ];
+    const out2 = sessionProcesses(session, rows2, []);
+    expect(out2.groups.find((g) => g.name === "claude")?.kind).toBe("other");
+    expect(out2.groups.find((g) => g.name === "sleep")?.kind).toBe("other");
+    expect(out2.groups.find((g) => g.kind === "mcp")?.name).toBe("npm (MCP)");
+  });
+
   it("is empty when the session's process is gone", () => {
     expect(sessionProcesses({ ...session, pid: 555 }, rows, known).count).toBe(0);
   });

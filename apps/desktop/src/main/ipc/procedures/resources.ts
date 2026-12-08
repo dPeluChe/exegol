@@ -5,6 +5,7 @@ import { getProject } from "../../db/queries";
 import { getAppSettings, getJsonSetting, setJsonSetting } from "../../db/queries/settings";
 import { inspectCommand } from "../../security/command-guard";
 import { repoCommandsReview } from "../../security/repo-commands";
+import { readBackgroundWork } from "../../system/background-work";
 import { killDevServer, listDevServers } from "../../system/dev-servers";
 import { getProjectPorts } from "../../system/ports";
 import { detectProject } from "../../system/project-detect";
@@ -132,6 +133,9 @@ export const resourcesRouter = router({
     }),
 
   sessionProcesses: publicProcedure.query(({ ctx }) => readSessionProcesses(ctx.db)),
+
+  /** Sessions whose terminal still runs something of theirs at the prompt (a server, a job) */
+  backgroundWork: publicProcedure.query(({ ctx }) => readBackgroundWork(ctx.db)),
 
   /** T143: per-session PTY ring buffer memory usage + PTY count */
   sidecarMemory: publicProcedure.query(async () => getSidecarMemoryMetrics()),

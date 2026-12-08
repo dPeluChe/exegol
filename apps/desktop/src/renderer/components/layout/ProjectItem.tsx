@@ -8,7 +8,6 @@ import {
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@exegol/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Activity,
   ChevronDown,
   ChevronRight,
   Code2,
@@ -18,8 +17,6 @@ import {
   Layers,
   LayoutGrid,
   Palette,
-  PanelsTopLeft,
-  Pause,
   Pencil,
   Trash2,
 } from "lucide-react";
@@ -32,7 +29,6 @@ import {
   useSettings,
   useWorktrees,
 } from "../../hooks/use-trpc";
-import { sessionName } from "../../lib/agent-label";
 import { openInBrowser } from "../../lib/open-in-browser";
 import { openProjectInIde } from "../../lib/open-in-ide";
 import { switchSection } from "../../lib/switch-section";
@@ -40,11 +36,11 @@ import type { AgentState } from "../../stores/agents";
 import { useWorkspaceStore } from "../../stores/workspace";
 import { AgentLauncher } from "../agents/AgentLauncher";
 import { ConfirmDialog } from "../common/ConfirmDialog";
-import { CountTip } from "../common/CountTip";
 import { ProjectAvatar } from "../common/ProjectAvatar";
 import { AgentMiniCard, VISIBLE_STATUSES } from "./AgentMiniCard";
 import { BranchGroup } from "./BranchGroup";
 import { ProjectLayoutsDialog } from "./ProjectLayoutsDialog";
+import { ProjectSessionCounts } from "./ProjectSessionCounts";
 import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
 import { ProjectSignals } from "./ProjectSignals";
 import { TabsOverview } from "./TabsOverview";
@@ -153,14 +149,6 @@ export function ProjectItem({
   onDrop,
 }: ProjectItemProps) {
   const live = agents.filter((a) => ["running", "spawning", "waiting_input"].includes(a.status));
-  // A suspended session still reads as running: counted apart so it is easy to spot
-  const pausedCount = live.filter((a) => a.suspended).length;
-  const runningCount = live.length - pausedCount;
-  // Working = in a turn now; the rest wait at their prompt and show nothing of their own
-  const working = live.filter(
-    (a) => !a.suspended && a.cliType !== "shell" && a.activityLevel === "busy",
-  );
-  const workingCount = working.length;
 
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(project.name);
@@ -210,41 +198,7 @@ export function ProjectItem({
     setEditing(false);
   }, [editName, project.id, project.name, onRename]);
 
-  const counts = (
-    <>
-      {pausedCount > 0 && (
-        <span
-          className="flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-white/5 px-1 text-[10px] text-text-muted"
-          title={`${pausedCount} suspended session${pausedCount === 1 ? "" : "s"}`}
-        >
-          <Pause className="h-2.5 w-2.5" />
-          {pausedCount > 1 && pausedCount}
-        </span>
-      )}
-      {workingCount > 0 && (
-        <CountTip
-          label={`${workingCount} working now`}
-          lines={working.map((a) => sessionName(a))}
-          className="flex h-4 shrink-0 items-center gap-0.5 text-[10px] text-success"
-        >
-          <Activity className="h-3 w-3" />
-          {workingCount}
-        </CountTip>
-      )}
-      {runningCount > 0 && (
-        <CountTip
-          label={`${runningCount} open session${runningCount === 1 ? "" : "s"}`}
-          lines={live
-            .filter((a) => !a.suspended)
-            .map((a) => `${sessionName(a)}${a.activityLevel === "busy" ? " (working)" : ""}`)}
-          className="flex h-4 shrink-0 items-center gap-0.5 text-[10px] text-text-muted"
-        >
-          <PanelsTopLeft className="h-3 w-3" />
-          {runningCount}
-        </CountTip>
-      )}
-    </>
-  );
+  const counts = <ProjectSessionCounts live={live} />;
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: draggable project item
