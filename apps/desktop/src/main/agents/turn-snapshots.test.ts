@@ -37,8 +37,10 @@ import {
   endTurn,
   forgetTurns,
   latestTurn,
+  MAX_ENDED_AGENTS,
   MAX_TURNS_PER_AGENT,
   parseNumstat,
+  settleTurns,
   startTurn,
   undoLatestTurn,
 } from "./turn-snapshots";
@@ -148,6 +150,32 @@ describe("turn bookkeeping", () => {
     expect(latestTurn("a1").turn).toBeNull();
   });
 
+  it("an ended session keeps its turns for its pane, the oldest ended ones dropped", async () => {
+    await turn("t0", "t1");
+    startTurn("a1", "/repo");
+    settleTurns("a1");
+    expect(latestTurn("a1")).toMatchObject({ turn: { turnIndex: 1 }, inTurn: false });
+    for (let i = 0; i < MAX_ENDED_AGENTS; i++) {
+      mocks.trees.push("s", "e");
+      mocks.numstat = "1\t0\tx.ts";
+      startTurn(`b${i}`, "/repo");
+      await endTurn(`b${i}`, "p1", "claude-code");
+      settleTurns(`b${i}`);
+    }
+    expect(latestTurn("a1").turn).toBeNull();
+    expect(latestTurn(`b${MAX_ENDED_AGENTS - 1}`).turn).not.toBeNull();
+  });
+
+  it("a Stop still being diffed when the session ends is recorded", async () => {
+    mocks.trees.push("t0", "t1");
+    mocks.numstat = "1\t0\tx.ts\0";
+    startTurn("a1", "/repo");
+    const ending = endTurn("a1", "p1", "claude-code");
+    settleTurns("a1");
+    await ending;
+    expect(latestTurn("a1").turn?.turnIndex).toBe(1);
+  });
+
   it("undo is refused while a turn is open", async () => {
     await turn("t0", "t1");
     startTurn("a1", "/repo");
@@ -179,6 +207,22 @@ describe("undo against a real repo", () => {
   afterEach(() => {
     mocks.realGit = false;
     rmSync(repo, { recursive: true, force: true });
+  });
+
+  it("an ended session's undo is refused when its folder is busy or on another branch", async () => {
+    startTurn("a1", repo);
+    await mocks.capture;
+    writeFileSync(join(repo, "a.txt"), "a1\n");
+    await endTurn("a1", "p1", "claude-code");
+    settleTurns("a1");
+    const busy = () => "Another open session works in this folder";
+    await expect(undoLatestTurn("a1", 1, { ended: true, blocked: busy })).rejects.toThrow(
+      /Another open session/,
+    );
+    sh("checkout", "-qb", "other");
+    await expect(undoLatestTurn("a1", 1, { ended: true })).rejects.toThrow(/another branch/);
+    expect(read("a.txt")).toBe("a1\n");
+    expect(mocks.prepare).not.toHaveBeenCalled();
   });
 
   it("puts back untouched files, skips edited ones, makes no commit", async () => {

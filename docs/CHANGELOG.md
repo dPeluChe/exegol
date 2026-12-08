@@ -25,6 +25,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Branch chip: a session that ended keeps its last turn's diff and Undo in its pane (the 50 most recently ended sessions), also on a detached HEAD; the branch diff says new files not yet added to git are not counted, and the chip reads as expanded while the branch diff it opened is shown.
 - Idle restart and idle suspend skipped every Claude Code session as busy: Claude Code's own local port, the idle zsh forks shell plugins leave behind and Codex's own helpers counted as work in the terminal.
 - Quitting with unsaved edits in a Files pane now asks first; before, only open agent sessions did, and the edits were lost.
 - A closed session's worktree whose PR merged is removed within the half hour instead of a day later, also when its branch was deleted on GitHub; removing a worktree (session exit, Delete in the worktrees list) no longer holds the app while a large `node_modules` is deleted

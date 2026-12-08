@@ -69,9 +69,8 @@ export function BranchMenu({
   const watch = usePrWatch(agentSession);
   // A watch left on stays reachable to turn off, live or not
   const showWatch = !!agentSession && (LIVE_STATUSES.has(agentSession.status) || watch.on);
-  const { data: turnData } = useLatestTurn(
-    agentSession && LIVE_STATUSES.has(agentSession.status) ? agentSession.id : null,
-  );
+  // Main keeps an ended session's turns for a while: its diff and Undo stay here
+  const { data: turnData } = useLatestTurn(agentSession?.id ?? null);
   const turn = turnData?.turn ?? null;
   const [anchor, setAnchor] = useState<{ x: number; y: number; top: number } | null>(null);
   const [view, setView] = useState<View>("menu");
@@ -131,7 +130,7 @@ export function BranchMenu({
         ref={triggerRef}
         type="button"
         aria-haspopup="dialog"
-        aria-expanded={!!anchor && view === "menu"}
+        aria-expanded={!!anchor && view !== "turn"}
         onKeyDown={(e) => e.key === "Escape" && anchor && close()}
         onClick={(e) => {
           e.stopPropagation();
@@ -141,7 +140,7 @@ export function BranchMenu({
           "flex min-w-0 shrink items-center gap-1 rounded px-1 text-[9px] hover:bg-white/10",
           watch.alert ? "text-error" : "text-text-secondary hover:text-text-primary",
           warns && place?.className,
-          anchor && view === "menu" && "bg-white/10",
+          anchor && view !== "turn" && "bg-white/10",
         )}
         title={title}
       >
@@ -229,6 +228,12 @@ export function BranchMenu({
                   error={patch.error}
                   empty={patch.data?.problem ?? "Nothing over the base yet"}
                   onClose={() => close(true)}
+                  footer={
+                    <p className="text-[10px] text-text-muted">
+                      Commits since the fork point plus uncommitted edits; new files not yet added
+                      to git are not counted.
+                    </p>
+                  }
                 />
               ) : view === "turn" && turn ? (
                 <TurnDiffPanel

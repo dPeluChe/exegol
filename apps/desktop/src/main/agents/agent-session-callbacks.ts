@@ -41,7 +41,7 @@ import {
   START_IDLE_MS,
   takeTermStatus,
 } from "./term-status";
-import { forgetTurns } from "./turn-snapshots";
+import { settleTurns } from "./turn-snapshots";
 
 /** The parser re-reports the same status on every redraw (agy: each keystroke): a change always
  *  logs, a repeat once per 10 s with its count */
@@ -312,7 +312,7 @@ export function createSpawnCallbacks(
       forgetBroadcastStatus(agent.id);
       forgetTerminalViewers(agent.id);
       forgetTerminalLogs(agent.id);
-      forgetTurns(agent.id);
+      settleTurns(agent.id);
 
       // T65: if this agent was part of a parallel run, check if the run is done.
       handleParallelAgentExit(db, agent.id);
