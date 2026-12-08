@@ -209,6 +209,22 @@ describe("undo against a real repo", () => {
     rmSync(repo, { recursive: true, force: true });
   });
 
+  it("an ended session's undo is refused when its folder is busy or on another branch", async () => {
+    startTurn("a1", repo);
+    await mocks.capture;
+    writeFileSync(join(repo, "a.txt"), "a1\n");
+    await endTurn("a1", "p1", "claude-code");
+    settleTurns("a1");
+    const busy = () => "Another open session works in this folder";
+    await expect(undoLatestTurn("a1", 1, { ended: true, blocked: busy })).rejects.toThrow(
+      /Another open session/,
+    );
+    sh("checkout", "-qb", "other");
+    await expect(undoLatestTurn("a1", 1, { ended: true })).rejects.toThrow(/another branch/);
+    expect(read("a.txt")).toBe("a1\n");
+    expect(mocks.prepare).not.toHaveBeenCalled();
+  });
+
   it("puts back untouched files, skips edited ones, makes no commit", async () => {
     const head = sh("rev-parse", "HEAD");
     startTurn("a1", repo);

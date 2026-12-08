@@ -22,6 +22,8 @@ interface TurnRecord {
   provider: string;
   startTree: string;
   endTree: string;
+  /** The branch checked out when it ended, null on a detached HEAD */
+  head: string | null;
 }
 
 interface AgentTurns {
@@ -114,6 +116,7 @@ export async function endTurn(agentId: string, projectId: string, provider: stri
       "AgentTurn",
     );
     if (!snapshotSha) return;
+    const head = await checkedOut(open.cwd);
     const record: TurnRecord = {
       public: {
         agentId,
@@ -128,8 +131,12 @@ export async function endTurn(agentId: string, projectId: string, provider: stri
       provider,
       startTree,
       endTree,
+      head,
     };
-    entry.turns = [record, ...entry.turns].slice(0, MAX_TURNS_PER_AGENT);
+    // Two Stops diffing at once can finish out of order: the newest turn stays first
+    entry.turns = [record, ...entry.turns]
+      .sort((a, b) => b.public.turnIndex - a.public.turnIndex)
+      .slice(0, MAX_TURNS_PER_AGENT);
   } catch (err) {
     logger.warn(`[Turns] Turn ${open.turnIndex} of ${agentId} not recorded:`, err);
   } finally {
@@ -156,7 +163,10 @@ export function settleTurns(agentId: string): void {
   ended.push(agentId);
   while (ended.length > MAX_ENDED_AGENTS) {
     const old = ended.shift();
-    if (old) agents.delete(old);
+    if (!old) continue;
+    agents.delete(old);
+    // Its pane, if still open, drops the diff and Undo it showed
+    broadcast("agent:turn-changes", { agentId: old });
   }
 }
 
@@ -217,7 +227,21 @@ async function workingBlobs(root: string, paths: string[]) {
 /** Puts back the newest turn's files that are still as the turn left them; a file edited
  *  since is left alone and reported. No branch commit: a PreRestore snapshot on the oplog
  *  chain makes the undo itself undoable */
-export async function undoLatestTurn(agentId: string, turnIndex: number): Promise<UndoTurnResult> {
+const checkedOut = async (cwd: string): Promise<string | null> =>
+  (await git(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => "")).trim() || null;
+
+export interface UndoGuard {
+  /** The session has ended: its checkout must still be on the branch the turn left */
+  ended?: boolean;
+  /** Why the checkout cannot be touched now (another session in it, a save running), or null */
+  blocked?: (root: string) => string | null;
+}
+
+export async function undoLatestTurn(
+  agentId: string,
+  turnIndex: number,
+  guard: UndoGuard = {},
+): Promise<UndoTurnResult> {
   const entry = agents.get(agentId);
   if (entry?.open) throw new Error("The agent is in a turn; undo once it stops");
   const turn = entry?.turns[0];
@@ -226,6 +250,11 @@ export async function undoLatestTurn(agentId: string, turnIndex: number): Promis
   }
   const projectId = turn.public.projectId;
   const root = (await git(turn.cwd, ["rev-parse", "--show-toplevel"])).trim();
+  const blocked = guard.blocked?.(root);
+  if (blocked) throw new Error(blocked);
+  if (guard.ended && (await checkedOut(turn.cwd)) !== turn.head) {
+    throw new Error("The folder is on another branch since the turn; nothing was changed");
+  }
   const paths = turn.public.files.map((f) => f.path);
   const [start, end, current] = await Promise.all([
     treeBlobs(root, turn.startTree, paths),
