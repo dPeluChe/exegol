@@ -1,7 +1,7 @@
 import { type CliUpdateStatus, cliRestartNeeded, pathBase } from "@exegol/shared";
 import type { KnownServer } from "../mcp/claude-servers";
 import type { ProcRow } from "../system/process-table";
-import { indexProcesses } from "../system/process-tree";
+import { indexProcesses, type ProcIndex } from "../system/process-tree";
 import { terminalKinds } from "../system/session-processes";
 import { programTokens } from "../system/shell-clis";
 import {
@@ -15,11 +15,17 @@ import {
 // Each CLI's own helpers, started and ended with it (checked live); a listener in one still
 // blocks (agentBusy). Claude Code keeps the Mac awake with caffeinate
 const CLI_HELPERS: Record<string, RegExp> = {
-  "claude-code": /^caffeinate$/,
-  codex: /^(node_repl|codex-code-mode-host)$/,
-  devin: /^devin$/,
-  opencode: /^opencode(-pty)?$/,
+  "claude-code": /^caffeinate -i -t \d+$/,
+  codex: /^(node_repl( --require-browser-access)?|codex-code-mode-host --listen grpc\+stdio:\/\/)$/,
+  devin: /^devin acp --process-model=in-process$/,
+  opencode: /^(opencode serve( --[a-z-]+( \d+)?)*|opencode-pty daemon .*)$/,
 };
+
+/** The program's file name and its arguments: the exact form a helper runs with */
+function helperShape(args: string): string {
+  const [first = "", ...rest] = args.trim().split(/\s+/);
+  return [pathBase(first), ...rest].join(" ");
+}
 
 export interface RestartContext extends IdleContext {
   /** 0 = Off */
@@ -71,19 +77,21 @@ export function cliPidOf(pid: number, rows: ProcRow[]): number | null {
 
 /** The CLI's own helpers: named in `CLI_HELPERS` and started by the CLI or by another helper
  *  (opencode's server starts opencode-pty) */
-export function cliHelpers(cli: number, rows: ProcRow[], cliType?: string): Set<number> {
+export function cliHelpers(
+  cli: number,
+  rows: ProcRow[],
+  cliType?: string,
+  index: ProcIndex = indexProcesses(rows),
+): Set<number> {
   const re = cliType ? CLI_HELPERS[cliType] : undefined;
   const found = new Set<number>();
   if (!re) return found;
-  const parents = new Set([cli]);
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const r of rows) {
-      if (found.has(r.pid) || !parents.has(r.ppid)) continue;
-      if (!re.test(pathBase(programTokens(r.args)[0] ?? ""))) continue;
+  const queue = [cli];
+  for (let pid = queue.pop(); pid !== undefined; pid = queue.pop()) {
+    for (const r of index.children.get(pid) ?? []) {
+      if (found.has(r.pid) || !re.test(helperShape(r.args))) continue;
       found.add(r.pid);
-      parents.add(r.pid);
-      grew = true;
+      queue.push(r.pid);
     }
   }
   return found;
@@ -98,18 +106,18 @@ export function cliJobs(
   rows: ProcRow[],
   known: KnownServer[],
   cliType?: string,
+  index: ProcIndex = indexProcesses(rows),
 ): ProcRow[] | null {
   const cli = cliPidOf(pid, rows);
   if (cli === null) return null;
-  const index = indexProcesses(rows);
   const { all, kindOf } = terminalKinds(pid, rows, known, index);
-  const helpers = cliHelpers(cli, rows, cliType);
+  const helpers = cliHelpers(cli, rows, cliType, index);
   const helper = (r: ProcRow) => helpers.has(r.pid);
   return all.filter(
     (r) =>
       r.pid !== pid &&
       r.pid !== cli &&
-      kindOf(r).kind === "other" &&
+      (kindOf(r).kind === "other" || !!kindOf(r).guess) &&
       !helper(r) &&
       !isIdleShellFork(r, pid, index),
   );

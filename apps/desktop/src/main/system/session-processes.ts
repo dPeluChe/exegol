@@ -7,7 +7,9 @@ import type { ProcRow } from "./process-table";
 import { indexProcesses, type ProcIndex, terminalProcesses } from "./process-tree";
 import { programTokens } from "./shell-clis";
 
-type Kind = Pick<SessionProcessGroup, "kind" | "name">;
+/** `guess`: named like an MCP server but not one the person configured. Shown as one; never a
+ *  reason to stop a session over it */
+type Kind = Pick<SessionProcessGroup, "kind" | "name"> & { guess?: boolean };
 
 const MCP_NAME = /(^|[-_@.])mcp([-_@.]|$)/i;
 const CONFIG_FILE = /\.(json|toml|ya?ml)$/i;
@@ -30,7 +32,10 @@ function classifyProcess(row: ProcRow, shellPid: number, known: KnownServer[]): 
     .filter((t) => !t.startsWith("-") && !CONFIG_FILE.test(t))
     .map(pathBase)
     .find((t) => MCP_NAME.test(t));
-  return mcp ? { kind: "mcp", name: mcp } : { kind: "other", name };
+  // A fixed label: the matching token may be any argument, and only program names leave main
+  return mcp
+    ? { kind: "mcp", name: `${pathBase(program)} (MCP)`, guess: true }
+    : { kind: "other", name };
 }
 
 /** A terminal's processes (its own pid first) and the kind of each: what an MCP server or the

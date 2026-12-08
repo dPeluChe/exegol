@@ -60,8 +60,8 @@ export function lostPrograms(
   const { kindOf } = terminalKinds(pid, rows, known, index);
   const byName = new Map<string, RestartLostProgram>();
   for (const r of lost) {
-    const { kind, name } = kindOf(r);
-    if (kind !== "other") continue;
+    const { kind, name, guess } = kindOf(r);
+    if (kind !== "other" && !guess) continue;
     const p = byName.get(name) ?? { name, count: 0, ports: [] };
     p.count += 1;
     p.ports = [...new Set([...p.ports, ...(ports.get(r.pid) ?? [])])].sort((a, b) => a - b);

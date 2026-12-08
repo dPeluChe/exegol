@@ -59,7 +59,7 @@ describe("sessionProcesses", () => {
     const out2 = sessionProcesses(session, rows2, []);
     expect(out2.groups.find((g) => g.name === "claude")?.kind).toBe("other");
     expect(out2.groups.find((g) => g.name === "sleep")?.kind).toBe("other");
-    expect(out2.groups.find((g) => g.kind === "mcp")?.name).toBe("context7-mcp@latest");
+    expect(out2.groups.find((g) => g.kind === "mcp")?.name).toBe("npm (MCP)");
   });
 
   it("is empty when the session's process is gone", () => {

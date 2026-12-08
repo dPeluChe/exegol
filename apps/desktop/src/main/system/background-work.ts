@@ -7,6 +7,7 @@ import { listLiveSessionProcesses } from "../db/queries/agent-live";
 import { listTcpListeners } from "./ports";
 import { type ProcRow, readProcessTable } from "./process-table";
 import { indexProcesses } from "./process-tree";
+import { terminalKinds } from "./session-processes";
 import { knownServersIn } from "./session-processes-read";
 import { programTokens } from "./shell-clis";
 
@@ -27,16 +28,18 @@ export function backgroundPrograms(
   listening: ReadonlySet<number>,
 ): string[] {
   const index = indexProcesses(rows);
-  const jobs = cliJobs(s.pid, rows, known, s.cliType) ?? [];
-  const helpers = cliHelpers(cliPidOf(s.pid, rows) ?? s.pid, rows, s.cliType);
+  const jobs = cliJobs(s.pid, rows, known, s.cliType, index) ?? [];
+  const helpers = cliHelpers(cliPidOf(s.pid, rows) ?? s.pid, rows, s.cliType, index);
   // opencode's own server listens too: a helper's port is the CLI's, not work it started
   const servers = agentExtras(s.pid, rows, listening, index, s.cliType).filter(
     (r) => listening.has(r.pid) && !helpers.has(r.pid),
   );
+  // Named like an MCP server: kept by idle restart to be safe, but no background work to show
+  const { kindOf } = terminalKinds(s.pid, rows, known, index);
   const names = new Set<string>();
   for (const r of [...jobs, ...servers]) {
     // `(zsh)`: an exited child its parent has not reaped yet
-    if (r.args.startsWith("(")) continue;
+    if (r.args.startsWith("(") || kindOf(r).guess) continue;
     const program = programTokens(r.args)[0] ?? "";
     // `node --test`: the flag is no name, the interpreter is
     const name = pathBase(program.startsWith("-") ? (r.args.split(" ")[0] ?? "") : program);
