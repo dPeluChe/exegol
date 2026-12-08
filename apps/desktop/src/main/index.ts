@@ -30,6 +30,7 @@ import { forwardDictationEscape, forwardDictationKeys } from "./dictation/keys";
 import { releaseMediaNow } from "./dictation/media-pause";
 import { applyDictationSettings, dictationSettings } from "./dictation/service";
 import { installPreviewSession, registerPreviewScheme } from "./files-preview/preview-host";
+import { registerGenUiWindows } from "./gen-ui/window";
 import { startInboxNotices } from "./inbox/notice-sweep";
 import { startPrWatch, stopPrWatch } from "./integrations/github/pr-watch";
 import { registerDictationIpc } from "./ipc/procedures/dictation";
@@ -122,6 +123,7 @@ app.whenReady().then(async () => {
   registerTrpcIpcHandler();
   registerIpcHandlers();
   registerFloatingIpcHandlers();
+  registerGenUiWindows();
   registerSettingsIpcHandlers();
   registerDictationIpc();
   registerSpeechIpc();

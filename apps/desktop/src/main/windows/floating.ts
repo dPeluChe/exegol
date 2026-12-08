@@ -11,11 +11,12 @@ import { join } from "node:path";
 import { is } from "@electron-toolkit/utils";
 import { BrowserWindow, ipcMain, type WebContents, webContents } from "electron";
 
-interface FloatingPaneConfig {
+export interface FloatingPaneConfig {
   /** Stable id used by the renderer workspace store */
   paneId: string;
-  /** Content kind; "chat" is a session's chat and takes over no pane */
-  type: "terminal" | "browser" | "chat";
+  /** Content kind; "chat" is a session's chat and "ui" an agent's checklist or form (T240):
+   *  neither takes over a pane */
+  type: "terminal" | "browser" | "chat" | "ui";
   /** Display title shown in the floating window titlebar */
   title: string;
   /** For terminal: the agent whose PTY we bind to */
@@ -29,6 +30,11 @@ interface FloatingPaneConfig {
   /** Opened for an agent: shown without taking the focus from what the user is doing */
   inactive?: boolean;
 }
+
+/** An agent's UI windows (gen-ui/window.ts): their ids belong to main, never to the renderer */
+export const GEN_UI_PANE_PREFIX = "genui-";
+const mainOnly = (paneId: unknown) =>
+  typeof paneId !== "string" || paneId.startsWith(GEN_UI_PANE_PREFIX);
 
 const floatingWindows = new Map<string, BrowserWindow>();
 const chatAgents = new Map<string, string | undefined>();
@@ -85,9 +91,10 @@ const SIZES: Record<
   terminal: { width: 720, height: 420, minHeight: 200 },
   browser: { width: 900, height: 620, minHeight: 200 },
   chat: { width: 420, height: 560, minHeight: 300 },
+  ui: { width: 420, height: 520, minHeight: 240 },
 };
 
-function openFloatingPane(config: FloatingPaneConfig): void {
+export function openFloatingPane(config: FloatingPaneConfig): BrowserWindow {
   // If already floating, focus it instead of opening a duplicate
   const existing = floatingWindows.get(config.paneId);
   if (existing && !existing.isDestroyed()) {
@@ -96,8 +103,8 @@ function openFloatingPane(config: FloatingPaneConfig): void {
       chatAgents.set(config.paneId, config.agentId);
       void existing.loadURL(buildUrl(config));
     }
-    existing.focus();
-    return;
+    if (!config.inactive) existing.focus();
+    return existing;
   }
 
   const size = SIZES[config.type];
@@ -128,15 +135,21 @@ function openFloatingPane(config: FloatingPaneConfig): void {
   win.on("closed", () => {
     floatingWindows.delete(config.paneId);
     chatAgents.delete(config.paneId);
-    if (config.type !== "chat") notifyMainWindowClosed(config.paneId);
+    if (config.type !== "chat" && config.type !== "ui") notifyMainWindowClosed(config.paneId);
   });
 
   win.loadURL(buildUrl(config));
   floatingWindows.set(config.paneId, win);
   if (config.type === "chat") chatAgents.set(config.paneId, config.agentId);
+  return win;
 }
 
-function closeFloatingPane(paneId: string): void {
+export function floatingWindowOf(paneId: string): BrowserWindow | null {
+  const win = floatingWindows.get(paneId);
+  return win && !win.isDestroyed() ? win : null;
+}
+
+export function closeFloatingPane(paneId: string): void {
   const win = floatingWindows.get(paneId);
   if (win && !win.isDestroyed()) {
     win.close();
@@ -161,9 +174,11 @@ export function floatingChatOf(agentId: string): WebContents | null {
 
 export function registerFloatingIpcHandlers(): void {
   ipcMain.handle("floating:open", (_event, config: FloatingPaneConfig) => {
+    if (config?.type === "ui" || mainOnly(config?.paneId)) return;
     openFloatingPane(config);
   });
   ipcMain.handle("floating:close", (_event, paneId: string) => {
+    if (mainOnly(paneId)) return;
     closeFloatingPane(paneId);
   });
   // A floating browser reports the page it is on; its pane reopens there when it docks back

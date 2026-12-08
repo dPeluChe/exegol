@@ -29,6 +29,7 @@ import { useDeepLink } from "./hooks/use-deeplink";
 import { useDictation } from "./hooks/use-dictation";
 import { useFleetSync } from "./hooks/use-fleet-sync";
 import { useFloatingPaneSync } from "./hooks/use-floating-pane-sync";
+import { useGenUiSignals } from "./hooks/use-gen-ui-signals";
 import { useHotkeys } from "./hooks/use-hotkeys";
 import { useIdleSuspend } from "./hooks/use-idle-suspend";
 import { useInboxSync } from "./hooks/use-inbox";
@@ -91,6 +92,7 @@ function AppEffects() {
   useProjectsSync();
   useCommanderRestarts();
   useCommanderAlerts();
+  useGenUiSignals();
   useCliSelfUpdates();
   useFleetSync();
   useActiveViewSync();

@@ -137,6 +137,27 @@ interface Window {
       callback: (event: { message: string; sound: boolean }) => void,
     ) => () => void;
     onCommanderOpen: (callback: () => void) => () => void;
+    onGenUiNeedsYou: (
+      callback: (event: {
+        agentId: string;
+        projectId: string;
+        paneId: string;
+        open: boolean;
+      }) => void,
+    ) => () => void;
+    onGenUiFocusSession: (
+      callback: (event: { agentId: string; projectId: string }) => void,
+    ) => () => void;
+    genUi: {
+      get: () => Promise<import("@exegol/shared").GenUiView[]>;
+      waiting: () => Promise<string[]>;
+      answer: (
+        id: string,
+        answer: import("@exegol/shared").GenUiAnswer,
+      ) => Promise<{ ok?: true; error?: string }>;
+      focusSession: (id: string) => void;
+      onChanged: (callback: () => void) => () => void;
+    };
     onCommanderUnread: (
       callback: (event: import("@exegol/shared").CommanderUnread) => void,
     ) => () => void;
