@@ -9,7 +9,12 @@ import { AgentSwitcher } from "../agents/AgentSwitcher";
 import { LaunchButton } from "../agents/SpawnAgentModal";
 import { SpawnFormBody } from "../agents/SpawnFormBody";
 import { useSpawnAgent } from "../agents/use-spawn-agent";
-import { canLaunchForm, type SessionChoice, useSpawnForm } from "../agents/use-spawn-form";
+import {
+  canLaunchForm,
+  type SessionChoice,
+  type SpawnForm,
+  useSpawnForm,
+} from "../agents/use-spawn-form";
 import { Kbd } from "../common/Kbd";
 
 /** T204: a picked agent turns the empty pane into its launch form, in the launcher's folder.
@@ -38,7 +43,7 @@ export function PaneLaunchForm({
   folderName: string;
   onBack: () => void;
   /** The new session is in the pane: what it replaced goes */
-  onSpawned?: (agentId: string) => void;
+  onSpawned?: (agentId: string, form: SpawnForm) => void;
   /** One line under the header (what launching here does to the pane) */
   note?: string;
   /** A resumed session starts here (the terminal's folder) instead of where it last ran */

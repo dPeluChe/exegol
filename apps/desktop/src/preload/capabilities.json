@@ -67,6 +67,7 @@
       "resetProviderArgs",
       "screenDialog",
       "screenGate",
+      "inheritAlias",
       "needsUser",
       "sessionFolder",
       "sessionNames",

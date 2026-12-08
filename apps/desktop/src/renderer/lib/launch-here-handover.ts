@@ -26,6 +26,7 @@ export function handOverWhenUp(
   newId: string,
   projectId: string,
   paneId: string,
+  takesName = false,
 ): void {
   const holds = () =>
     useWorkspaceStore.getState().projectWorkspaces[projectId]?.panes[paneId]?.agentId === newId;
@@ -47,12 +48,13 @@ export function handOverWhenUp(
     const agents = useAgentStore.getState().agents;
     if (outcome === "up") {
       if (hereState(agents[sourceId]) === sourceState) {
-        const name = agents[sourceId]?.alias;
+        const expect = agents[newId]?.alias ?? null;
         handOver(sourceId, newId);
-        // The terminal's name carries on once it stopped: two live sessions never share it
-        if (name)
+        // Main moves the name only once the terminal is no longer live and the session was not
+        // renamed meanwhile: two live sessions never share it
+        if (takesName)
           pendingStop(sourceId)
-            .then(() => trpcMutate("agents.setAlias", { id: newId, alias: name }))
+            .then(() => trpcMutate("agents.inheritAlias", { id: newId, fromId: sourceId, expect }))
             .catch(() => {});
       } else
         useToastStore.getState().addToast({
