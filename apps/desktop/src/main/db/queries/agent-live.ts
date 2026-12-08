@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { type DoneSession, LIVE_STATUSES } from "@exegol/shared";
 import type Database from "libsql";
 import { AGENT_FOLDER_SQL, liveIn } from "./agents";
@@ -28,6 +30,28 @@ export function listLiveAgentFolderRows(
        WHERE a.status IN (${liveIn()})`,
     )
     .all(...LIVE_STATUSES) as { id: string; cwd: string | null }[];
+}
+
+/** One spelling per folder: a trailing slash or a symlink names the same files */
+function canonicalFolder(path: string): string {
+  const abs = resolve(path);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+/** A live agent other than `excludeId` working in the folder `cwd` names, however spelled */
+export function liveSiblingOf(
+  rows: { id: string; cwd: string | null }[],
+  cwd: string,
+  excludeId: string,
+): string | null {
+  const key = canonicalFolder(cwd);
+  return (
+    rows.find((r) => r.id !== excludeId && r.cwd && canonicalFolder(r.cwd) === key)?.id ?? null
+  );
 }
 
 /** Distinct folders live agents work in (`AGENT_FOLDER_SQL`) */
