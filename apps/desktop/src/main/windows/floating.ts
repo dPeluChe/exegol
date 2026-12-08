@@ -91,7 +91,7 @@ const SIZES: Record<
   terminal: { width: 720, height: 420, minHeight: 200 },
   browser: { width: 900, height: 620, minHeight: 200 },
   chat: { width: 420, height: 560, minHeight: 300 },
-  ui: { width: 420, height: 520, minHeight: 240 },
+  ui: { width: 480, height: 520, minHeight: 200 },
 };
 
 export function openFloatingPane(config: FloatingPaneConfig): BrowserWindow {

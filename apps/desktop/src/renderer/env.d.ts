@@ -156,6 +156,7 @@ interface Window {
         answer: import("@exegol/shared").GenUiAnswer,
       ) => Promise<{ ok?: true; error?: string }>;
       focusSession: (id: string) => void;
+      fit: (height: number) => void;
       onChanged: (callback: () => void) => () => void;
     };
     onCommanderUnread: (

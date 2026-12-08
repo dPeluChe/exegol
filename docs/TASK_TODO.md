@@ -61,7 +61,7 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T238 CI and release hardening: pinned actions, zizmor, Dependabot cooldown, CODEOWNERS, tag vs
   version check, dry-run release, signed update metadata (M)
 - T239 review per hunk before the agent writes (analysis first)
-- T240 generative UI: pilot built, Antonio tries it
+- T240 generative UI: redesigned after the first try, table kind added; Antonio tries it again
 - T242 smaller ideas
 
 > **Docs to review before Wave 3 design** (merged with PR #82, pending review, Antonio 2026-08-11):
@@ -241,9 +241,10 @@ The CLIs write files themselves, so Exegol cannot hold a write the way an RPC ho
 
 ### T240: Generative UI through an MCP tool `added: 2026-12-07`
 **Priority**: P2 | **Effort**: M per kind | **Source**: their `gentle_ui`.
-Pilot built (checklist and form in a floating window, `RESEARCH/GENERATIVE_UI_2026_12.md`).
-- [ ] Antonio tries the pilot with a Claude Code session; decide what follows from it
-- [ ] Table, then diagram
+Pilot built (checklist, form and table in a floating window, `RESEARCH/GENERATIVE_UI_2026_12.md`);
+first live try addressed (movable, centered, fits its content, project header).
+- [ ] Antonio tries the redesigned window and the table kind
+- [ ] Diagram
 - [ ] HTML kind only in a sandbox (no network, CSP, own partition), like the Files preview
 - [ ] Keep shown UIs in the session's history (decide after the pilot)
 - [ ] A Company placement once its visual style is settled

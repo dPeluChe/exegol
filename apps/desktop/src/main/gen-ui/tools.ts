@@ -82,10 +82,13 @@ export async function callGenUiTool(
     },
     wait,
   );
+  const req = parsed.data;
   const count =
-    parsed.data.kind === "checklist"
-      ? parsed.data.spec.items.length
-      : parsed.data.spec.fields.length;
+    req.kind === "checklist"
+      ? req.spec.items.length
+      : req.kind === "form"
+        ? req.spec.fields.length
+        : req.spec.rows.length;
   logger.info(`[GenUi] ${ctx.agentId} shows ${parsed.data.kind} (${count}), wait ${wait}`);
   if (!wait) {
     return {

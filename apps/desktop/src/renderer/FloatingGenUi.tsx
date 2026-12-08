@@ -1,22 +1,52 @@
-import type { GenUiAnswer, GenUiChecklist, GenUiForm, GenUiValue, GenUiView } from "@exegol/shared";
+import type { GenUiAnswer, GenUiForm, GenUiValue, GenUiView } from "@exegol/shared";
 import { Button, Input } from "@exegol/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { LoadingSpinner } from "./components/common";
+import { ChecklistBody } from "./components/gen-ui/GenUiChecklist";
+import { FormBody, formProblems } from "./components/gen-ui/GenUiForm";
+import { GenUiHeader, genUiPanelId, genUiTabId } from "./components/gen-ui/GenUiHeader";
+import { TableBody } from "./components/gen-ui/GenUiTable";
 import { useLatest } from "./hooks/use-latest";
 import { useMountEffect } from "./hooks/use-mount-effect";
+import { IS_MAC } from "./lib/keymap";
 
 const KEY = ["genui"];
+// No terminal in this window, so Ctrl alone is free off macOS
+const SEND_KEYS = IS_MAC ? "Cmd+Enter" : "Ctrl+Enter";
+
+/** What the person has entered in one tab, kept while another tab is shown */
+type Draft = {
+  checked: string[];
+  notes: Record<string, string>;
+  values: Record<string, GenUiValue>;
+  dismissing: boolean;
+  reason: string;
+  tried: boolean;
+};
+
+function initialDraft(view: GenUiView): Draft {
+  return {
+    checked:
+      view.kind === "checklist" ? view.spec.items.filter((i) => i.checked).map((i) => i.id) : [],
+    notes: {},
+    values: view.kind === "form" ? initialValues(view.spec) : {},
+    dismissing: false,
+    reason: "",
+    tried: false,
+  };
+}
 
 /** T240: a project's window, a tab per session that asked. Agent text is shown as plain text */
 export function FloatingGenUi() {
   const queryClient = useQueryClient();
+  const ids = useId();
   const { data: views = [], isLoading } = useQuery({
     queryKey: KEY,
     queryFn: window.api.genUi.get,
   });
   const [picked, setPicked] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   useMountEffect(() =>
     window.api.genUi.onChanged(() => void queryClient.invalidateQueries({ queryKey: KEY })),
   );
@@ -26,66 +56,52 @@ export function FloatingGenUi() {
   if (!active) {
     return <p className="p-4 text-xs text-text-muted">Nothing to answer here anymore.</p>;
   }
+  const draft = drafts[active.id] ?? initialDraft(active);
+  const setDraft = (change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) =>
+    setDrafts((all) => {
+      const cur = all[active.id] ?? initialDraft(active);
+      return {
+        ...all,
+        [active.id]: { ...cur, ...(typeof change === "function" ? change(cur) : change) },
+      };
+    });
   return (
-    <div className="flex h-full flex-col text-xs">
-      <div className="flex items-center gap-1 border-b border-border px-2 py-1 text-[10px]">
-        <div role="tablist" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
-          {views.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              role="tab"
-              aria-selected={v.id === active.id}
-              onClick={() => setPicked(v.id)}
-              className={`shrink-0 truncate rounded px-2 py-0.5 ${
-                v.id === active.id
-                  ? "bg-white/10 text-text-primary"
-                  : "text-text-muted hover:bg-white/5 hover:text-text-secondary"
-              }`}
-            >
-              {v.sessionName}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={() => window.api.genUi.focusSession(active.id)}
-          className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-text-muted hover:bg-white/10 hover:text-text-primary"
-        >
-          <ExternalLink className="h-3 w-3" />
-          Show session
-        </button>
-      </div>
-      {/* Every tab stays mounted: a half-filled form survives switching tabs */}
+    <div className="flex h-full flex-col bg-bg-primary text-xs">
+      <GenUiHeader views={views} active={active} onPick={setPicked} ids={ids} />
+      {/* Only the shown tab mounts; the others keep their drafts above */}
       {views.map((v) => (
         <div
           key={v.id}
+          id={genUiPanelId(ids, v.id)}
           role="tabpanel"
-          className={v.id === active.id ? "min-h-0 flex-1" : "hidden"}
+          aria-labelledby={genUiTabId(ids, v.id)}
+          hidden={v.id !== active.id}
+          className={v.id === active.id ? "flex min-h-0 flex-1 flex-col" : undefined}
         >
-          <GenUiBody view={v} active={v.id === active.id} />
+          {v.id === active.id && <GenUiBody view={v} draft={draft} setDraft={setDraft} />}
         </div>
       ))}
     </div>
   );
 }
 
-function GenUiBody({ view, active }: { view: GenUiView; active: boolean }) {
-  const activeRef = useLatest(active);
-  const [checked, setChecked] = useState<Set<string>>(
-    () =>
-      new Set(
-        view.kind === "checklist" ? view.spec.items.filter((i) => i.checked).map((i) => i.id) : [],
-      ),
-  );
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const [values, setValues] = useState<Record<string, GenUiValue>>(() =>
-    view.kind === "form" ? initialValues(view.spec) : {},
-  );
-  const [dismissing, setDismissing] = useState(false);
-  const [reason, setReason] = useState("");
+function GenUiBody({
+  view,
+  draft,
+  setDraft,
+}: {
+  view: GenUiView;
+  draft: Draft;
+  setDraft: (change: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const checked = new Set(draft.checked);
+
+  const problems = view.kind === "form" ? formProblems(view.spec, draft.values) : {};
+  const blocked = Object.keys(problems).length > 0;
 
   const send = async (answer: GenUiAnswer) => {
     setSending(true);
@@ -93,79 +109,148 @@ function GenUiBody({ view, active }: { view: GenUiView; active: boolean }) {
     setSending(false);
     if (res.error) setError(res.error);
   };
-  const submit = () =>
-    send(
-      view.kind === "checklist"
-        ? { action: "submit", checked: [...checked], notes }
-        : { action: "submit", values: filled(values) },
+  const submit = () => {
+    // Send is hidden while a dismissal is being written: the shortcut follows the button
+    if (draft.dismissing) return;
+    setDraft({ tried: true });
+    if (blocked || sending) return;
+    void send(
+      view.kind === "form"
+        ? { action: "submit", values: filled(draft.values) }
+        : { action: "submit", checked: draft.checked, notes: draft.notes },
     );
-  const dismiss = () => send({ action: "dismiss", ...(reason.trim() ? { reason } : {}) });
+  };
+  const dismiss = () =>
+    send({ action: "dismiss", ...(draft.reason.trim() ? { reason: draft.reason } : {}) });
+  const keysRef = useLatest({ submit, send });
+
+  const toggle = (id: string) =>
+    setDraft((d) => {
+      const one = view.kind === "table" && view.spec.select === "one";
+      const on = d.checked.includes(id);
+      return { checked: on ? d.checked.filter((x) => x !== id) : one ? [id] : [...d.checked, id] };
+    });
+  const note = (id: string, text: string) =>
+    setDraft((d) => ({ notes: { ...d.notes, [id]: text } }));
 
   useMountEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && activeRef.current) void send({ action: "dismiss" });
+      if (e.isComposing) return;
+      if (e.key === "Escape") void keysRef.current.send({ action: "dismiss" });
+      else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        keysRef.current.submit();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // The window takes its content's height: chrome around the scroll area plus what it holds
+  useMountEffect(() => {
+    const scroll = scrollRef.current;
+    const content = contentRef.current;
+    if (!scroll || !content) return;
+    let frame = 0;
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const chrome = document.documentElement.clientHeight - scroll.clientHeight;
+        window.api.genUi.fit(chrome + content.offsetHeight);
+      });
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(content);
+    observer.observe(scroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  });
+
+  const total =
+    view.kind === "checklist"
+      ? view.spec.items.length
+      : view.kind === "table"
+        ? view.spec.rows.length
+        : 0;
+  const selectable =
+    view.kind === "checklist" || (view.kind === "table" && (view.spec.select ?? "none") !== "none");
+
   return (
-    <div className="flex h-full flex-col text-xs">
-      <p className="whitespace-pre-wrap break-words px-3 pt-3 text-sm font-medium text-text-primary">
-        {view.title}
-      </p>
-      <div className="flex-1 overflow-y-auto px-3 py-2">
-        {view.kind === "checklist" ? (
-          <ChecklistBody
-            spec={view.spec}
-            checked={checked}
-            notes={notes}
-            onToggle={(id) =>
-              setChecked((s) => {
-                const next = new Set(s);
-                if (next.has(id)) next.delete(id);
-                else next.add(id);
-                return next;
-              })
-            }
-            onNote={(id, note) => setNotes((n) => ({ ...n, [id]: note }))}
-          />
-        ) : (
-          <FormBody
-            spec={view.spec}
-            values={values}
-            onChange={(id, v) => setValues((s) => ({ ...s, [id]: v }))}
-          />
-        )}
+    <>
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
+        <div ref={contentRef} className="flex flex-col gap-3 px-4 py-3">
+          <h1 className="whitespace-pre-wrap break-words text-base font-semibold leading-snug text-text-primary">
+            {view.title}
+          </h1>
+          {view.kind === "checklist" ? (
+            <ChecklistBody
+              spec={view.spec}
+              checked={checked}
+              notes={draft.notes}
+              onToggle={toggle}
+              onNote={note}
+            />
+          ) : view.kind === "table" ? (
+            <TableBody
+              spec={view.spec}
+              selected={checked}
+              notes={draft.notes}
+              onToggle={toggle}
+              onNote={note}
+            />
+          ) : (
+            <FormBody
+              spec={view.spec}
+              values={draft.values}
+              problems={problems}
+              showProblems={draft.tried}
+              onChange={(id, v) => setDraft((d) => ({ values: { ...d.values, [id]: v } }))}
+            />
+          )}
+        </div>
       </div>
-      {error && <p className="px-3 pb-1 text-error">{error}</p>}
-      <div className="flex flex-col gap-2 border-t border-border p-3">
-        {dismissing && (
+      <footer className="shrink-0 border-t border-border bg-bg-secondary px-4 py-2.5">
+        {error && <p className="pb-2 text-[11px] text-error">{error}</p>}
+        {draft.dismissing && (
           <Input
             autoFocus
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            value={draft.reason}
+            onChange={(e) => setDraft({ reason: e.target.value })}
             placeholder="Why (optional)"
-            className="h-7 text-xs"
+            className="mb-2 h-7 text-xs"
           />
         )}
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-[11px] text-text-muted">
+            {selectable
+              ? `${checked.size} of ${total} selected`
+              : blocked
+                ? "Fill in the required fields"
+                : `${SEND_KEYS} to send`}
+          </span>
           <Button
             size="sm"
             variant="ghost"
             disabled={sending}
-            onClick={() => (dismissing ? void dismiss() : setDismissing(true))}
+            onClick={() => (draft.dismissing ? void dismiss() : setDraft({ dismissing: true }))}
           >
-            Dismiss
+            {draft.dismissing ? "Dismiss now" : "Dismiss"}
           </Button>
-          {!dismissing && (
-            <Button size="sm" disabled={sending} onClick={() => void submit()}>
+          {!draft.dismissing && (
+            <Button
+              size="sm"
+              disabled={sending || blocked}
+              onClick={submit}
+              title={blocked ? "Fill in the required fields" : `Send (${SEND_KEYS})`}
+            >
               Send
             </Button>
           )}
         </div>
-      </div>
-    </div>
+      </footer>
+    </>
   );
 }
 
@@ -180,136 +265,4 @@ function initialValues(spec: GenUiForm): Record<string, GenUiValue> {
     else if (f.type === "checkbox") out[f.id] = false;
   }
   return out;
-}
-
-function ChecklistBody({
-  spec,
-  checked,
-  notes,
-  onToggle,
-  onNote,
-}: {
-  spec: GenUiChecklist;
-  checked: Set<string>;
-  notes: Record<string, string>;
-  onToggle: (id: string) => void;
-  onNote: (id: string, note: string) => void;
-}) {
-  const [noting, setNoting] = useState<string | null>(null);
-  return (
-    <ul className="flex flex-col gap-1.5">
-      {spec.items.map((item) => (
-        <li key={item.id} className="rounded px-1 py-1 hover:bg-white/5">
-          <div className="flex items-start gap-2">
-            <input
-              type="checkbox"
-              checked={checked.has(item.id)}
-              onChange={() => onToggle(item.id)}
-              className="mt-0.5"
-              aria-label={item.label}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="whitespace-pre-wrap break-words text-text-primary">{item.label}</p>
-              {item.note && (
-                <p className="whitespace-pre-wrap break-words text-[10px] text-text-muted">
-                  {item.note}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setNoting(noting === item.id ? null : item.id)}
-              className="shrink-0 rounded px-1 text-[10px] text-text-muted hover:bg-white/10"
-            >
-              {notes[item.id] ? "Note ✓" : "Note"}
-            </button>
-          </div>
-          {noting === item.id && (
-            <Input
-              autoFocus
-              value={notes[item.id] ?? ""}
-              onChange={(e) => onNote(item.id, e.target.value)}
-              placeholder="A note for the agent"
-              className="mt-1 h-7 text-xs"
-            />
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function FormBody({
-  spec,
-  values,
-  onChange,
-}: {
-  spec: GenUiForm;
-  values: Record<string, GenUiValue>;
-  onChange: (id: string, v: GenUiValue) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      {spec.fields.map((f) => {
-        const id = `genui-${f.id}`;
-        const v = values[f.id];
-        return (
-          <div key={f.id} className="flex flex-col gap-1">
-            <label htmlFor={id} className="whitespace-pre-wrap break-words text-text-secondary">
-              {f.label}
-              {f.required && <span className="text-error"> *</span>}
-            </label>
-            {f.type === "textarea" ? (
-              <textarea
-                id={id}
-                value={typeof v === "string" ? v : ""}
-                onChange={(e) => onChange(f.id, e.target.value)}
-                rows={3}
-                className="rounded border border-border bg-bg-secondary px-2 py-1 text-xs text-text-primary"
-              />
-            ) : f.type === "select" ? (
-              <select
-                id={id}
-                value={typeof v === "string" ? v : ""}
-                onChange={(e) => onChange(f.id, e.target.value)}
-                className="h-7 rounded border border-border bg-bg-secondary px-1 text-xs text-text-primary"
-              >
-                <option value="" disabled>
-                  Pick one
-                </option>
-                {f.options?.map((o) => (
-                  <option key={o} value={o}>
-                    {o}
-                  </option>
-                ))}
-              </select>
-            ) : f.type === "checkbox" ? (
-              <input
-                id={id}
-                type="checkbox"
-                checked={v === true}
-                onChange={(e) => onChange(f.id, e.target.checked)}
-                className="self-start"
-              />
-            ) : (
-              <Input
-                id={id}
-                type={f.type === "number" ? "number" : "text"}
-                value={v === undefined ? "" : String(v)}
-                onChange={(e) =>
-                  onChange(
-                    f.id,
-                    f.type === "number" && e.target.value !== ""
-                      ? Number(e.target.value)
-                      : e.target.value,
-                  )
-                }
-                className="h-7 text-xs"
-              />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
 }
