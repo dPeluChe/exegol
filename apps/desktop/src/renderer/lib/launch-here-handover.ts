@@ -31,6 +31,8 @@ export function handOverWhenUp(
   const holds = () =>
     useWorkspaceStore.getState().projectWorkspaces[projectId]?.panes[paneId]?.agentId === newId;
   if (!holds()) return;
+  // The name it started with: a rename made while it starts is the person's and stays
+  const expect = useAgentStore.getState().agents[newId]?.alias ?? null;
   let settled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   // One stretch at the prompt: an answer from an earlier stretch never hands over
@@ -48,7 +50,6 @@ export function handOverWhenUp(
     const agents = useAgentStore.getState().agents;
     if (outcome === "up") {
       if (hereState(agents[sourceId]) === sourceState) {
-        const expect = agents[newId]?.alias ?? null;
         handOver(sourceId, newId);
         // Main moves the name only once the terminal is no longer live and the session was not
         // renamed meanwhile: two live sessions never share it
