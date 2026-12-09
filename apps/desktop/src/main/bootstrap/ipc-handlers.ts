@@ -21,9 +21,9 @@ import {
 } from "../terminal/mount-log";
 import { getPtyHost } from "../terminal/pty-host";
 import {
-  consumeMissedOutput,
   forgetViewer,
   hasVisibleViewer,
+  revealNeedsRepaint,
   setTerminalViewerVisible,
 } from "../terminal/pty-visibility";
 import { whenSessionReady } from "../terminal/reattach-gate";
@@ -146,7 +146,7 @@ export function registerIpcHandlers(): void {
       }
       // A view's first report comes from a mount that fetched its own snapshot:
       // repainting it again would serialize and paint the screen twice
-      if (!visible || !consumeMissedOutput(agentId, viewerId) || fresh) return;
+      if (!revealNeedsRepaint(agentId, viewerId, visible, fresh)) return;
       await whenSessionReady(agentId);
       // The gate is open already: output during the wait reaches the view AND is in this
       // snapshot (taken once parsed), so the reset below repaints it instead of losing it

@@ -5,6 +5,7 @@ import {
   forgetViewer,
   hasVisibleViewer,
   outputTargets,
+  revealNeedsRepaint,
   setTerminalViewerVisible,
 } from "./pty-visibility";
 
@@ -86,6 +87,14 @@ describe("terminal visibility gate", () => {
     forgetViewer(PANE);
     expect(hasVisibleViewer("a")).toBe(false);
     expect(hasVisibleViewer("b")).toBe(false);
+  });
+
+  it("leaves the window's mark to the hidden view when a fresh one mounts first", () => {
+    setTerminalViewerVisible("a", PANE, false, "mirror");
+    outputTargets("a");
+    setTerminalViewerVisible("a", PANE, true, "new");
+    expect(revealNeedsRepaint("a", PANE, true, true)).toBe(false);
+    expect(revealNeedsRepaint("a", PANE, true, undefined)).toBe(true);
   });
 
   it("forgets an agent entirely, so a closed pane leaves no phantom hidden view", () => {

@@ -40,8 +40,6 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
  *        sidecar left (2026-12-01; compatible, so it loads once a launch finds no live session)
  * (2026-12-07, no bump: lib/data-dir moves the paths only under EXEGOL_DATA_DIR, and a side
  *  instance always spawns its own sidecar)
- * (2026-12-09, no bump: makeRequest takes the request id; only main sends requests, the wire
- *  format is the same)
  */
 export const SIDECAR_VERSION = "1.7.2";
 /** RAISE THIS with a bump main cannot talk to (a new RPC or param, a smaller frame or ring) or a
@@ -241,8 +239,10 @@ export interface SessionErrorNotification {
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 
-export function makeRequest(method: string, params: unknown, id: number): string {
-  return `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`;
+let nextId = 1;
+
+export function makeRequest(method: string, params?: unknown): string {
+  return `${JSON.stringify({ jsonrpc: "2.0", id: nextId++, method, params })}\n`;
 }
 
 export function makeNotification(method: string, params?: unknown): string {

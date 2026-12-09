@@ -110,3 +110,14 @@ export function isShownNow(agentId: string): boolean {
 export function consumeMissedOutput(agentId: string, windowId: number): boolean {
   return missedOutput.get(agentId)?.delete(windowId) ?? false;
 }
+
+/** A view's report that needs a repaint: shown, not a fresh mount (it fetched its own snapshot),
+ *  and its window missed output. A fresh mount leaves the mark to the view that missed it. */
+export function revealNeedsRepaint(
+  agentId: string,
+  windowId: number,
+  visible: boolean,
+  fresh: boolean | undefined,
+): boolean {
+  return visible && !fresh && consumeMissedOutput(agentId, windowId);
+}

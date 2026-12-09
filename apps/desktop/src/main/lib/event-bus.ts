@@ -50,8 +50,11 @@ class ElectronTransport implements EventBusTransport {
     const electron = this.load();
     if (!electron) return;
     for (const id of ids) {
-      const wc = electron.webContents.fromId(id);
-      if (wc && !wc.isDestroyed()) wc.send(channel, ...args);
+      // One window failing must not skip the others, nor the caller's own work on the chunk
+      try {
+        const wc = electron.webContents.fromId(id);
+        if (wc && !wc.isDestroyed()) wc.send(channel, ...args);
+      } catch {}
     }
   }
 }
