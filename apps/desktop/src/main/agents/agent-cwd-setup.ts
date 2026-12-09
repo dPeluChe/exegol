@@ -15,6 +15,7 @@ import {
   getWorktreeName,
   prepareNewWorktree,
   removeManagedWorktree,
+  worktreeCopied,
 } from "./worktrees";
 
 interface ProjectInfo {
@@ -98,7 +99,7 @@ export function setupAgentCwd(
     });
     setIsolationMode(db, agent.id, "isolated");
     captureInitialSnapshot(agent, cwd, initialSnapshots);
-    return { cwd, ready };
+    return { cwd, ready: worktreeCopied(reuseWt.path) };
   }
 
   let createdWtInfo: { worktreeName: string; path: string; branchName: string } | null = null;

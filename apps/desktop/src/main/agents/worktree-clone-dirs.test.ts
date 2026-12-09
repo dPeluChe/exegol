@@ -1,8 +1,8 @@
-import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cloneCommand, cloneDirs, splitCloneDirs } from "./worktree-clone-dirs";
+import { cloneCommand, cloneDirs, mountTypeOf, splitCloneDirs } from "./worktree-clone-dirs";
 
 describe("splitCloneDirs", () => {
   it("takes plain folder paths ending in a dependency or build folder, leaves the rest as files", () => {
@@ -18,7 +18,7 @@ describe("splitCloneDirs", () => {
         "!node_modules/",
       ]),
     ).toEqual({
-      dirs: ["node_modules", "apps/web/.venv"],
+      dirs: ["apps/web/.venv"],
       files: [
         ".env",
         "**/node_modules/",
@@ -28,6 +28,26 @@ describe("splitCloneDirs", () => {
         "!node_modules/",
       ],
     });
+  });
+
+  it("does not clone a folder a ! line could reach into", () => {
+    expect(splitCloneDirs([".venv/", "!.venv/"]).dirs).toEqual([]);
+    expect(splitCloneDirs(["node_modules/", "!node_modules/pkg/x.js"]).dirs).toEqual([]);
+    expect(splitCloneDirs(["node_modules/", "!*.local"]).dirs).toEqual([]);
+    expect(splitCloneDirs(["node_modules/", "!.env.example"]).dirs).toEqual(["node_modules"]);
+  });
+});
+
+describe("mountTypeOf", () => {
+  it("reads the longest mount point holding the path", () => {
+    const out = [
+      "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)",
+      "/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled)",
+      "/dev/disk5s1 on /Volumes/Stick (exfat, local, nodev)",
+    ].join("\n");
+    expect(mountTypeOf(out, "/Volumes/Stick/repo")).toBe("exfat");
+    expect(mountTypeOf(out, "/System/Volumes/Data/Users/x")).toBe("apfs");
+    expect(mountTypeOf(out, "/Volumes/Sticky")).toBe("apfs");
   });
 });
 
@@ -57,14 +77,15 @@ describe("cloneDirs", () => {
     copyRun.mockClear();
   });
   afterEach(() => rm(root, { recursive: true, force: true }));
+  const yes = async () => true;
 
   it("clones a folder that is not in the worktree yet, never over one that is", async () => {
-    expect(await cloneDirs(src, dest, ["node_modules"], "darwin", copyRun)).toEqual({
+    expect(await cloneDirs(src, dest, ["node_modules"], "darwin", copyRun, yes)).toEqual({
       cloned: 1,
       skipped: 0,
     });
     expect(await readFile(join(dest, "node_modules", "pkg", "index.js"), "utf8")).toBe("x");
-    expect(await cloneDirs(src, dest, ["node_modules"], "darwin", copyRun)).toEqual({
+    expect(await cloneDirs(src, dest, ["node_modules"], "darwin", copyRun, yes)).toEqual({
       cloned: 0,
       skipped: 1,
     });
@@ -72,24 +93,40 @@ describe("cloneDirs", () => {
 
   it("skips a missing or linked folder and a platform that cannot clone", async () => {
     await symlink(join(src, "node_modules"), join(src, ".venv"));
-    const r = await cloneDirs(src, dest, ["dist", ".venv"], "darwin", copyRun);
+    const r = await cloneDirs(src, dest, ["dist", ".venv"], "darwin", copyRun, yes);
     expect(r).toEqual({ cloned: 0, skipped: 2 });
-    expect(await cloneDirs(src, dest, ["node_modules"], "win32", copyRun)).toEqual({
+    expect(await cloneDirs(src, dest, ["node_modules"], "win32", copyRun, yes)).toEqual({
       cloned: 0,
       skipped: 1,
     });
     expect(copyRun).not.toHaveBeenCalled();
   });
 
-  it("removes a half clone when the disk cannot clone", async () => {
+  it("skips every folder where copy-on-write cannot work", async () => {
+    const r = await cloneDirs(src, dest, ["node_modules"], "darwin", copyRun, async () => false);
+    expect(r).toEqual({ cloned: 0, skipped: 1 });
+    expect(copyRun).not.toHaveBeenCalled();
+  });
+
+  it("removes only its own half clone, and keeps a folder that appeared meanwhile", async () => {
     const failing = vi.fn(async (_f: string, args: string[]) => {
       await mkdir(args[args.length - 1] as string);
       throw new Error("Operation not supported");
     });
-    expect(await cloneDirs(src, dest, ["node_modules"], "linux", failing)).toEqual({
+    expect(await cloneDirs(src, dest, ["node_modules"], "linux", failing, yes)).toEqual({
       cloned: 0,
       skipped: 1,
     });
-    await expect(stat(join(dest, "node_modules"))).rejects.toThrow();
+    expect(await readdir(dest)).toEqual([]);
+    const racing = vi.fn(async (f: string, args: string[]) => {
+      await mkdir(join(dest, "node_modules", "theirs"), { recursive: true });
+      await copyRun(f, args);
+    });
+    expect(await cloneDirs(src, dest, ["node_modules"], "linux", racing, yes)).toEqual({
+      cloned: 0,
+      skipped: 1,
+    });
+    expect(await readdir(dest)).toEqual(["node_modules"]);
+    expect(await readdir(join(dest, "node_modules"))).toEqual(["theirs"]);
   });
 });

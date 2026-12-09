@@ -154,6 +154,13 @@ export function createManagedWorktree(
     : new Error(`Failed to create unique worktree for branch '${branchName}'`);
 }
 
+/** Worktrees still copying their local files, by path: a second spawn there waits too */
+const preparing = new Map<string, Promise<void>>();
+
+/** What a spawn reusing `worktreePath` waits for: the copy still running there, else nothing */
+export const worktreeCopied = (worktreePath: string): Promise<void> =>
+  preparing.get(worktreePath) ?? Promise.resolve();
+
 /**
  * A new worktree's preparation: the project's local files (`copied`, which a spawn waits for),
  * then its setup hook (`done`, which only a pipeline waits for). Neither rejects
@@ -184,7 +191,9 @@ export function prepareNewWorktree(
         `[WorktreeCopy] cloned ${r.cloned} folder(s), skipped ${r.skipped}, in ${Date.now() - started}ms`,
       );
     })
-    .catch(failed);
+    .catch(failed)
+    .finally(() => preparing.delete(worktreePath));
+  preparing.set(worktreePath, copied);
   const done = copied
     .then(() => runSetupHook(projectPath, worktreePath, branchName))
     .catch(() => {});
