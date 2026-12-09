@@ -14,13 +14,14 @@ type CanClone = (fromReal: string, toReal: string) => Promise<boolean>;
 
 const GLOB = /[*?[\]\\]/;
 
-/** Pure: `!` patterns that may leave something inside `dir` out, so the whole folder is not cloned */
+/** Pure: `!` patterns that may leave something inside `dir` out, so the whole folder is not cloned.
+ *  A pattern with no `/` but a trailing one matches by name at any depth (gitignore) */
 function excludedInside(dir: string, negations: readonly string[]): boolean {
   return negations.some((n) => {
+    const anchored = n.replace(/\/+$/, "").includes("/");
     const body = n.replace(/^\/+/, "").replace(/\/+$/, "");
-    return (
-      GLOB.test(body) || body === dir || body.startsWith(`${dir}/`) || dir.startsWith(`${body}/`)
-    );
+    if (!anchored || GLOB.test(body)) return true;
+    return body === dir || body.startsWith(`${dir}/`) || dir.startsWith(`${body}/`);
   });
 }
 
@@ -99,9 +100,6 @@ export async function cloneDirs(
   if (dirs.length === 0) return result;
   const srcReal = await realpath(sourceDir);
   const destReal = await realpath(worktreeDir);
-  if (!(await canClone(srcReal, destReal).catch(() => false))) {
-    return { cloned: 0, skipped: dirs.length };
-  }
   const deadline = Date.now() + CLONE_BUDGET_MS;
   for (const rel of dirs) {
     const from = join(sourceDir, rel);
@@ -116,10 +114,14 @@ export async function cloneDirs(
       if (!isPathInside(srcReal, await realpath(from))) return false;
       if (await lstat(to).catch(() => null)) return false;
       // A linked folder on the way would write outside the worktree
-      if (!isPathInside(destReal, await realpathSafe(dirname(to)))) return false;
+      const parentReal = await realpathSafe(dirname(to));
+      if (!isPathInside(destReal, parentReal)) return false;
+      // Per folder: a mount inside either tree can put this one on another volume
+      if (!(await canClone(await realpath(from), parentReal))) return false;
       try {
         await run(cmd[0], cmd[1], { timeout: left });
-        // Something put the folder there meanwhile (an install): it stays, the clone goes
+        // Something put the folder there meanwhile (an install): it stays, the clone goes. A folder
+        // still empty made between this check and the rename can be replaced (no exclusive rename)
         if (await lstat(to).catch(() => null)) return false;
         await rename(tmp, to);
         return true;

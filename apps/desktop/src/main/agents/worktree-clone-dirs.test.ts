@@ -15,18 +15,10 @@ describe("splitCloneDirs", () => {
         "../node_modules/",
         "src/",
         "node_modules",
-        "!node_modules/",
       ]),
     ).toEqual({
-      dirs: ["apps/web/.venv"],
-      files: [
-        ".env",
-        "**/node_modules/",
-        "../node_modules/",
-        "src/",
-        "node_modules",
-        "!node_modules/",
-      ],
+      dirs: ["node_modules", "apps/web/.venv"],
+      files: [".env", "**/node_modules/", "../node_modules/", "src/", "node_modules"],
     });
   });
 
@@ -34,7 +26,10 @@ describe("splitCloneDirs", () => {
     expect(splitCloneDirs([".venv/", "!.venv/"]).dirs).toEqual([]);
     expect(splitCloneDirs(["node_modules/", "!node_modules/pkg/x.js"]).dirs).toEqual([]);
     expect(splitCloneDirs(["node_modules/", "!*.local"]).dirs).toEqual([]);
-    expect(splitCloneDirs(["node_modules/", "!.env.example"]).dirs).toEqual(["node_modules"]);
+    expect(splitCloneDirs(["apps/web/.venv/", "!.venv/"]).dirs).toEqual([]);
+    expect(splitCloneDirs(["node_modules/", "!secrets.env"]).dirs).toEqual([]);
+    expect(splitCloneDirs(["node_modules/", "!/.env.example"]).dirs).toEqual(["node_modules"]);
+    expect(splitCloneDirs(["node_modules/", "!apps/web/.env"]).dirs).toEqual(["node_modules"]);
   });
 });
 
@@ -103,7 +98,15 @@ describe("cloneDirs", () => {
   });
 
   it("skips every folder where copy-on-write cannot work", async () => {
-    const r = await cloneDirs(src, dest, ["node_modules"], "darwin", copyRun, async () => false);
+    const seen: string[][] = [];
+    const no = async (from: string, to: string) => {
+      seen.push([from, to]);
+      return false;
+    };
+    const r = await cloneDirs(src, dest, ["node_modules"], "darwin", copyRun, no);
+    // Asked about the folder itself and the real parent it would land in
+    expect(seen[0]?.[0]).toMatch(/src\/node_modules$/);
+    expect(seen[0]?.[1]).toMatch(/dest$/);
     expect(r).toEqual({ cloned: 0, skipped: 1 });
     expect(copyRun).not.toHaveBeenCalled();
   });
