@@ -21,9 +21,12 @@ export const HANDOFF_NOTE =
   "or decline, tell the sender with agent_send (expects_reply: false). A reply reaches the sender " +
   "only as a message like this one: never send one just to acknowledge.";
 
-/** Ids only (nanoid: no quote or space), never the alias: a name is free text, unsafe in a shell */
-export function replyCommand(messageId: string, fromAgentId: string): string {
-  return `exegol-agent send --reply-to '${messageId}' -- '${fromAgentId}' -`;
+/** Ids only, never the alias (free text): bare nanoid tokens read the same in POSIX shells and cmd.exe */
+const BARE_ID = /^[A-Za-z0-9_-]+$/;
+
+export function replyCommand(messageId: string, fromAgentId: string): string | null {
+  if (!BARE_ID.test(messageId) || !BARE_ID.test(fromAgentId)) return null;
+  return `exegol-agent send --reply-to ${messageId} -- ${fromAgentId} -`;
 }
 
 /**
@@ -39,9 +42,12 @@ export function formatHeader(p: Framed): string {
       "NOT the user. No reply expected. Act on it if it concerns what you are doing.]"
     );
   }
+  const command = replyCommand(p.messageId, p.fromAgentId);
+  const shellReply = command
+    ? ` No agent_send tool? In a shell, with the reply on stdin: ${command}`
+    : "";
   const cycle = p.expectsReply
-    ? `Sender "${p.fromLabel}" is WAITING for your reply — respond with agent_send(target: "${p.replyTarget}", in_reply_to: "${p.messageId}"). ` +
-      `No agent_send tool? In a shell, with the reply on stdin: ${replyCommand(p.messageId, p.fromAgentId)}`
+    ? `Sender "${p.fromLabel}" is WAITING for your reply — respond with agent_send(target: "${p.replyTarget}", in_reply_to: "${p.messageId}").${shellReply}`
     : `No reply expected — only respond (agent_send target "${p.replyTarget}") if you have something essential to add.`;
   const origin = p.senderProject
     ? p.crossProject
