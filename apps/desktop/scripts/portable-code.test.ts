@@ -19,6 +19,7 @@ const ALLOWED: Record<string, { hits: number; why: string }> = {
   "src/main/agents/shell-dialect.ts": { hits: 1, why: "its POSIX branch" },
   "src/main/agents/spawn-env.ts": { hits: 1, why: "Claude hook, skipped on Windows" },
   "src/main/agents/worktree-local-files.ts": { hits: 2, why: "git's relative paths" },
+  "src/main/agents/worktree-clone-dirs.ts": { hits: 1, why: "a gitignore pattern" },
   "src/main/lib/worktree-janitor-rule.ts": { hits: 2, why: "git's relative paths" },
   "src/main/lib/worktree-safety.ts": { hits: 1, why: "git's relative paths" },
   "src/main/skills/installer.ts": { hits: 1, why: "an owner/repo name" },

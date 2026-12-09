@@ -1,4 +1,14 @@
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -105,8 +115,8 @@ describe("cloneDirs", () => {
     };
     const r = await cloneDirs(src, dest, ["node_modules"], "darwin", copyRun, no);
     // Asked about the folder itself and the real parent it would land in
-    expect(seen[0]?.[0]).toMatch(/src\/node_modules$/);
-    expect(seen[0]?.[1]).toMatch(/dest$/);
+    expect(seen[0]?.[0]).toBe(await realpath(join(src, "node_modules")));
+    expect(seen[0]?.[1]).toBe(await realpath(dest));
     expect(r).toEqual({ cloned: 0, skipped: 1 });
     expect(copyRun).not.toHaveBeenCalled();
   });
