@@ -33,7 +33,8 @@ export function loadHolds({ load, cores }: MachineLoad): boolean {
 }
 
 /** One per pass, shared by its workers: one load read per LOAD_RECHECK_MS, LOAD_WAIT_MAX_MS of wall
- *  time held per pass at most (by `now`, monotonic), and `heldMs` counts time with any worker held.
+ *  time held per pass at most (by `now`, monotonic; a read started near the end may add up to
+ *  LOAD_READ_TIMEOUT_MS), and `heldMs` counts time with any worker held.
  *  An unreadable or unanswered load never holds */
 export function machineGate(
   read: () => Promise<MachineLoad>,
