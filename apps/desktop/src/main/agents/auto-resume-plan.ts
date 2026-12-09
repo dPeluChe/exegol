@@ -79,6 +79,7 @@ export function finishAutoResume(
   outcomes: AutoResumeOutcome[],
   totalMs: number,
   kept: number,
+  heldMs = 0,
   now = Date.now(),
 ): void {
   const count = (o: AutoResumeOutcome["outcome"]) => outcomes.filter((x) => x.outcome === o).length;
@@ -93,6 +94,6 @@ export function finishAutoResume(
   }
   settleLost(outcomes.map((o) => o.id));
   logger.info(
-    `[AutoResume] done in ${totalMs}ms: ${count("resumed")} resumed, ${count("failed")} failed, ${count("skipped")} skipped, ${kept} kept suspended`,
+    `[AutoResume] done in ${totalMs}ms: ${count("resumed")} resumed, ${count("failed")} failed, ${count("skipped")} skipped, ${kept} kept suspended${heldMs > 0 ? `, held ${Math.round(heldMs / 1000)}s by machine load` : ""}`,
   );
 }

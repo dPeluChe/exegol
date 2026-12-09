@@ -119,6 +119,7 @@ export const agentSpawnProcedures = {
           )
           .max(1000),
         totalMs: z.number().int().nonnegative(),
+        heldMs: z.number().int().nonnegative().default(0),
         kept: z.number().int().nonnegative(),
       }),
     )
@@ -128,6 +129,7 @@ export const agentSpawnProcedures = {
         input.outcomes.map((o) => ({ ...o, reason: o.reason && redact(o.reason) })),
         input.totalMs,
         input.kept,
+        input.heldMs,
       );
     }),
 

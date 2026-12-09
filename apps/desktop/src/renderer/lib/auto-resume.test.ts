@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectWorkspace } from "../stores/workspace/types";
-import { orderAutoResume, screenRank, sessionUp, staggered, waitUntilUp } from "./auto-resume";
+import type { MachineLoad } from "./auto-resume";
+import {
+  LOAD_WAIT_MAX_MS,
+  loadHolds,
+  machineGate,
+  orderAutoResume,
+  screenRank,
+  sessionUp,
+  staggered,
+  waitUntilUp,
+} from "./auto-resume";
 
 const leaf = (paneId: string) => ({ type: "pane", paneId }) as never;
 const pane = (agentId: string) => ({ id: agentId, type: "terminal", agentId }) as never;
@@ -132,5 +142,55 @@ describe("waitUntilUp", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(w.resolved()).toBe(true);
     expect(w.listeners()).toBe(0);
+  });
+});
+
+describe("machineGate", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+  const now = () => Date.now();
+
+  it("holds while the load is above 1.5x the cores, with one read per recheck for all workers", async () => {
+    const loads = [20, 16, 10];
+    const read = vi.fn(() => Promise.resolve({ load: loads.shift() ?? 0, cores: 10 }));
+    const gate = machineGate(read, sleep, now);
+    const all = Promise.all([gate.wait(), gate.wait(), gate.wait()]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await all;
+    expect(read).toHaveBeenCalledTimes(3);
+    // Three workers held together count once, as wall time
+    expect(gate.heldMs()).toBe(4_000);
+    expect(loadHolds({ load: 15, cores: 10 })).toBe(false);
+  });
+
+  it("holds a pass at most LOAD_WAIT_MAX_MS in all, and an unreadable or empty load never holds", async () => {
+    const gate = machineGate(() => Promise.resolve({ load: 99, cores: 4 }), sleep, now);
+    const first = gate.wait();
+    await vi.advanceTimersByTimeAsync(LOAD_WAIT_MAX_MS);
+    await first;
+    await gate.wait();
+    expect(gate.heldMs()).toBe(LOAD_WAIT_MAX_MS);
+    const failing = machineGate(() => Promise.reject(new Error("x")), sleep, now);
+    await failing.wait();
+    expect(failing.heldMs()).toBe(0);
+    const empty = machineGate(() => Promise.resolve({ load: 0, cores: 0 }), sleep, now);
+    await empty.wait();
+    expect(empty.heldMs()).toBe(0);
+  });
+
+  it("reads no more once the cap is reached, and an unanswered read counts as unknown", async () => {
+    const read = vi.fn(() => Promise.resolve({ load: 99, cores: 4 }));
+    const gate = machineGate(read, sleep, now);
+    const first = gate.wait();
+    await vi.advanceTimersByTimeAsync(LOAD_WAIT_MAX_MS);
+    await first;
+    // One read to start, then one per recheck before the cap, none at the deadline
+    expect(read).toHaveBeenCalledTimes(LOAD_WAIT_MAX_MS / 2_000);
+    const silent = machineGate(() => new Promise<MachineLoad>(() => {}), sleep, now);
+    const waiting = silent.wait();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await waiting;
+    expect(silent.heldMs()).toBe(0);
   });
 });

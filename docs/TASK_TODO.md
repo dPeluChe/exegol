@@ -46,8 +46,9 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 **C. Resources and performance** (exegolreviewer's proposals, 2026-12-01; estimates, not benchmarks)
 - T185.10 git and PR polls: refresh on turn end, commit and push, share state per repo, PR every 2-5
   min, pause hidden panes and an unfocused window (M, medium-high with many panes)
-- T227: instrument the startup recovery block first (S), then C2 resumes under load (S-M) or C3
-  resume only what is on screen, pinned and the Commander (M, changes behaviour)
+- T227 C3: resume only what is on screen, pinned and the Commander (M, changes behaviour, Antonio decides)
+- T246 copy-on-write dependencies in new worktrees (S, opt-in per project)
+- T247 performance review phase 2 (M per item)
 - T227 D3: move third-party stdio MCP servers to the projects that use them (Edit project > MCP); they
   held 4.9 GB on 2026-11-12. A setting to review, then verify live
 - T213 Company: `deskFacts` dirty by event instead of git, lsof and ps every 60 s; transcript parsing
@@ -567,15 +568,28 @@ Phase 1 is built (2026-11-18): the Views pane, routes from page files, sitemap a
 **Priority**: P2 | **Effort**: S to M per option | **Source**: `RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md`
 
 A reboot brought back 65 sessions in two minutes: no errors, but the main process blocked twice and 13 shells timed out on their ready marker. Exegol's MCP is one server with a 17 MB bridge per session (0.8 GB of about 16 GB of own memory under the sidecar); the third-party stdio servers each session starts hold 4.9 GB. C1 is done (2026-11-12); the rest wait for Antonio's decisions.
-- C2: hold resumes while the machine's load is above a limit
-- Startup recovery after a reboot (2026-12-01, 72 sessions): `[Main] event loop blocked for 4.1s` during
-  `[Recovery] done in 5131ms`, and the resumes took 154 s. Log each recovery stage's time (counts only,
-  no commands) so a block points at its stage before choosing C2 or C3
+- C2 and the recovery stage times done (2026-12-09). Left: read the stage times and the load hold on the next reboot with many sessions
 - C3 (decision): a restart resumes only what is on screen, the pinned sessions and the Commander; the rest on demand
 - D3 done (2026-11-12): Edit project > MCP. Left: verify live that a strict session leaves out plugin servers and claude.ai connectors, and whether other CLIs can take a list
 - D4 done (2026-11-12): Processes by session in Monitor > Resources. Left: see it live with real MCP servers named
 - B (parked): a native bridge, shared with the claim guard
 - A (not recommended): Streamable HTTP on loopback in place of the bridge
+
+### T246 — Copy-on-write dependencies in new worktrees `added: 2026-12-09`
+**Priority**: P3 | **Effort**: S | **Source**: exegolneondev's architecture deep dive (2026-12-09)
+
+`worktree-local-files.ts` copies gitignored files with `COPYFILE_FICLONE` but skips `BUILD_DIRS`, so every new worktree installs its dependencies again.
+- A per-project option, off by default, that clones chosen folders (`node_modules`, `.venv`) into a new worktree: `cp -c` on APFS, `cp --reflink=always` on Btrfs/XFS, skipped where the disk cannot clone
+- The janitor and the worktree cleanup already remove those folders; check they still do for a clone
+
+### T247 — Performance review phase 2 `added: 2026-12-09`
+**Priority**: P3 | **Effort**: M per item | **Source**: exegolneondev's performance review (phase 1 shipped in #673)
+- Take `SerializeAddon.serialize()` off the synchronous 5 s tick
+- git2 worktree and oplog calls through `async_task`
+- `indexer/search.ts`: full load and the `Buffer.byteOffset` bug
+- Leaks in `PipelineExecutor`, `McpHost`, the MCP shim and teardown
+- Views canvas and list virtualization (`@tanstack/react-virtual`); an `agentId -> paneId` index for Dashboard cards
+- From the architecture deep dive, measure first: renderer-acked flow control and binary framing (sidecar bump), streaming Markdown by blocks, persisting a stopped terminal from main's `HeadlessEmulator` instead of the renderer's serialize. Not recommended now: a native VT engine, `WebContentsView` hibernation, SIGSTOP of idle agents
 
 ### T226 — Ollama and project search have no caller left `added: 2026-11-07`
 **Priority**: P3 | **Effort**: S | **Source**: simplify pass on the Memory retirement (T217 step 4, part 3)
