@@ -5,7 +5,7 @@ vi.mock("../../hooks/use-cli-updates", () => ({
   useCliUpdates: vi.fn(),
 }));
 vi.mock("../common/SessionChips", () => ({ SessionChips: vi.fn() }));
-const { cliUpdateRows, noticeOpen, rowsKey } = await import("./CliUpdatesNotice");
+const { cliUpdateRows, dismissedAfter, noticeOpen } = await import("./CliUpdatesNotice");
 
 const status = (cliType: string, installed: string, latest: string | null, cmd: string | null) => ({
   cliType,
@@ -45,17 +45,27 @@ describe("cliUpdateRows", () => {
 
   it("dismissal is per version: restarting sessions one by one does not reopen it", () => {
     const s = status("claude-code", "2.1.290", "2.1.290", "claude update");
-    expect(rowsKey([{ status: s }])).toBe("claude-code@2.1.290");
+    expect(dismissedAfter(null, [{ status: s }])).toBe("claude-code@2.1.290");
   });
 
   it("stays closed once the other CLIs' sessions restart, and opens for a newer version", () => {
     const codex = { status: status("codex", "0.174.0", "0.175.0", "codex update") };
     const claude = { status: status("claude-code", "2.1.340", "2.1.340", "claude update") };
-    const dismissed = rowsKey([codex, claude]);
+    const dismissed = dismissedAfter(null, [codex, claude]);
     expect(noticeOpen([codex], dismissed)).toBe(false);
     const newer = { status: status("codex", "0.174.0", "0.176.0", "codex update") };
     expect(noticeOpen([newer], dismissed)).toBe(true);
     expect(noticeOpen([codex], null)).toBe(true);
     expect(noticeOpen([], null)).toBe(false);
+  });
+
+  it("closing keeps each CLI's dismissed version, so one that comes back stays closed", () => {
+    const a = { status: status("codex", "0.174.0", "0.175.0", "codex update") };
+    const b = { status: status("claude-code", "2.1.340", "2.1.341", "claude update") };
+    const afterA = dismissedAfter(null, [a]);
+    const afterB = dismissedAfter(afterA, [b]);
+    expect(noticeOpen([a], afterB)).toBe(false);
+    const newerA = { status: status("codex", "0.174.0", "0.176.0", "codex update") };
+    expect(dismissedAfter(afterB, [newerA])).toBe("claude-code@2.1.341,codex@0.176.0");
   });
 });

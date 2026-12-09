@@ -81,17 +81,46 @@ export async function updateAndRestart(
   for (const id of restartIds) restarts.request(id, "update");
   restarts.watchUpdate(restartIds, null);
   showProject(projectId);
-  const cmd = [...new Set(commands)].join(" ; ");
+  const fresh = [...new Set(commands)].filter((c) => !installRunning(c, agents));
+  if (fresh.length === 0) {
+    useToastStore.getState().addToast({
+      type: "info",
+      title: "That update is already running in a terminal: run it again there, or close it first",
+    });
+    return;
+  }
+  const cmd = fresh.join(" ; ");
   const source = sourceId ? agents[sourceId] : undefined;
   if (source?.launchedInShell && source.status === "idle") {
     window.api.terminal.write(source.id, `${cmd}\n`);
     return;
   }
+  // Taken before the shell exists: a second click while it spawns finds it busy
+  for (const c of fresh) installs.set(c, null);
   const at = source?.projectId === projectId ? findAgentPane(source.id, projectId) : null;
-  const shellId = at
-    ? await runCommandBeside(projectId, at.tabId, at.paneId, cmd)
-    : await runCommandInNewTab(projectId, cmd);
+  const shellId = await (at
+    ? runCommandBeside(projectId, at.tabId, at.paneId, cmd)
+    : runCommandInNewTab(projectId, cmd)
+  ).catch((err: unknown) => {
+    for (const c of fresh) installs.delete(c);
+    throw err;
+  });
+  for (const c of fresh) installs.set(c, shellId);
   restarts.watchUpdate(restartIds, shellId);
+}
+
+/** Update command to the shell running it (null while that shell spawns): one install per CLI
+ *  whichever path asks, the notice or any session's toolbar */
+const installs = new Map<string, string | null>();
+
+/** Busy while its shell spawns or lives */
+export function installRunning(cmd: string, agents: Record<string, AgentState>): boolean {
+  if (!installs.has(cmd)) return false;
+  const shellId = installs.get(cmd);
+  const shell = shellId ? agents[shellId] : undefined;
+  if (shellId === null || (shell && LIVE_STATUSES.has(shell.status))) return true;
+  installs.delete(cmd);
+  return false;
 }
 
 function focusedSessionId(): string | null {
