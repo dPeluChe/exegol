@@ -13,7 +13,7 @@ export declare class AgentOutputStream {
   constructor(cliType: string, resumeCommandPattern: string)
   /**
    * Process a chunk of raw PTY output.
-   * Returns cleaned text + optional status update.
+   * Returns the status, step, signals and reports it found.
    */
   processChunk(rawData: string): ProcessedOutput
   /** Reset the buffer (e.g., on agent restart). */
