@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Edit project > Worktrees: a dependency folder ending in `/` (`node_modules/`, `apps/web/.venv/`) in "Copy into new worktrees" is cloned whole into each new worktree with copy-on-write, so a session starts with its dependencies and no extra disk (APFS, Btrfs, XFS; skipped elsewhere)
 - Launch agent from a terminal pane: the launcher's form opens over the terminal, in the folder the terminal is in, and the agent starts in the same pane connected to Exegol (MCP, hooks, its own name); the terminal closes. A CLI typed in a terminal shows Not connected, and once it exits to the prompt, Relaunch connected starts it again from the launcher continuing its conversation
 - `[Stall]` lines also name IPC handlers by channel and the startup phases, and watch from the moment the app is ready; creating `~/.exegol/profile-startup` saves one CPU profile of the main process's first 15 s to `logs/startup.cpuprofile`
 - The log names the code that ran when Exegol's main process stopped answering for 100 ms or more (a check every 50 ms that came that late, or tracked code that ran that long), apart from the tasks only waiting then: `[Stall] main blocked Xms | ran: ... | waiting: ...`

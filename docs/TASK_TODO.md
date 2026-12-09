@@ -47,7 +47,6 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T185.10 git and PR polls: refresh on turn end, commit and push, share state per repo, PR every 2-5
   min, pause hidden panes and an unfocused window (M, medium-high with many panes)
 - T227 C3: resume only what is on screen, pinned and the Commander (M, changes behaviour, Antonio decides)
-- T246 copy-on-write dependencies in new worktrees (S, opt-in per project)
 - T247 performance review phase 2 (M per item)
 - T227 D3: move third-party stdio MCP servers to the projects that use them (Edit project > MCP); they
   held 4.9 GB on 2026-11-12. A setting to review, then verify live
@@ -574,13 +573,6 @@ A reboot brought back 65 sessions in two minutes: no errors, but the main proces
 - D4 done (2026-11-12): Processes by session in Monitor > Resources. Left: see it live with real MCP servers named
 - B (parked): a native bridge, shared with the claim guard
 - A (not recommended): Streamable HTTP on loopback in place of the bridge
-
-### T246 — Copy-on-write dependencies in new worktrees `added: 2026-12-09`
-**Priority**: P3 | **Effort**: S | **Source**: exegolneondev's architecture deep dive (2026-12-09)
-
-`worktree-local-files.ts` copies gitignored files with `COPYFILE_FICLONE` but skips `BUILD_DIRS`, so every new worktree installs its dependencies again.
-- A per-project option, off by default, that clones chosen folders (`node_modules`, `.venv`) into a new worktree: `cp -c` on APFS, `cp --reflink=always` on Btrfs/XFS, skipped where the disk cannot clone
-- The janitor and the worktree cleanup already remove those folders; check they still do for a clone
 
 ### T247 — Performance review phase 2 `added: 2026-12-09`
 **Priority**: P3 | **Effort**: M per item | **Source**: exegolneondev's performance review (phase 1 shipped in #673)
