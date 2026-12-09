@@ -35,7 +35,8 @@ export function formatHeader(p: Framed): string {
     );
   }
   const cycle = p.expectsReply
-    ? `Sender "${p.fromLabel}" is WAITING for your reply — respond with agent_send(target: "${p.replyTarget}", in_reply_to: "${p.messageId}").`
+    ? `Sender "${p.fromLabel}" is WAITING for your reply — respond with agent_send(target: "${p.replyTarget}", in_reply_to: "${p.messageId}"). ` +
+      `No agent_send tool? Run in a shell: exegol-agent send --reply-to ${p.messageId} "${p.replyTarget}" -- "<reply>".`
     : `No reply expected — only respond (agent_send target "${p.replyTarget}") if you have something essential to add.`;
   const origin = p.senderProject
     ? p.crossProject
