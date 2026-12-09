@@ -30,20 +30,42 @@ export function loadHolds({ load, cores }: MachineLoad): boolean {
   return cores > 0 && load > cores * LOAD_LIMIT_PER_CORE;
 }
 
-/** Waits while the machine is too busy, at most LOAD_WAIT_MAX_MS; resolves to the time held.
+/** One per pass, shared by its workers: one load read per LOAD_RECHECK_MS, LOAD_WAIT_MAX_MS of wall
+ *  time held per pass at most (by `now`, monotonic), and `heldMs` counts time with any worker held.
  *  An unreadable load never holds */
-export async function waitForMachine(
+export function machineGate(
   read: () => Promise<MachineLoad>,
   sleep: (ms: number) => Promise<void>,
-): Promise<number> {
+  now: () => number,
+) {
+  let reading: { at: number; busy: Promise<boolean> } | null = null;
+  let firstHold: number | null = null;
+  let waiting = 0;
+  let since = 0;
   let held = 0;
-  while (held < LOAD_WAIT_MAX_MS) {
-    const now = await read().catch(() => null);
-    if (!now || !loadHolds(now)) break;
-    await sleep(LOAD_RECHECK_MS);
-    held += LOAD_RECHECK_MS;
-  }
-  return held;
+  const busy = () => {
+    const t = now();
+    if (!reading || t - reading.at >= LOAD_RECHECK_MS)
+      reading = { at: t, busy: read().then(loadHolds, () => false) };
+    return reading.busy;
+  };
+  const overCap = () => firstHold !== null && now() - firstHold >= LOAD_WAIT_MAX_MS;
+  return {
+    async wait(): Promise<void> {
+      if (overCap() || !(await busy())) return;
+      firstHold ??= now();
+      if (waiting++ === 0) since = now();
+      try {
+        while (!overCap()) {
+          await sleep(LOAD_RECHECK_MS);
+          if (!(await busy())) break;
+        }
+      } finally {
+        if (--waiting === 0) held += now() - since;
+      }
+    },
+    heldMs: () => Math.round(held),
+  };
 }
 
 const SETTLED_STATUSES = new Set([

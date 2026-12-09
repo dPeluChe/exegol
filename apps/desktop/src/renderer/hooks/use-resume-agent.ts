@@ -7,12 +7,12 @@ import {
   AUTO_RESUME_SETTLE_MS,
   autoResumeTakes,
   type MachineLoad,
+  machineGate,
   orderAutoResume,
   SHELL_SETTLE_MS,
   screenRank,
   sessionUp,
   staggered,
-  waitForMachine,
   waitUntilUp,
 } from "../lib/auto-resume";
 import { queryClient } from "../lib/query-client";
@@ -302,11 +302,14 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
   const queued = ordered.map((a) => a.id);
   markResuming(queued, true);
   const outcomes: Array<{ id: string; cliType: string; outcome: string; reason?: string }> = [];
-  let heldMs = 0;
-  const readLoad = () => trpcInvoke<MachineLoad>("resources.machineLoad");
-  const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+  const gate = machineGate(
+    () => trpcInvoke<MachineLoad>("resources.machineLoad"),
+    (ms) => new Promise<void>((done) => setTimeout(done, ms)),
+    () => performance.now(),
+  );
   await staggered(ordered, AUTO_RESUME_CONCURRENCY, async (agent) => {
-    const pane = findAgentPane(agent.id, agent.projectId);
+    // Before the pin and pane are read: either can change while the machine is busy
+    await gate.wait();
     const report = (outcome: string, reason?: string) =>
       outcomes.push({
         id: agent.id,
@@ -314,7 +317,7 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
         outcome,
         reason: reason?.slice(0, REASON_MAX),
       });
-    if (!autoResumeTakes(agent.id, agent.projectId, pinned)) {
+    if (!autoResumeTakes(agent.id, agent.projectId, new Set(useWatchStore.getState().watched))) {
       // Main suspends it: Resume from the sidebar, not a crash
       useAgentStore.getState().updateAgent(agent.id, { status: "stopped" });
       markSuspended(agent.id);
@@ -322,9 +325,9 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
       return;
     }
     try {
-      heldMs += await waitForMachine(readLoad, sleep);
       const canResume = resumable.has(agent.cliType);
-      const newId = await resumeSessionInto(agent, canResume, spawn, pane?.paneId);
+      // No pane id: it is looked up once the spawn returns, so only a pane still showing it is taken
+      const newId = await resumeSessionInto(agent, canResume, spawn);
       if (!newId) {
         report("skipped", "already resuming");
         return;
@@ -339,7 +342,7 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
   trpcMutate("agents.autoResumeReport", {
     outcomes,
     totalMs: Date.now() - started,
-    heldMs,
+    heldMs: gate.heldMs(),
     kept: lost.kept.length,
   }).catch(() => {});
 }

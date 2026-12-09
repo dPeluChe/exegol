@@ -219,7 +219,7 @@ export async function runStartupRecovery(): Promise<void> {
         }
       }
     }
-    stage("orphans");
+    stage("orphan kills sent");
     const recovery = recoverStaleAgents(getDb(), aliveSkipIds, (id) => crashReason(id, why));
     stage("sweep");
     crashedIds = recovery.crashedIds;

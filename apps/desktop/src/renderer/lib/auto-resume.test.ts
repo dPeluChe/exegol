@@ -3,11 +3,11 @@ import type { ProjectWorkspace } from "../stores/workspace/types";
 import {
   LOAD_WAIT_MAX_MS,
   loadHolds,
+  machineGate,
   orderAutoResume,
   screenRank,
   sessionUp,
   staggered,
-  waitForMachine,
   waitUntilUp,
 } from "./auto-resume";
 
@@ -144,21 +144,37 @@ describe("waitUntilUp", () => {
   });
 });
 
-describe("waitForMachine", () => {
-  const sleep = () => Promise.resolve();
+describe("machineGate", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+  const now = () => Date.now();
 
-  it("holds while the load is above 1.5x the cores and goes on once it drops", async () => {
+  it("holds while the load is above 1.5x the cores, with one read per recheck for all workers", async () => {
     const loads = [20, 16, 10];
-    const read = () => Promise.resolve({ load: loads.shift() ?? 0, cores: 10 });
-    expect(await waitForMachine(read, sleep)).toBe(4_000);
+    const read = vi.fn(() => Promise.resolve({ load: loads.shift() ?? 0, cores: 10 }));
+    const gate = machineGate(read, sleep, now);
+    const all = Promise.all([gate.wait(), gate.wait(), gate.wait()]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await all;
+    expect(read).toHaveBeenCalledTimes(3);
+    // Three workers held together count once, as wall time
+    expect(gate.heldMs()).toBe(4_000);
     expect(loadHolds({ load: 15, cores: 10 })).toBe(false);
   });
 
-  it("never waits past its cap, and an unreadable or empty load never holds", async () => {
-    expect(await waitForMachine(() => Promise.resolve({ load: 99, cores: 4 }), sleep)).toBe(
-      LOAD_WAIT_MAX_MS,
-    );
-    expect(await waitForMachine(() => Promise.reject(new Error("x")), sleep)).toBe(0);
-    expect(await waitForMachine(() => Promise.resolve({ load: 0, cores: 0 }), sleep)).toBe(0);
+  it("holds a pass at most LOAD_WAIT_MAX_MS in all, and an unreadable or empty load never holds", async () => {
+    const gate = machineGate(() => Promise.resolve({ load: 99, cores: 4 }), sleep, now);
+    const first = gate.wait();
+    await vi.advanceTimersByTimeAsync(LOAD_WAIT_MAX_MS);
+    await first;
+    await gate.wait();
+    expect(gate.heldMs()).toBe(LOAD_WAIT_MAX_MS);
+    const failing = machineGate(() => Promise.reject(new Error("x")), sleep, now);
+    await failing.wait();
+    expect(failing.heldMs()).toBe(0);
+    const empty = machineGate(() => Promise.resolve({ load: 0, cores: 0 }), sleep, now);
+    await empty.wait();
+    expect(empty.heldMs()).toBe(0);
   });
 });
