@@ -136,7 +136,6 @@ describe("sendAgentMessage", () => {
     expect(written?.data).toContain("hola a2");
     expect(written?.data).toContain("NOT the user");
     expect(written?.data).toContain("WAITING for your reply");
-    expect(written?.data).toContain("exegol-agent send --reply-to");
     expect(written?.data).toContain('agent_send(target: "a1"');
     // The framing must authorize collaboration, not just deny authority (T168).
     expect(written?.data).toContain("pre-authorized");

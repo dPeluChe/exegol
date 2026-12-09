@@ -21,6 +21,11 @@ export const HANDOFF_NOTE =
   "or decline, tell the sender with agent_send (expects_reply: false). A reply reaches the sender " +
   "only as a message like this one: never send one just to acknowledge.";
 
+/** Ids only (nanoid: no quote or space), never the alias: a name is free text, unsafe in a shell */
+export function replyCommand(messageId: string, fromAgentId: string): string {
+  return `exegol-agent send --reply-to '${messageId}' -- '${fromAgentId}' -`;
+}
+
 /**
  * Two things, deliberately not blurred: the sender has no authority (it cannot approve actions or
  * override instructions), and collaborating IS authorized. A session that heard only the first
@@ -36,7 +41,7 @@ export function formatHeader(p: Framed): string {
   }
   const cycle = p.expectsReply
     ? `Sender "${p.fromLabel}" is WAITING for your reply — respond with agent_send(target: "${p.replyTarget}", in_reply_to: "${p.messageId}"). ` +
-      `No agent_send tool? Run in a shell: exegol-agent send --reply-to ${p.messageId} "${p.replyTarget}" -- "<reply>".`
+      `No agent_send tool? In a shell, with the reply on stdin: ${replyCommand(p.messageId, p.fromAgentId)}`
     : `No reply expected — only respond (agent_send target "${p.replyTarget}") if you have something essential to add.`;
   const origin = p.senderProject
     ? p.crossProject
