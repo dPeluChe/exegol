@@ -110,7 +110,7 @@ export function useSpawnAgent({
   /** The session the target pane must still show for the new one to take it */
   replacing?: string;
   onClose: () => void;
-  onSpawned?: (agentId: string) => void;
+  onSpawned?: (agentId: string, form: SpawnForm) => void;
 }) {
   const [spawning, setSpawning] = useState(false);
   const addAgent = useAgentStore((s) => s.addAgent);
@@ -144,7 +144,7 @@ export function useSpawnAgent({
             ? takePane(projectId, targetPaneId, replacing, agent.id)
             : placeInWorkspace(agent.id, targetPaneId);
         if (paneId) focusNewPane(paneId);
-        onSpawned?.(agent.id);
+        onSpawned?.(agent.id, form);
         onClose();
       } catch (err) {
         console.error("[SpawnAgentModal] Spawn failed:", err);

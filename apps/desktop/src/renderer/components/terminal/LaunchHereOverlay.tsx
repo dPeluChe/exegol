@@ -7,7 +7,13 @@ import { handOverWhenUp, hereState } from "../../lib/launch-here-handover";
 import { launcherRelFor } from "../../lib/launcher";
 import { trpcInvoke } from "../../lib/trpc-client";
 import { useWorkspaceStore } from "../../stores/workspace";
+import type { SpawnForm } from "../agents/use-spawn-form";
 import { PaneLaunchForm } from "../workspace/PaneLaunchForm";
+
+/** Continue last, or a new session left unnamed: it takes the terminal's name. A session picked
+ *  by name keeps its own, and a typed name wins */
+const takesName = (f: SpawnForm) =>
+  f.session === "last" || (!f.session && !f.localSessionId && !f.name.trim());
 
 /** The launcher's form over a live terminal: the agent starts in this pane, in the folder the
  *  terminal is in (the project root when it is outside), and the terminal closes once it is up */
@@ -69,7 +75,9 @@ export function LaunchHereOverlay({
           resumeFolder={folder ?? project?.path}
           replacing={source.id}
           onBack={onClose}
-          onSpawned={(id) => handOverWhenUp(source.id, sourceState, id, projectId, paneId)}
+          onSpawned={(id, form) =>
+            handOverWhenUp(source.id, sourceState, id, projectId, paneId, takesName(form))
+          }
           note="Starts in this pane, connected to Exegol (MCP, hooks, its own name). Once it is at its prompt this terminal closes, and anything still running in it stops."
         />
       ) : (

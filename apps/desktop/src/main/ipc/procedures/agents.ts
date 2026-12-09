@@ -1,4 +1,4 @@
-import { agentStatusSchema, SESSION_NAME_MAX } from "@exegol/shared";
+import { agentStatusSchema, LIVE_STATUSES, SESSION_NAME_MAX } from "@exegol/shared";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { saveActiveView } from "../../agents/active-view";
@@ -105,6 +105,18 @@ export const agentRouter = router({
       const agent = getAgent(ctx.db, input.id);
       if (agent) renameAgent(ctx.db, agent, input.alias || null);
       return { success: true };
+    }),
+  /** A session that replaced a terminal takes its name: only once the terminal is no longer
+   *  live, and only while the session still has the name it started with */
+  inheritAlias: publicProcedure
+    .input(z.object({ id: z.string(), fromId: z.string(), expect: z.string().nullable() }))
+    .mutation(({ ctx, input }) => {
+      const from = getAgent(ctx.db, input.fromId);
+      const agent = getAgent(ctx.db, input.id);
+      if (!from?.alias || !agent || (agent.alias ?? null) !== input.expect) return { moved: false };
+      if (LIVE_STATUSES.has(from.status)) return { moved: false };
+      renameAgent(ctx.db, agent, from.alias);
+      return { moved: true };
     }),
   // Returns null (not undefined) for consistency with TanStack Query v5,
   // which treats undefined from queryFn as a protocol error.
