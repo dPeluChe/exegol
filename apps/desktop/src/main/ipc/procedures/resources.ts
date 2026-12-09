@@ -1,3 +1,4 @@
+import os from "node:os";
 import { type LauncherFolder, PREFERRED_PORTS_KEY, type ProjectDetect } from "@exegol/shared";
 import type Database from "libsql";
 import { z } from "zod";
@@ -136,6 +137,12 @@ export const resourcesRouter = router({
 
   /** Sessions whose terminal still runs something of theirs at the prompt (a server, a job) */
   backgroundWork: publicProcedure.query(({ ctx }) => readBackgroundWork(ctx.db)),
+
+  /** One-minute load and core count: auto-resume holds while the machine is this busy (0 on Windows) */
+  machineLoad: publicProcedure.query(() => ({
+    load: os.loadavg()[0] ?? 0,
+    cores: os.cpus().length,
+  })),
 
   /** T143: per-session PTY ring buffer memory usage + PTY count */
   sidecarMemory: publicProcedure.query(async () => getSidecarMemoryMetrics()),

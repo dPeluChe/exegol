@@ -6,11 +6,13 @@ import {
   AUTO_RESUME_HOLD_MS,
   AUTO_RESUME_SETTLE_MS,
   autoResumeTakes,
+  type MachineLoad,
   orderAutoResume,
   SHELL_SETTLE_MS,
   screenRank,
   sessionUp,
   staggered,
+  waitForMachine,
   waitUntilUp,
 } from "../lib/auto-resume";
 import { queryClient } from "../lib/query-client";
@@ -300,6 +302,9 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
   const queued = ordered.map((a) => a.id);
   markResuming(queued, true);
   const outcomes: Array<{ id: string; cliType: string; outcome: string; reason?: string }> = [];
+  let heldMs = 0;
+  const readLoad = () => trpcInvoke<MachineLoad>("resources.machineLoad");
+  const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
   await staggered(ordered, AUTO_RESUME_CONCURRENCY, async (agent) => {
     const pane = findAgentPane(agent.id, agent.projectId);
     const report = (outcome: string, reason?: string) =>
@@ -317,6 +322,7 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
       return;
     }
     try {
+      heldMs += await waitForMachine(readLoad, sleep);
       const canResume = resumable.has(agent.cliType);
       const newId = await resumeSessionInto(agent, canResume, spawn, pane?.paneId);
       if (!newId) {
@@ -333,6 +339,7 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
   trpcMutate("agents.autoResumeReport", {
     outcomes,
     totalMs: Date.now() - started,
+    heldMs,
     kept: lost.kept.length,
   }).catch(() => {});
 }

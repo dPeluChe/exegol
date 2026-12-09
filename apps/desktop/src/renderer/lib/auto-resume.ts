@@ -13,6 +13,39 @@ export const AUTO_RESUME_HOLD_MS = 2_000;
 /** A shell holds its slot this long: 16 at once timed out on their ready marker */
 export const SHELL_SETTLE_MS = 1_000;
 
+/** Resumes wait while the one-minute load is above this many times the core count */
+export const LOAD_LIMIT_PER_CORE = 1.5;
+/** Load is read again this often while it holds */
+export const LOAD_RECHECK_MS = 2_000;
+/** One session waits at most this long for the machine: a load that never drops still resumes */
+export const LOAD_WAIT_MAX_MS = 30_000;
+
+export interface MachineLoad {
+  load: number;
+  cores: number;
+}
+
+/** Pure: the machine is too busy to start another session */
+export function loadHolds({ load, cores }: MachineLoad): boolean {
+  return cores > 0 && load > cores * LOAD_LIMIT_PER_CORE;
+}
+
+/** Waits while the machine is too busy, at most LOAD_WAIT_MAX_MS; resolves to the time held.
+ *  An unreadable load never holds */
+export async function waitForMachine(
+  read: () => Promise<MachineLoad>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<number> {
+  let held = 0;
+  while (held < LOAD_WAIT_MAX_MS) {
+    const now = await read().catch(() => null);
+    if (!now || !loadHolds(now)) break;
+    await sleep(LOAD_RECHECK_MS);
+    held += LOAD_RECHECK_MS;
+  }
+  return held;
+}
+
 const SETTLED_STATUSES = new Set([
   "waiting_input",
   "idle",

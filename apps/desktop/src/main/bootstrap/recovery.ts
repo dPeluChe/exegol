@@ -95,6 +95,14 @@ export async function runStartupRecovery(): Promise<void> {
   }
 
   const recoveryStarted = Date.now();
+  // Per stage, so a block during recovery points at the stage that ran it
+  const stages: string[] = [];
+  let stageStart = recoveryStarted;
+  const stage = (name: string) => {
+    const now = Date.now();
+    stages.push(`${name} ${now - stageStart}ms`);
+    stageStart = now;
+  };
   const replaced = new Set<string>();
   let aliveSessionIds: string[] = [];
   let sidecarConnected = false;
@@ -111,6 +119,7 @@ export async function runStartupRecovery(): Promise<void> {
   } catch (err) {
     logger.warn("[Startup] PTY sidecar unavailable, using legacy subprocess mode:", err);
   }
+  stage("connect");
 
   // Query sessions AFTER connection succeeded, with a separate try/catch so
   // a listInfo failure (e.g., older sidecar missing the RPC) doesn't cause
@@ -160,6 +169,7 @@ export async function runStartupRecovery(): Promise<void> {
       }
     }
   }
+  stage("list");
   let crashedIds: string[] = [];
   try {
     // Only agents that are ACTUALLY alive get skipped from the crash sweep.
@@ -177,6 +187,7 @@ export async function runStartupRecovery(): Promise<void> {
     };
     if (aliveSessionIds.length > 0) {
       const result = await getAgentManager().reattachSidecarAgents(getDb(), aliveSessionIds);
+      stage("reattach");
       aliveSkipIds = result.aliveIds;
       why.dead = result.deadIds;
       why.failed = result.failedIds;
@@ -208,10 +219,12 @@ export async function runStartupRecovery(): Promise<void> {
         }
       }
     }
+    stage("orphans");
     const recovery = recoverStaleAgents(getDb(), aliveSkipIds, (id) => crashReason(id, why));
+    stage("sweep");
     crashedIds = recovery.crashedIds;
     logger.info(
-      `[Recovery] done in ${Date.now() - recoveryStarted}ms: ${recovery.alive} reattached, ${recovery.crashed} crashed${recovery.crashed > 0 ? ` (${countReasons(recovery.reasons)})` : ""}, ${orphans} orphan session(s) killed`,
+      `[Recovery] done in ${Date.now() - recoveryStarted}ms: ${recovery.alive} reattached, ${recovery.crashed} crashed${recovery.crashed > 0 ? ` (${countReasons(recovery.reasons)})` : ""}, ${orphans} orphan session(s) killed (${stages.join(", ")})`,
     );
     // An empty sidecar lost every session at once (restart): bring them back in their panes
     if (sidecarSessionTotal === 0 && recovery.crashedIds.length > 0) {

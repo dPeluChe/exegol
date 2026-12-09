@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectWorkspace } from "../stores/workspace/types";
-import { orderAutoResume, screenRank, sessionUp, staggered, waitUntilUp } from "./auto-resume";
+import {
+  LOAD_WAIT_MAX_MS,
+  loadHolds,
+  orderAutoResume,
+  screenRank,
+  sessionUp,
+  staggered,
+  waitForMachine,
+  waitUntilUp,
+} from "./auto-resume";
 
 const leaf = (paneId: string) => ({ type: "pane", paneId }) as never;
 const pane = (agentId: string) => ({ id: agentId, type: "terminal", agentId }) as never;
@@ -132,5 +141,24 @@ describe("waitUntilUp", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(w.resolved()).toBe(true);
     expect(w.listeners()).toBe(0);
+  });
+});
+
+describe("waitForMachine", () => {
+  const sleep = () => Promise.resolve();
+
+  it("holds while the load is above 1.5x the cores and goes on once it drops", async () => {
+    const loads = [20, 16, 10];
+    const read = () => Promise.resolve({ load: loads.shift() ?? 0, cores: 10 });
+    expect(await waitForMachine(read, sleep)).toBe(4_000);
+    expect(loadHolds({ load: 15, cores: 10 })).toBe(false);
+  });
+
+  it("never waits past its cap, and an unreadable or empty load never holds", async () => {
+    expect(await waitForMachine(() => Promise.resolve({ load: 99, cores: 4 }), sleep)).toBe(
+      LOAD_WAIT_MAX_MS,
+    );
+    expect(await waitForMachine(() => Promise.reject(new Error("x")), sleep)).toBe(0);
+    expect(await waitForMachine(() => Promise.resolve({ load: 0, cores: 0 }), sleep)).toBe(0);
   });
 });

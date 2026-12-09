@@ -120,6 +120,7 @@
       "setPreferredPort",
       "sessionProcesses",
       "backgroundWork",
+      "machineLoad",
       "sidecarMemory",
       "system",
       "toggleRunPin"
