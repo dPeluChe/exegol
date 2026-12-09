@@ -113,6 +113,7 @@ export async function updateAndRestart(
   const commands = [...new Set(fresh.map((r) => r.command))];
   const install: Install = {
     shellId: null,
+    ownShell: false,
     since: Date.now(),
     agentIds: new Set(fresh.flatMap((r) => r.agentIds)),
   };
@@ -124,6 +125,8 @@ export async function updateAndRestart(
   const source = sourceId ? agents[sourceId] : undefined;
   if (source?.launchedInShell && source.status === "idle") {
     install.shellId = source.id;
+    install.ownShell = true;
+    restarts.watchUpdate([...install.agentIds], source.id);
     window.api.terminal.write(source.id, `${cmd}\n`);
     return;
   }
@@ -142,6 +145,8 @@ export async function updateAndRestart(
 interface Install {
   /** null while the shell spawns */
   shellId: string | null;
+  /** The session's own shell (its CLI was typed there): it outlives the install */
+  ownShell: boolean;
   since: number;
   agentIds: Set<string>;
 }
@@ -150,8 +155,8 @@ interface Install {
  *  session's toolbar. In memory: a reload drops it with the pending restarts it serves */
 const installs = new Map<string, Install>();
 
-/** Busy while its shell spawns or lives, up to the restarts' own 10 min: a typed CLI's shell
- *  outlives the install */
+/** Busy while its shell spawns or lives: a slow download or a password prompt can take any
+ *  time. A typed CLI's own shell outlives the install, so that one counts the restarts' 10 min */
 export function installRunning(
   cmd: string,
   agents: Record<string, AgentState>,
@@ -161,7 +166,7 @@ export function installRunning(
   if (!install) return null;
   const shell = install.shellId ? agents[install.shellId] : undefined;
   const live = install.shellId === null || (!!shell && LIVE_STATUSES.has(shell.status));
-  if (live && now - install.since < UPDATE_MAX_MS) return install;
+  if (live && (!install.ownShell || now - install.since < UPDATE_MAX_MS)) return install;
   installs.delete(cmd);
   return null;
 }
