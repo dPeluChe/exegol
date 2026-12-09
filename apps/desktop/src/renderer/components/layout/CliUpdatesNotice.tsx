@@ -49,13 +49,19 @@ export function cliUpdateRows(
     .filter((r) => (r.status.updateAvailable && r.status.updateCommand) || r.behind.length > 0);
 }
 
+const rowKey = (r: Pick<Row, "status">) =>
+  `${r.status.cliType}@${r.status.latest ?? r.status.installed}`;
+
 /** The versions this notice was dismissed for: it comes back only for newer ones. Not the
  *  session count: restarting one session from its pane changed it and reopened the notice */
-export const rowsKey = (rows: Pick<Row, "status">[]) =>
-  rows
-    .map((r) => `${r.status.cliType}@${r.status.latest ?? r.status.installed}`)
-    .sort()
-    .join(",");
+export const rowsKey = (rows: Pick<Row, "status">[]) => rows.map(rowKey).sort().join(",");
+
+/** Open only for a CLI version not dismissed yet: once its other rows' sessions restart, what
+ *  is left must not ask again for an update already running */
+export function noticeOpen(rows: Pick<Row, "status">[], dismissed: string | null): boolean {
+  const seen = new Set(dismissed?.split(",") ?? []);
+  return rows.some((r) => !seen.has(rowKey(r)));
+}
 
 function readDismissed(): string | null {
   try {
@@ -76,7 +82,7 @@ export function CliUpdatesNotice() {
   const rows = cliUpdateRows(statuses, Object.values(agents));
   const key = rowsKey(rows);
   const [closedKey, setClosedKey] = useState<string | null>(readDismissed);
-  const open = rows.length > 0 && key !== closedKey;
+  const open = noticeOpen(rows, closedKey);
 
   const close = () => {
     setClosedKey(key);
