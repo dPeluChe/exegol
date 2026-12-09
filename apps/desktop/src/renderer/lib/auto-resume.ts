@@ -19,6 +19,8 @@ export const LOAD_LIMIT_PER_CORE = 1.5;
 export const LOAD_RECHECK_MS = 2_000;
 /** One session waits at most this long for the machine: a load that never drops still resumes */
 export const LOAD_WAIT_MAX_MS = 30_000;
+/** A load read not answered in this long counts as unknown, which never holds */
+export const LOAD_READ_TIMEOUT_MS = 1_000;
 
 export interface MachineLoad {
   load: number;
@@ -32,7 +34,7 @@ export function loadHolds({ load, cores }: MachineLoad): boolean {
 
 /** One per pass, shared by its workers: one load read per LOAD_RECHECK_MS, LOAD_WAIT_MAX_MS of wall
  *  time held per pass at most (by `now`, monotonic), and `heldMs` counts time with any worker held.
- *  An unreadable load never holds */
+ *  An unreadable or unanswered load never holds */
 export function machineGate(
   read: () => Promise<MachineLoad>,
   sleep: (ms: number) => Promise<void>,
@@ -46,19 +48,26 @@ export function machineGate(
   const busy = () => {
     const t = now();
     if (!reading || t - reading.at >= LOAD_RECHECK_MS)
-      reading = { at: t, busy: read().then(loadHolds, () => false) };
+      reading = {
+        at: t,
+        busy: Promise.race([
+          read().then(loadHolds, () => false),
+          sleep(LOAD_READ_TIMEOUT_MS).then(() => false),
+        ]),
+      };
     return reading.busy;
   };
-  const overCap = () => firstHold !== null && now() - firstHold >= LOAD_WAIT_MAX_MS;
+  const left = () =>
+    firstHold === null ? LOAD_WAIT_MAX_MS : LOAD_WAIT_MAX_MS - (now() - firstHold);
   return {
     async wait(): Promise<void> {
-      if (overCap() || !(await busy())) return;
+      if (left() <= 0 || !(await busy())) return;
       firstHold ??= now();
       if (waiting++ === 0) since = now();
       try {
-        while (!overCap()) {
-          await sleep(LOAD_RECHECK_MS);
-          if (!(await busy())) break;
+        for (let rest = left(); rest > 0; rest = left()) {
+          await sleep(Math.min(LOAD_RECHECK_MS, rest));
+          if (left() <= 0 || !(await busy())) break;
         }
       } finally {
         if (--waiting === 0) held += now() - since;

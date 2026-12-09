@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectWorkspace } from "../stores/workspace/types";
+import type { MachineLoad } from "./auto-resume";
 import {
   LOAD_WAIT_MAX_MS,
   loadHolds,
@@ -176,5 +177,20 @@ describe("machineGate", () => {
     const empty = machineGate(() => Promise.resolve({ load: 0, cores: 0 }), sleep, now);
     await empty.wait();
     expect(empty.heldMs()).toBe(0);
+  });
+
+  it("reads no more once the cap is reached, and an unanswered read counts as unknown", async () => {
+    const read = vi.fn(() => Promise.resolve({ load: 99, cores: 4 }));
+    const gate = machineGate(read, sleep, now);
+    const first = gate.wait();
+    await vi.advanceTimersByTimeAsync(LOAD_WAIT_MAX_MS);
+    await first;
+    // One read to start, then one per recheck before the cap, none at the deadline
+    expect(read).toHaveBeenCalledTimes(LOAD_WAIT_MAX_MS / 2_000);
+    const silent = machineGate(() => new Promise<MachineLoad>(() => {}), sleep, now);
+    const waiting = silent.wait();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await waiting;
+    expect(silent.heldMs()).toBe(0);
   });
 });
