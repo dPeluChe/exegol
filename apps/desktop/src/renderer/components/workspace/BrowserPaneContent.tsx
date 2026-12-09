@@ -223,8 +223,7 @@ export function BrowserPane({ pane, paneId }: { pane: Pane; paneId: string }) {
     goTo,
   });
 
-  const focusedPaneId = useWorkspaceStore((s) => s.focusedPaneId);
-  const isFocused = focusedPaneId === paneId;
+  const isFocused = useWorkspaceStore((s) => s.focusedPaneId === paneId);
   const rootRef = useRef<HTMLDivElement>(null);
   // Opened for the user (Split with Browser): the address bar takes the typing
   useMountEffect(() => {

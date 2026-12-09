@@ -187,6 +187,7 @@ export function TerminalPanel({ agentId, paneId, onReady }: TerminalPanelProps) 
                 ref={terminalRef}
                 key={agentId}
                 agentId={agentId}
+                paneId={paneId}
                 cliType={agent?.cliType}
                 onReady={onReady}
                 onScrollPosition={handleScrollPosition}

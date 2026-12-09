@@ -21,8 +21,6 @@ pub(super) fn truncate_str(s: &str, max_bytes: usize) -> &str {
 #[napi(object)]
 #[derive(Debug, Clone)]
 pub struct ProcessedOutput {
-    /// Cleaned lines (ANSI stripped, CR removed) — for scrollback storage.
-    pub clean_text: String,
     /// Status update if a meaningful pattern was detected.
     pub status: Option<String>,
     /// Current step/tool being executed.
@@ -69,7 +67,7 @@ impl AgentOutputStream {
     }
 
     /// Process a chunk of raw PTY output.
-    /// Returns cleaned text + optional status update.
+    /// Returns the status, step, signals and reports it found.
     #[napi]
     pub fn process_chunk(&mut self, raw_data: String) -> Result<ProcessedOutput, Error> {
         // OSC-777 notify signals must be scanned on the raw (pre-strip) stream —
@@ -135,7 +133,6 @@ impl AgentOutputStream {
         }
 
         Ok(ProcessedOutput {
-            clean_text: clean,
             status,
             current_step,
             session_id,

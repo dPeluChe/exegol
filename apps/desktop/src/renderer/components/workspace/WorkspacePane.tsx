@@ -318,9 +318,8 @@ export function WorkspacePane({ paneId, tabId }: WorkspacePaneProps) {
   const { projectId: paneProjectId } = usePaneProject();
   const pane = useWorkspaceStore((s) => selectPanesOf(paneProjectId)(s)[paneId]);
   const setFocusedPane = useWorkspaceStore((s) => s.setFocusedPane);
-  const focusedPaneId = useWorkspaceStore((s) => s.focusedPaneId);
+  const isFocused = useWorkspaceStore((s) => s.focusedPaneId === paneId);
   const isFloating = useWorkspaceStore((s) => !!s.floatingPanes[paneId]);
-  const isFocused = focusedPaneId === paneId;
   const { dropSide, dropHandlers } = usePaneDropTarget(tabId, paneId);
 
   // Check if this pane is inside a split (has siblings) — enables drag-out

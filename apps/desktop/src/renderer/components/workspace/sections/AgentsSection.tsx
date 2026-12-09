@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { ProjectScope, TabShown } from "../../../contexts/ProjectScope";
+import { ProjectScope, Shown } from "../../../contexts/ProjectScope";
 import { useMountEffect } from "../../../hooks/use-mount-effect";
 import { dispatchRefitTerminals } from "../../../lib/dispatch-refit";
 import {
@@ -41,9 +41,9 @@ function AllTabsLayout({ projectId, shown }: { projectId: string; shown: boolean
           key={tab.id}
           className={tab.id === activeTabId ? "h-full" : "invisible absolute inset-0"}
         >
-          <TabShown shown={tab.id === activeTabId}>
+          <Shown shown={tab.id === activeTabId}>
             <WorkspaceLayout layout={tab.layout} tabId={tab.id} />
-          </TabShown>
+          </Shown>
         </div>
       ))}
     </>

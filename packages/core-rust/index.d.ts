@@ -13,7 +13,7 @@ export declare class AgentOutputStream {
   constructor(cliType: string, resumeCommandPattern: string)
   /**
    * Process a chunk of raw PTY output.
-   * Returns cleaned text + optional status update.
+   * Returns the status, step, signals and reports it found.
    */
   processChunk(rawData: string): ProcessedOutput
   /** Reset the buffer (e.g., on agent restart). */
@@ -217,8 +217,6 @@ export declare function prepareTurnSnapshot(repoPath: string): PreparedTurnSnaps
 
 /** Result of processing a chunk of PTY output. */
 export interface ProcessedOutput {
-  /** Cleaned lines (ANSI stripped, CR removed) — for scrollback storage. */
-  cleanText: string
   /** Status update if a meaningful pattern was detected. */
   status?: string
   /** Current step/tool being executed. */

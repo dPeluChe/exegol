@@ -30,18 +30,20 @@ export function ProjectScope({
   return <ProjectScopeContext.Provider value={value}>{children}</ProjectScopeContext.Provider>;
 }
 
-const TabShownContext = createContext(true);
+const ShownContext = createContext(true);
 
-/** One workspace tab: the inactive ones stay mounted (live terminals) but stop polling */
-export function TabShown({ shown, children }: { shown: boolean; children: React.ReactNode }) {
-  return <TabShownContext.Provider value={shown}>{children}</TabShownContext.Provider>;
+/** A layer kept mounted while out of view (an inactive tab, the Agents area under the Dashboard or
+ *  another section): shown only when every enclosing layer is, so polls stop in any hidden one */
+export function Shown({ shown, children }: { shown: boolean; children: React.ReactNode }) {
+  const parent = useContext(ShownContext);
+  return <ShownContext.Provider value={parent && shown}>{children}</ShownContext.Provider>;
 }
 
-/** Whether a pane's polls should run: its project is shown and its tab is the active one */
+/** Whether a pane's polls should run: its project and every layer around it are shown */
 export function usePanePolling(): boolean {
   const { shown } = usePaneProject();
-  const tabShown = useContext(TabShownContext);
-  return shown && tabShown;
+  const layersShown = useContext(ShownContext);
+  return shown && layersShown;
 }
 
 /** The project of the pane this renders in (its ProjectScope), else the active project */

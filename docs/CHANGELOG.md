@@ -27,10 +27,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Less work in the background: a terminal scrolled or switched out of view stops receiving output after 1.5 s as intended (it stopped at once and paid a full repaint on return); terminal output goes only to the windows showing it, through one listener per window; Git, Oplog and branch polls of the Agents area pause under the Dashboard and the other sections; the stall watch ticks once a second while no Exegol window has the focus; a dictation that timed out no longer keeps the speech model loaded; the voice player releases the audio device when it finishes; focusing a pane re-renders only the two panes that changed
 - The window an agent's checklist or form opens in now moves by its header, opens centered on the screen Exegol is on (where you drag it is kept for that project while Exegol runs), fits its height to what it holds, and says which project asks with its icon, color and name and which session in a pill. Checklist rows are cards with a note button, forms show required fields and keep Send off until they are filled, and Cmd+Enter (Ctrl+Enter off macOS) sends.
 - Sidebar projects: open sessions show as a layout icon and a number with no badge, sessions in a turn as a green activity icon with their count, and a session waiting on you as an orange question icon instead of a dot. Hovering a count lists what it counts: the sessions working or open by name, and each PR or issue with its number and title.
 
 ### Fixed
+- A message that waits for a reply also gives the shell command to answer with (`exegol-agent send --reply-to <id> -- <sender id> -`, the reply on stdin), for a session whose CLI lost its Exegol tools: an Antigravity session resumed after a CLI update said for hours that it could not reply
+- The CLI updates notice no longer comes back while its update runs: once the sessions of the other CLIs restarted, it asked again for the one still updating (Codex), and a second Update and restart opened another terminal running the same install. One update per CLI runs at a time, from the notice or any session's Update; asking again while its terminal is open says so
 - "Launch agent" and "Relaunch connected" keep the terminal's name: once the terminal closes, the session that replaced it takes its name.
 - A CLI typed in a terminal and exited before a restart now comes back at its shell prompt, so "Relaunch connected" shows instead of "Not connected".
 - A session closing in a subfolder no longer deletes the Exegol MCP config of another live session there (a relaunched agy lost its MCP when the terminal it replaced closed).

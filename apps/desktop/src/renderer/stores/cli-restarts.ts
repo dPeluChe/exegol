@@ -14,7 +14,7 @@ export interface UpdateRun {
 
 /** No newer version 10 min after the start, or 30 s after the update's shell ended (the last
  *  version check runs meanwhile): the update did not install one */
-const UPDATE_MAX_MS = 10 * 60 * 1000;
+export const UPDATE_MAX_MS = 10 * 60 * 1000;
 const AFTER_SHELL_MS = 30_000;
 
 export function updateGaveUp(run: UpdateRun | undefined, now: number): boolean {

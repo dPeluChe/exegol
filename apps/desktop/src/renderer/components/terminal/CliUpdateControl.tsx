@@ -149,8 +149,7 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
             withScope(`Update to ${status.latest}?`, true, (all) =>
               updateAndRestart(
                 agent.projectId,
-                [cmd],
-                all ? liveSessionsOf(agent.cliType) : [agentId],
+                [{ command: cmd, agentIds: all ? liveSessionsOf(agent.cliType) : [agentId] }],
                 agentId,
               ).catch((err) => console.error("[CliUpdate] Update failed to start:", err)),
             );

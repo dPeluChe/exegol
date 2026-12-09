@@ -1,5 +1,6 @@
 import React, { lazy, Suspense } from "react";
 import { useProjectContext } from "../../contexts/ProjectContext";
+import { Shown } from "../../contexts/ProjectScope";
 import { useSettings } from "../../hooks/use-trpc";
 import { PerfRegion } from "../../lib/perf-monitor";
 import { shortcutsWith } from "../../lib/shortcuts";
@@ -142,7 +143,9 @@ function SectionArea({
       {projectId && (
         <div className={isAgents ? "absolute inset-0" : "invisible absolute inset-0"}>
           <PerfRegion id="agents">
-            <AgentsSection />
+            <Shown shown={isAgents}>
+              <AgentsSection />
+            </Shown>
           </PerfRegion>
         </div>
       )}
