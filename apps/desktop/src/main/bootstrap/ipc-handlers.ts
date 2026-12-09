@@ -5,7 +5,7 @@ import { app, clipboard, dialog, ipcMain, webContents } from "electron";
 import { getAgentManager } from "../agents/manager";
 import { isHostedWebview } from "../browser/pane-registry";
 import { savePaneScreenshot } from "../browser/screenshot";
-import { broadcast } from "../lib/event-bus";
+import { sendToWindows } from "../lib/event-bus";
 import { suppressedNote } from "../lib/log-limiter";
 import { logger } from "../lib/logger";
 import { checkForUpdatesManual, installUpdate } from "../system/auto-updater";
@@ -146,7 +146,7 @@ export function registerIpcHandlers(): void {
       }
       // A view's first report comes from a mount that fetched its own snapshot:
       // repainting it again would serialize and paint the screen twice
-      if (!visible || !consumeMissedOutput(agentId) || fresh) return;
+      if (!visible || !consumeMissedOutput(agentId, viewerId) || fresh) return;
       await whenSessionReady(agentId);
       // The gate is open already: output during the wait reaches the view AND is in this
       // snapshot (taken once parsed), so the reset below repaints it instead of losing it
@@ -156,7 +156,8 @@ export function registerIpcHandlers(): void {
       // ORDERED with live output. Returning it raced: bytes arriving between the
       // gate opening and the reply landing were applied, then wiped by the
       // renderer's reset. RIS (ESC c) makes the reset part of the same stream.
-      broadcast("terminal:data", agentId, `\x1bc${snapshot.data}`, snapshot.seq);
+      // Only the window that missed output: another one showing the session has it all
+      sendToWindows([viewerId], "terminal:data", agentId, `\x1bc${snapshot.data}`, snapshot.seq);
     },
   );
 

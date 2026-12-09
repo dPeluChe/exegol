@@ -10,7 +10,7 @@ describe("keyedChannel", () => {
     const off = vi.fn(() => {
       held.listener = undefined;
     });
-    const subscribe = keyedChannel(on, off);
+    const subscribe = keyedChannel("terminal:data", { on, off });
     const a = vi.fn();
     const b = vi.fn();
     const stopA = subscribe("a", a);
@@ -28,5 +28,21 @@ describe("keyedChannel", () => {
     expect(off).toHaveBeenCalledTimes(1);
     subscribe("a", a);
     expect(on).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the same callback subscribed twice until both unsubscribe", () => {
+    const held: { listener?: (event: unknown, ...args: unknown[]) => void } = {};
+    const subscribe = keyedChannel("terminal:data", {
+      on: (l) => {
+        held.listener = l;
+      },
+      off: () => {},
+    });
+    const cb = vi.fn();
+    const first = subscribe("a", cb);
+    subscribe("a", cb);
+    first();
+    held.listener?.({}, "a", "x");
+    expect(cb).toHaveBeenCalledTimes(1);
   });
 });

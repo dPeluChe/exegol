@@ -2,14 +2,8 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { keyedChannel } from "./keyed-channel";
 import { listen, makeDenialError, safe, trpcAllowed } from "./safe-ipc";
 
-const terminalData = keyedChannel(
-  (l) => safe.on("terminal:data", l as never),
-  (l) => safe.off("terminal:data", l as never),
-);
-const terminalResized = keyedChannel(
-  (l) => safe.on("terminal:resized", l as never),
-  (l) => safe.off("terminal:resized", l as never),
-);
+const terminalData = keyedChannel("terminal:data");
+const terminalResized = keyedChannel("terminal:resized");
 
 contextBridge.exposeInMainWorld("api", {
   /** Absolute path of a file dropped from Finder (File.path was removed in Electron 32) */

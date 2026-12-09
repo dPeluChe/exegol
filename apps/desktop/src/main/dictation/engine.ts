@@ -66,10 +66,21 @@ function send(message: EngineRequest): void {
   child?.postMessage(message);
 }
 
-function waiter<T>(ms: number, what: string, done: (w: Waiter<T>) => void): Promise<T> {
+/** `forget` runs on a timeout: a timed-out waiter must leave the slot it registered in (a stale
+ *  entry in `finals` kept the model loaded, since the idle unload waits for none) */
+function waiter<T>(
+  ms: number,
+  what: string,
+  done: (w: Waiter<T>) => void,
+  forget: (w: Waiter<T>) => void,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
-    done({
+    let w: Waiter<T>;
+    const timer = setTimeout(() => {
+      forget(w);
+      reject(new Error(`${what} timed out`));
+    }, ms);
+    w = {
       resolve: (v) => {
         clearTimeout(timer);
         resolve(v);
@@ -79,7 +90,8 @@ function waiter<T>(ms: number, what: string, done: (w: Waiter<T>) => void): Prom
         reject(e);
       },
       timer,
-    });
+    };
+    done(w);
   });
 }
 
@@ -232,9 +244,16 @@ export function ensureModel(want: Wanted): Promise<void> {
   loadStartedAt = Date.now();
   coldStart.loadMs = null;
   loadWaiter?.reject(new Error("another model was picked"));
-  loadPromise = waiter<void>(LOAD_TIMEOUT_MS, "loading the model", (w) => {
-    loadWaiter = w;
-  });
+  loadPromise = waiter<void>(
+    LOAD_TIMEOUT_MS,
+    "loading the model",
+    (w) => {
+      loadWaiter = w;
+    },
+    (w) => {
+      if (loadWaiter === w) loadWaiter = null;
+    },
+  );
   loadPromise.catch(() => {});
   send({ type: "load", modelId: id, key, spec });
   return loadPromise;
@@ -256,17 +275,18 @@ export async function finishSession(sessionId: string): Promise<Final & { decode
   touch();
   if (!child) throw new Error("the speech engine is not running");
   const stoppedAt = Date.now();
-  let mine: Waiter<Final> | undefined;
-  const done = waiter<Final>(DECODE_TIMEOUT_MS, "transcribing", (w) => {
-    mine = w;
-    finals.set(sessionId, w);
-  });
+  const done = waiter<Final>(
+    DECODE_TIMEOUT_MS,
+    "transcribing",
+    (w) => finals.set(sessionId, w),
+    (w) => {
+      if (finals.get(sessionId) === w) finals.delete(sessionId);
+    },
+  );
   send({ type: "finish", sessionId });
   try {
     return { ...(await done), decodeMs: Date.now() - stoppedAt };
   } finally {
-    // A timed-out wait stayed in `finals`, and the idle unload only runs with none left
-    if (finals.get(sessionId) === mine) finals.delete(sessionId);
     touch();
   }
 }
