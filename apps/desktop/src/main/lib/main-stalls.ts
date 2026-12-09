@@ -4,6 +4,8 @@ import { logger } from "./logger";
 // stretch of each `trackTask` call) apart from the async tasks only waiting then (candidates).
 
 const TICK_MS = 50;
+/** No window focused: 1 s ticks (laptop wakeups); tracked stretches over 100 ms still log */
+const IDLE_TICK_MS = 1_000;
 export const STALL_MS = 100;
 /** Longer is a machine asleep or a debugger pause: the health watch already reports real ones */
 const IGNORE_OVER_MS = 10_000;
@@ -23,6 +25,7 @@ let next = 0;
 /** The longest tracked stretch of 100 ms since the last tick, kept apart: the ring may rotate it out */
 let longest: Run | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+let tickMs = TICK_MS;
 let lastLogAt = -Infinity;
 let held = { count: 0, worstMs: 0 };
 
@@ -95,7 +98,7 @@ export function stallLine(blockMs: number, b: Blame, suppressed: typeof held): s
 /** The tick came late, or a tracked stretch ran long between two ticks */
 function tick(last: number): void {
   const now = performance.now();
-  const lateMs = now - last - TICK_MS;
+  const lateMs = now - last - tickMs;
   const long = longest;
   longest = null;
   if (lateMs > IGNORE_OVER_MS || (lateMs < STALL_MS && !long)) return;
@@ -118,6 +121,17 @@ export function startStallWatch(): void {
   timer = setInterval(() => {
     tick(last);
     last = performance.now();
-  }, TICK_MS);
+  }, tickMs);
   timer.unref?.();
+}
+
+/** Ticks every 50 ms while a window has the focus, else every second */
+export function setStallWatchPace(focused: boolean): void {
+  const next = focused ? TICK_MS : IDLE_TICK_MS;
+  if (next === tickMs) return;
+  tickMs = next;
+  if (!timer) return;
+  clearInterval(timer);
+  timer = null;
+  startStallWatch();
 }

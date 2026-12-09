@@ -61,7 +61,11 @@ function finish(next = false): void {
   const up = next ? waiting.shift() : undefined;
   if (!next) waiting = [];
   if (up) void start(up);
-  else emit();
+  else {
+    // An idle running context keeps the audio device awake; enqueue resumes it
+    void ctx?.suspend();
+    emit();
+  }
 }
 
 function enqueue(event: SpeechAudioEvent): void {

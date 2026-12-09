@@ -5,6 +5,7 @@ import { app, BrowserWindow, screen } from "electron";
 import windowStateKeeper from "electron-window-state";
 import { z } from "zod";
 import { logger } from "../lib/logger";
+import { setStallWatchPace } from "../lib/main-stalls";
 import { parseJson } from "../lib/parse-json";
 import { fitSavedWindow } from "../lib/window-fit";
 import { noteFirstPaint } from "../system/update-health";
@@ -20,12 +21,13 @@ export { getMainWindow };
 
 let focusRelayInstalled = false;
 
-/** The app's focus for the main window's polls (TanStack focusManager): any Exegol window
- *  counts, so Settings or a PiP window does not pause the panes still on screen */
+/** The app's focus for the main window's polls (TanStack focusManager) and the stall watch's pace:
+ *  any Exegol window counts, so Settings or a PiP window does not pause the panes still on screen */
 function installFocusRelay(): void {
   if (focusRelayInstalled) return;
   focusRelayInstalled = true;
   const send = (focused: boolean) => {
+    setStallWatchPace(focused);
     const win = getMainWindow();
     if (win && !win.isDestroyed()) win.webContents.send("window:focus-changed", focused);
   };

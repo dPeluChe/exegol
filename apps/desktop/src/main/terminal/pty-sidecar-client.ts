@@ -8,7 +8,6 @@ import { trackTask } from "../lib/main-stalls";
 import {
   type JsonRpcMessage,
   type JsonRpcResponse,
-  makeRequest,
   type PingResult,
   RING_BUFFER_CAPACITY,
   type SessionCreateParams,
@@ -224,11 +223,9 @@ export class SidecarClient {
           reject(e);
         },
       });
-      const msg = makeRequest(method, params);
-      const parsed = JSON.parse(msg.trim());
-      parsed.id = id;
       try {
-        this.socket.write(`${JSON.stringify(parsed)}\n`);
+        // One stringify with this client's id (makeRequest numbered its own: parse + restringify)
+        this.socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
       } catch (err) {
         clearTimeout(timer);
         this.pendingRequests.delete(id);

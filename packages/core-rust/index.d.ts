@@ -217,8 +217,6 @@ export declare function prepareTurnSnapshot(repoPath: string): PreparedTurnSnaps
 
 /** Result of processing a chunk of PTY output. */
 export interface ProcessedOutput {
-  /** Cleaned lines (ANSI stripped, CR removed) — for scrollback storage. */
-  cleanText: string
   /** Status update if a meaningful pattern was detected. */
   status?: string
   /** Current step/tool being executed. */
