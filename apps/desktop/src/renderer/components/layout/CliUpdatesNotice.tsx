@@ -49,13 +49,25 @@ export function cliUpdateRows(
     .filter((r) => (r.status.updateAvailable && r.status.updateCommand) || r.behind.length > 0);
 }
 
-/** The versions this notice was dismissed for: it comes back only for newer ones. Not the
- *  session count: restarting one session from its pane changed it and reopened the notice */
-export const rowsKey = (rows: Pick<Row, "status">[]) =>
-  rows
-    .map((r) => `${r.status.cliType}@${r.status.latest ?? r.status.installed}`)
-    .sort()
-    .join(",");
+const rowKey = (r: Pick<Row, "status">) =>
+  `${r.status.cliType}@${r.status.latest ?? r.status.installed}`;
+
+/** What closing the notice remembers, per version and not per session count (restarting one
+ *  session from its pane must not reopen it): each CLI's last dismissed version, these rows over the
+ *  earlier ones, so a CLI that left the list and came back on that version stays closed */
+export function dismissedAfter(dismissed: string | null, rows: Pick<Row, "status">[]): string {
+  const byCli = new Map<string, string>();
+  for (const k of dismissed?.split(",") ?? []) if (k) byCli.set(k.split("@")[0] ?? k, k);
+  for (const r of rows) byCli.set(r.status.cliType, rowKey(r));
+  return [...byCli.values()].sort().join(",");
+}
+
+/** Open only for a CLI version not dismissed yet: once its other rows' sessions restart, what
+ *  is left must not ask again for an update already running */
+export function noticeOpen(rows: Pick<Row, "status">[], dismissed: string | null): boolean {
+  const seen = new Set(dismissed?.split(",") ?? []);
+  return rows.some((r) => !seen.has(rowKey(r)));
+}
 
 function readDismissed(): string | null {
   try {
@@ -74,14 +86,14 @@ export function CliUpdatesNotice() {
   const providers = useEnabledProviders();
   const nameOf = (cliType: string) => providers.find((p) => p.id === cliType)?.name ?? cliType;
   const rows = cliUpdateRows(statuses, Object.values(agents));
-  const key = rowsKey(rows);
   const [closedKey, setClosedKey] = useState<string | null>(readDismissed);
-  const open = rows.length > 0 && key !== closedKey;
+  const open = noticeOpen(rows, closedKey);
 
   const close = () => {
-    setClosedKey(key);
+    const next = dismissedAfter(closedKey, rows);
+    setClosedKey(next);
     try {
-      localStorage.setItem(DISMISSED_KEY, key);
+      localStorage.setItem(DISMISSED_KEY, next);
     } catch {
       /* the notice just comes back next launch */
     }
@@ -99,8 +111,10 @@ export function CliUpdatesNotice() {
       if (projectId) {
         updateAndRestart(
           projectId,
-          toUpdate.map((r) => r.status.updateCommand ?? ""),
-          toUpdate.flatMap((r) => r.sessions.filter((id) => !behind.includes(id))),
+          toUpdate.map((r) => ({
+            command: r.status.updateCommand ?? "",
+            agentIds: r.sessions.filter((id) => !behind.includes(id)),
+          })),
         ).catch((err) => console.error("[CliUpdates] Update failed to start:", err));
       }
     }
