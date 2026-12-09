@@ -111,8 +111,10 @@ export function CliUpdatesNotice() {
       if (projectId) {
         updateAndRestart(
           projectId,
-          toUpdate.map((r) => r.status.updateCommand ?? ""),
-          toUpdate.flatMap((r) => r.sessions.filter((id) => !behind.includes(id))),
+          toUpdate.map((r) => ({
+            command: r.status.updateCommand ?? "",
+            agentIds: r.sessions.filter((id) => !behind.includes(id)),
+          })),
         ).catch((err) => console.error("[CliUpdates] Update failed to start:", err));
       }
     }

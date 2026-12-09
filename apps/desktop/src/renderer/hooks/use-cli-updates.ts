@@ -22,7 +22,12 @@ import {
   useAgentStore,
 } from "../stores/agents";
 import { useAppStore } from "../stores/app";
-import { restartOrder, updateGaveUp, useCliRestartStore } from "../stores/cli-restarts";
+import {
+  restartOrder,
+  UPDATE_MAX_MS,
+  updateGaveUp,
+  useCliRestartStore,
+} from "../stores/cli-restarts";
 import { useCliSelfUpdateStore } from "../stores/cli-self-updates";
 import { toastError, useToastStore } from "../stores/toasts";
 import { selectFocusedAgentId, useWorkspaceStore } from "../stores/workspace";
@@ -64,63 +69,101 @@ export function useCliUpdates(): Map<string, CliUpdateStatus> {
   return useMemo(() => new Map((data ?? []).map((s) => [s.cliType, s])), [data]);
 }
 
+/** One CLI's update: its command and the sessions to restart onto it */
+export interface CliUpdateRun {
+  command: string;
+  agentIds: string[];
+}
+
 /** Run the update commands in one visible shell and restart these sessions once the new version
  *  is installed and each is free. `;` so one failed update does not skip the others. From a
  *  session's toolbar (`sourceId`) the shell is beside it, or its own shell when its CLI was typed
- *  there and exited; else a new tab */
+ *  there and exited; else a new tab. A command already installing only gains these sessions */
 export async function updateAndRestart(
   projectId: string,
-  commands: string[],
-  agentIds: string[],
+  runs: CliUpdateRun[],
   sourceId?: string,
 ): Promise<void> {
   const agents = useAgentStore.getState().agents;
-  // A CLI typed in a shell restarts by Continue there: Suspend + Resume would replace the shell
-  const restartIds = agentIds.filter((id) => !agents[id]?.launchedInShell);
   const restarts = useCliRestartStore.getState();
-  for (const id of restartIds) restarts.request(id, "update");
-  restarts.watchUpdate(restartIds, null);
+  const fresh: CliUpdateRun[] = [];
+  for (const run of runs) {
+    // A CLI typed in a shell restarts by Continue there: Suspend + Resume would replace the shell
+    const ids = run.agentIds.filter((id) => !agents[id]?.launchedInShell);
+    const busy = installRunning(run.command, agents);
+    if (!busy) {
+      fresh.push({ command: run.command, agentIds: ids });
+      continue;
+    }
+    const joining = ids.filter((id) => !busy.agentIds.has(id));
+    for (const id of joining) {
+      busy.agentIds.add(id);
+      restarts.request(id, "update");
+    }
+    restarts.watchUpdate(joining, busy.shellId);
+  }
   showProject(projectId);
-  const fresh = [...new Set(commands)].filter((c) => !installRunning(c, agents));
   if (fresh.length === 0) {
     useToastStore.getState().addToast({
       type: "info",
-      title: "That update is already running in a terminal: run it again there, or close it first",
+      title: "That update is already running in a terminal: its sessions restart once it is done",
     });
     return;
   }
-  const cmd = fresh.join(" ; ");
+  const commands = [...new Set(fresh.map((r) => r.command))];
+  const install: Install = {
+    shellId: null,
+    since: Date.now(),
+    agentIds: new Set(fresh.flatMap((r) => r.agentIds)),
+  };
+  // Taken before the shell exists: a second click while it spawns finds it busy
+  for (const c of commands) installs.set(c, install);
+  for (const id of install.agentIds) restarts.request(id, "update");
+  restarts.watchUpdate([...install.agentIds], null);
+  const cmd = commands.join(" ; ");
   const source = sourceId ? agents[sourceId] : undefined;
   if (source?.launchedInShell && source.status === "idle") {
+    install.shellId = source.id;
     window.api.terminal.write(source.id, `${cmd}\n`);
     return;
   }
-  // Taken before the shell exists: a second click while it spawns finds it busy
-  for (const c of fresh) installs.set(c, null);
   const at = source?.projectId === projectId ? findAgentPane(source.id, projectId) : null;
-  const shellId = await (at
+  install.shellId = await (at
     ? runCommandBeside(projectId, at.tabId, at.paneId, cmd)
     : runCommandInNewTab(projectId, cmd)
   ).catch((err: unknown) => {
-    for (const c of fresh) installs.delete(c);
+    for (const c of commands) installs.delete(c);
     throw err;
   });
-  for (const c of fresh) installs.set(c, shellId);
-  restarts.watchUpdate(restartIds, shellId);
+  // Sessions that joined while it spawned are in the set too
+  restarts.watchUpdate([...install.agentIds], install.shellId);
 }
 
-/** Update command to the shell running it (null while that shell spawns): one install per CLI
- *  whichever path asks, the notice or any session's toolbar */
-const installs = new Map<string, string | null>();
+interface Install {
+  /** null while the shell spawns */
+  shellId: string | null;
+  since: number;
+  agentIds: Set<string>;
+}
 
-/** Busy while its shell spawns or lives */
-export function installRunning(cmd: string, agents: Record<string, AgentState>): boolean {
-  if (!installs.has(cmd)) return false;
-  const shellId = installs.get(cmd);
-  const shell = shellId ? agents[shellId] : undefined;
-  if (shellId === null || (shell && LIVE_STATUSES.has(shell.status))) return true;
+/** Update command to its running install: one per CLI whichever path asks, the notice or any
+ *  session's toolbar. In memory: a reload drops it with the pending restarts it serves */
+const installs = new Map<string, Install>();
+
+/** Busy while its shell spawns or lives, up to the restarts' own 10 min: a typed CLI's shell
+ *  outlives the install */
+export function installRunning(
+  cmd: string,
+  agents: Record<string, AgentState>,
+  now = Date.now(),
+): Install | null {
+  const install = installs.get(cmd);
+  if (!install) return null;
+  const shell = install.shellId ? agents[install.shellId] : undefined;
+  const live = install.shellId === null || (!!shell && LIVE_STATUSES.has(shell.status));
+  if (live && now - install.since < UPDATE_MAX_MS) return install;
   installs.delete(cmd);
-  return false;
+  return null;
 }
 
 function focusedSessionId(): string | null {
