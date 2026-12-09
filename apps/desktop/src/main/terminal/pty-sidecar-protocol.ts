@@ -241,8 +241,8 @@ export interface SessionErrorNotification {
 
 let nextId = 1;
 
-export function makeRequest(method: string, params?: unknown): string {
-  return `${JSON.stringify({ jsonrpc: "2.0", id: nextId++, method, params })}\n`;
+export function makeRequest(method: string, params?: unknown, id: number = nextId++): string {
+  return `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`;
 }
 
 export function makeNotification(method: string, params?: unknown): string {

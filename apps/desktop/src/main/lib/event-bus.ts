@@ -56,3 +56,17 @@ export function broadcast(channel: string, ...args: unknown[]): void {
   noteBroadcast(channel, args);
   getEventBus().broadcast(channel, ...args);
 }
+
+/** Only these windows (webContents ids): output of a session nobody else shows */
+export function sendToWindows(ids: Iterable<number>, channel: string, ...args: unknown[]): void {
+  noteBroadcast(channel, args);
+  try {
+    const { webContents } = require("electron") as typeof import("electron");
+    for (const id of ids) {
+      const wc = webContents.fromId(id);
+      if (wc && !wc.isDestroyed()) wc.send(channel, ...args);
+    }
+  } catch {
+    // Not in Electron environment
+  }
+}

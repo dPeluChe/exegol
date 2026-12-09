@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { app, dialog, globalShortcut, shell } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, shell } from "electron";
 import { stopSweep } from "./agents/agent-message-sweep";
 import { seedAgentLinkCache } from "./agents/agent-messaging";
 import { startCliIdleRestart } from "./agents/cli-idle-restart-sweep";
@@ -38,7 +38,7 @@ import { registerTrpcIpcHandler } from "./ipc/trpc-ipc";
 import { DATA_DIR_OVERRIDE, OWNS_USER_CONFIG } from "./lib/data-dir";
 import { broadcast } from "./lib/event-bus";
 import { flushLogSync, logger, markShutdown, startLogFile } from "./lib/logger";
-import { startStallWatch, trackTask } from "./lib/main-stalls";
+import { setStallWatchPace, startStallWatch, trackTask } from "./lib/main-stalls";
 import { installAgentCli } from "./mcp/agent-cli-install";
 import {
   ensureExegolMcpServerStarted,
@@ -101,6 +101,11 @@ app.whenReady().then(async () => {
   profileStartupIfAsked();
   trackIpcHandlers();
   startStallWatch();
+  app.on("browser-window-focus", () => setStallWatchPace(true));
+  // Blur comes before the next window's focus: decide once both landed
+  app.on("browser-window-blur", () =>
+    setTimeout(() => setStallWatchPace(BrowserWindow.getFocusedWindow() !== null), 0),
+  );
   startMark("appReady");
   checkUpdateHealth();
   // ─── Critical path: everything the window needs before first paint ──

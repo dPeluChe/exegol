@@ -256,13 +256,17 @@ export async function finishSession(sessionId: string): Promise<Final & { decode
   touch();
   if (!child) throw new Error("the speech engine is not running");
   const stoppedAt = Date.now();
+  let mine: Waiter<Final> | undefined;
   const done = waiter<Final>(DECODE_TIMEOUT_MS, "transcribing", (w) => {
+    mine = w;
     finals.set(sessionId, w);
   });
   send({ type: "finish", sessionId });
   try {
     return { ...(await done), decodeMs: Date.now() - stoppedAt };
   } finally {
+    // A timed-out wait stayed in `finals`, and the idle unload only runs with none left
+    if (finals.get(sessionId) === mine) finals.delete(sessionId);
     touch();
   }
 }

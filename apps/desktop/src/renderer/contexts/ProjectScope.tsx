@@ -37,11 +37,19 @@ export function TabShown({ shown, children }: { shown: boolean; children: React.
   return <TabShownContext.Provider value={shown}>{children}</TabShownContext.Provider>;
 }
 
-/** Whether a pane's polls should run: its project is shown and its tab is the active one */
+const AreaShownContext = createContext(true);
+
+/** The Agents area: kept mounted under the Dashboard and the other sections, polling only in view */
+export function AreaShown({ shown, children }: { shown: boolean; children: React.ReactNode }) {
+  return <AreaShownContext.Provider value={shown}>{children}</AreaShownContext.Provider>;
+}
+
+/** Whether a pane's polls should run: the Agents area, its project and its tab are all shown */
 export function usePanePolling(): boolean {
   const { shown } = usePaneProject();
   const tabShown = useContext(TabShownContext);
-  return shown && tabShown;
+  const areaShown = useContext(AreaShownContext);
+  return shown && tabShown && areaShown;
 }
 
 /** The project of the pane this renders in (its ProjectScope), else the active project */

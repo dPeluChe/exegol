@@ -6,6 +6,7 @@ import {
   hasVisibleViewer,
   noteOutputDropped,
   setTerminalViewerVisible,
+  viewerWindows,
 } from "./pty-visibility";
 
 const PANE = 1;
@@ -37,6 +38,18 @@ describe("terminal visibility gate", () => {
     expect(hasVisibleViewer("a")).toBe(true);
     setTerminalViewerVisible("a", FLOATING, false, "view");
     expect(hasVisibleViewer("a")).toBe(false);
+  });
+
+  it("names each window showing the agent once; null when nobody reported", () => {
+    expect(viewerWindows("a")).toBeNull();
+    setTerminalViewerVisible("a", PANE, true, "pane");
+    setTerminalViewerVisible("a", PANE, true, "mirror");
+    setTerminalViewerVisible("a", FLOATING, true, "view");
+    expect(viewerWindows("a")?.sort()).toEqual([PANE, FLOATING]);
+    setTerminalViewerVisible("a", PANE, false, "pane");
+    setTerminalViewerVisible("a", PANE, false, "mirror");
+    setTerminalViewerVisible("a", FLOATING, false, "view");
+    expect(viewerWindows("a")).toEqual([]);
   });
 
   it("tracks two views in the same window separately (pane + Overview mirror)", () => {

@@ -59,6 +59,13 @@ export function hasVisibleViewer(agentId: string): boolean {
   return showing === undefined || showing.size > 0;
 }
 
+/** The windows showing the agent; null when no view ever reported (everyone gets its output) */
+export function viewerWindows(agentId: string): number[] | null {
+  const showing = viewers.get(agentId);
+  if (showing === undefined) return null;
+  return [...new Set([...showing].map((key) => Number(key.slice(0, key.indexOf(":")))))];
+}
+
 /** A view reported it is on screen now (a session never mounted counts as not shown) */
 export function isShownNow(agentId: string): boolean {
   return (viewers.get(agentId)?.size ?? 0) > 0;

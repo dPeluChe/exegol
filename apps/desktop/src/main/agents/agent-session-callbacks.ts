@@ -4,7 +4,7 @@ import { setAgentFinalOutput } from "../db/queries/agent-history";
 import { listLiveAgentFolderRows, liveSiblingOf } from "../db/queries/agent-live";
 import { getAgent, getAgentCwd } from "../db/queries/agents";
 import { releasePaths } from "../db/queries/path-claims";
-import { broadcast } from "../lib/event-bus";
+import { broadcast, sendToWindows } from "../lib/event-bus";
 import { createLogLimiter, suppressedNote } from "../lib/log-limiter";
 import { logger } from "../lib/logger";
 import { removeAgentMcpConfig, removePerAgentMcpConfig } from "../mcp/exegol-mcp-config";
@@ -13,8 +13,8 @@ import { forgetTerminalLogs } from "../terminal/mount-log";
 import { getPtyHost } from "../terminal/pty-host";
 import {
   forgetTerminalViewers,
-  hasVisibleViewer,
   noteOutputDropped,
+  viewerWindows,
 } from "../terminal/pty-visibility";
 import { noteTurnStarted } from "./agent-message-injection";
 import { noteAgentOutput } from "./agent-message-sweep";
@@ -84,7 +84,9 @@ export function createSpawnCallbacks(
       // T178: the renderer only needs bytes it can draw. Everything below this
       // line runs regardless — the model, the parser and the delivery clock
       // must never depend on whether a pane happens to be on screen.
-      if (hasVisibleViewer(agent.id)) broadcast("terminal:data", agent.id, data, seq);
+      const windows = viewerWindows(agent.id);
+      if (windows === null) broadcast("terminal:data", agent.id, data, seq);
+      else if (windows.length > 0) sendToWindows(windows, "terminal:data", agent.id, data, seq);
       else noteOutputDropped(agent.id);
       noteAgentOutput(agent.id);
       noteSessionActivity(agent.id, "output");

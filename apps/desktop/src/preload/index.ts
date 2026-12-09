@@ -1,5 +1,15 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { keyedChannel } from "./keyed-channel";
 import { listen, makeDenialError, safe, trpcAllowed } from "./safe-ipc";
+
+const terminalData = keyedChannel(
+  (l) => safe.on("terminal:data", l as never),
+  (l) => safe.off("terminal:data", l as never),
+);
+const terminalResized = keyedChannel(
+  (l) => safe.on("terminal:resized", l as never),
+  (l) => safe.off("terminal:resized", l as never),
+);
 
 contextBridge.exposeInMainWorld("api", {
   /** Absolute path of a file dropped from Finder (File.path was removed in Electron 32) */
@@ -12,20 +22,8 @@ contextBridge.exposeInMainWorld("api", {
   },
   terminal: {
     /** `seq`: the session's output seq after this chunk (absent when main has none) */
-    onData: (id: string, callback: (data: string, seq?: number) => void) => {
-      const handler = (
-        _event: Electron.IpcRendererEvent,
-        termId: string,
-        data: string,
-        seq?: number,
-      ): void => {
-        if (termId === id) callback(data, seq);
-      };
-      safe.on("terminal:data", handler as never);
-      return () => {
-        safe.off("terminal:data", handler as never);
-      };
-    },
+    onData: (id: string, callback: (data: string, seq?: number) => void) =>
+      terminalData(id, callback as (...args: unknown[]) => void),
     write: (id: string, data: string) => safe.send("terminal:write", id, data),
     resize: (id: string, cols: number, rows: number) =>
       safe.send("terminal:resize", id, cols, rows),
@@ -53,20 +51,8 @@ contextBridge.exposeInMainWorld("api", {
     /** The PTY's current grid (T194 mirrors), null when the session is gone */
     getSize: (id: string): Promise<{ cols: number; rows: number } | null> =>
       safe.invoke("terminal:get-size", id),
-    onResized: (id: string, callback: (cols: number, rows: number) => void) => {
-      const handler = (
-        _event: Electron.IpcRendererEvent,
-        termId: string,
-        cols: number,
-        rows: number,
-      ): void => {
-        if (termId === id) callback(cols, rows);
-      };
-      safe.on("terminal:resized", handler as never);
-      return () => {
-        safe.off("terminal:resized", handler as never);
-      };
-    },
+    onResized: (id: string, callback: (cols: number, rows: number) => void) =>
+      terminalResized(id, callback as (...args: unknown[]) => void),
     /** Save clipboard image as temp file, returns file path or null */
     saveClipboardImage: (): Promise<string | null> => safe.invoke("terminal:save-clipboard-image"),
   },

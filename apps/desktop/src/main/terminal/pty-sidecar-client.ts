@@ -224,11 +224,8 @@ export class SidecarClient {
           reject(e);
         },
       });
-      const msg = makeRequest(method, params);
-      const parsed = JSON.parse(msg.trim());
-      parsed.id = id;
       try {
-        this.socket.write(`${JSON.stringify(parsed)}\n`);
+        this.socket.write(makeRequest(method, params, id));
       } catch (err) {
         clearTimeout(timer);
         this.pendingRequests.delete(id);
