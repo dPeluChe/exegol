@@ -32,6 +32,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A message that waits for a reply also gives the shell command to answer with (`exegol-agent send --reply-to <id> -- <sender id> -`, the reply on stdin), for a session whose CLI lost its Exegol tools: an Antigravity session resumed after a CLI update said for hours that it could not reply
 - The CLI updates notice no longer comes back while its update runs: once the sessions of the other CLIs restarted, it asked again for the one still updating (Codex), and a second Update and restart opened another terminal running the same install. One update per CLI runs at a time, from the notice or any session's Update; asking again while its terminal is open says so
 - A CLI typed in a terminal and exited before a restart now comes back at its shell prompt, so "Relaunch connected" shows instead of "Not connected".
 - A session closing in a subfolder no longer deletes the Exegol MCP config of another live session there (a relaunched agy lost its MCP when the terminal it replaced closed).
