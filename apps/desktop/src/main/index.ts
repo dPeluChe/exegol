@@ -22,6 +22,7 @@ import { createWindow, showMainWindow } from "./bootstrap/window";
 import { migrateBrowserCookies } from "./browser/browser-cookies";
 import { clearBrowserCachesAtStart } from "./browser/cache-at-start";
 import { installAgentBrowser } from "./browser/electron-host";
+import { plainChromeUserAgent } from "./browser/user-agent";
 import { startCommanderFeed } from "./commander/feed-sweep";
 import { closeDatabase, getDb, initializeDatabase } from "./db/client";
 import { getAppSettings } from "./db/queries/settings";
@@ -82,6 +83,8 @@ import { closeSettingsWindow, registerSettingsIpcHandlers } from "./windows/sett
 import { forwardWebviewKeys } from "./windows/webview-keys";
 
 app.setName("Exegol");
+// Every page, browser panes included, presents as the Chrome it runs on
+app.userAgentFallback = plainChromeUserAgent(app.userAgentFallback);
 // T241: a side instance keeps its own userData, so its own DB and single-instance lock
 if (DATA_DIR_OVERRIDE) app.setPath("userData", join(DATA_DIR_OVERRIDE, "userData"));
 // After a GPU crash (moving the window across displays) Chromium may block WebGL for the
