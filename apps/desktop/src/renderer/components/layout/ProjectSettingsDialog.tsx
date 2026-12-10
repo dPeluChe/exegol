@@ -136,7 +136,9 @@ export function ProjectSettingsDialog({
                 <span className="mt-1 block text-[10px] text-text-muted">
                   Gitignored files of the checkout copied into each new agent or pipeline worktree
                   before it starts, never over a file already there. Gitignore syntax, one per line;
-                  !pattern leaves a file out. Empty copies nothing.
+                  !pattern leaves a file out. Empty copies nothing. A dependency folder ending in /
+                  (node_modules/, apps/web/.venv/) is cloned whole, copy-on-write: no extra disk on
+                  APFS, Btrfs or XFS, a few seconds for a large one, skipped elsewhere.
                 </span>
               </label>
             )}
