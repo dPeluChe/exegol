@@ -15,6 +15,8 @@ interface CliEntry {
   /** Its newest release, when the registry numbers match its `--version` (agy, devin, droid,
    *  kiro, goose, grok and cursor have none we can read: they only get "restart to update") */
   latest?: LatestSource;
+  /** Its npm package when `latest` is elsewhere: names a Windows npm shim's copy */
+  npmPackage?: string;
   /** Newer names of its binary (the provider's command is the first): Kilo Code 1.0 ships `kilo` */
   binaryAliases?: string[];
   /** The key that interrupts a turn and returns to the prompt (Steer) */
@@ -98,6 +100,7 @@ export const CLI_CATALOG: Partial<Record<string, CliEntry>> = {
     docs: "https://opencode.ai/docs/",
     // 2.x ships only as GitHub releases: npm `opencode-ai` stopped at 1.x
     latest: { github: "anomalyco/opencode" },
+    npmPackage: "opencode-ai",
     standalone: [".opencode/"],
   },
   // Windows only through WSL

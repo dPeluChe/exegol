@@ -59,8 +59,9 @@ export function classifyInstall(
 }
 
 export const npmPackageOf = (cliType: string): string | null => {
-  const latest = CLI_CATALOG[cliType]?.latest;
-  return latest && "npm" in latest ? latest.npm : null;
+  const entry = CLI_CATALOG[cliType];
+  if (entry?.npmPackage) return entry.npmPackage;
+  return entry?.latest && "npm" in entry.latest ? entry.latest.npm : null;
 };
 
 const q = (p: string) => (/^[\w./~@+-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`);
