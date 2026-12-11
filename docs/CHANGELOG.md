@@ -11,6 +11,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Many terminals printing at once no longer freeze the app for a moment every 5 seconds: their scrollback is saved one terminal at a time
+- Quitting no longer leaves background checks running against a closed database, and an MCP server that fails to start up properly is stopped instead of left running
 - Usage import: the background import every 30 minutes reads only what was added to each Claude Code, Codex and Aider log since the last one, instead of every active transcript from the start (some reach hundreds of MB), and no longer keeps every parsed record of the last 30 days in memory
 - A terminal running a long job (a dev server) no longer makes Exegol read the process list every 3 seconds for as long as it runs, and the first launch no longer stalls up to 5 seconds when a CLI check arrives before the login shell's PATH is read
 - Less redraw work on every session update: Company desks, tab bar tabs, Views cards and the always-mounted command palette no longer re-render for status changes that do not concern them, terminals in hidden tabs no longer refit until shown, and tabs without a browser pane no longer watch their layout for one

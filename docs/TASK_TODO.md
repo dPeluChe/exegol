@@ -576,10 +576,8 @@ A reboot brought back 65 sessions in two minutes: no errors, but the main proces
 
 ### T247 — Performance review phase 2 `added: 2026-12-09`
 **Priority**: P3 | **Effort**: M per item | **Source**: exegolneondev's performance review (phase 1 shipped in #673)
-- Take `SerializeAddon.serialize()` off the synchronous 5 s tick
 - git2 worktree and oplog calls through `async_task`
 - `indexer/search.ts`: full load and the `Buffer.byteOffset` bug
-- Leaks in `PipelineExecutor`, `McpHost`, the MCP shim and teardown
 - Views canvas and list virtualization (`@tanstack/react-virtual`); an `agentId -> paneId` index for Dashboard cards
 - From the architecture deep dive, measure first: renderer-acked flow control and binary framing (sidecar bump), streaming Markdown by blocks, persisting a stopped terminal from main's `HeadlessEmulator` instead of the renderer's serialize. Not recommended now: a native VT engine, `WebContentsView` hibernation, SIGSTOP of idle agents
 

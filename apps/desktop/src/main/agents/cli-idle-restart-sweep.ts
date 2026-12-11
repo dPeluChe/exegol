@@ -5,6 +5,7 @@ import { getAppSettings } from "../db/queries/settings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { knownClaudeServers } from "../mcp/claude-servers";
 import { cliUpdateStatus } from "../system/cli-versions";
 import { listTcpListeners } from "../system/ports";
@@ -187,5 +188,5 @@ export function startCliIdleRestart(db: Database.Database): void {
         busy = false;
       });
   }, SWEEP_MS);
-  timer.unref?.();
+  untilQuit(timer);
 }

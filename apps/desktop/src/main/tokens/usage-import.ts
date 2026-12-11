@@ -4,6 +4,7 @@ import { importScannedTokenUsage } from "../db/queries/token-usage";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { isInside } from "../system/ports";
 import { checkAllBudgets } from "./budget-check";
 import { resetScanProgress, scanAllLogs } from "./log-parser";
@@ -109,6 +110,6 @@ export function scheduleUsageImport(db: Database.Database): void {
         onUsageChanged(db);
       })
       .catch((err) => logger.warn("[TokenUsage] import failed:", err));
-  setTimeout(run, START_DELAY_MS).unref?.();
-  setInterval(run, INTERVAL_MS).unref?.();
+  untilQuit(setTimeout(run, START_DELAY_MS));
+  untilQuit(setInterval(run, INTERVAL_MS));
 }
