@@ -2,7 +2,7 @@ import { fstatSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
-// patches/node-pty@1.1.0.patch: without it every macOS spawn keeps two ptys open for good
+// patches/node-pty@1.1.0.patch: without it every macOS spawn keeps two ptys and a kqueue open for good
 const openPtys = () =>
   readdirSync("/dev/fd").filter((fd) => {
     try {
@@ -12,8 +12,10 @@ const openPtys = () =>
     }
   }).length;
 
+const openFds = () => readdirSync("/dev/fd").length;
+
 describe.runIf(process.platform === "darwin")("node-pty on macOS", () => {
-  it("frees the ptys of sessions that exited", async () => {
+  it("frees the ptys and the exit kqueue of sessions that exited", async () => {
     const require = createRequire(import.meta.url);
     const utils = require("node-pty/lib/utils") as {
       loadNativeModule(name: string): { dir: string };
@@ -27,8 +29,9 @@ describe.runIf(process.platform === "darwin")("node-pty on macOS", () => {
         p.onExit(() => setTimeout(resolve, 300));
       });
     await spawnOnce();
-    const before = openPtys();
+    const before = { ptys: openPtys(), fds: openFds() };
     for (let i = 0; i < 5; i++) await spawnOnce();
-    expect(openPtys() - before).toBe(0);
+    expect(openPtys() - before.ptys).toBe(0);
+    expect(openFds() - before.fds).toBe(0);
   });
 });
