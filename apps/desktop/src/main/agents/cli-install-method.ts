@@ -1,5 +1,5 @@
 import type { CliInstallMethod } from "@exegol/shared";
-import { CLI_CATALOG, cliSetupFor } from "./cli-catalog";
+import { CLI_CATALOG, cliSetupFor, type LatestSource, latestSourceOf } from "./cli-catalog";
 
 export interface ClassifiedInstall {
   method: CliInstallMethod;
@@ -144,4 +144,15 @@ export function selfUpdatedVersion(s: {
   if (s.exitCode !== 0 || !s.recorded || !s.current || s.recorded === s.current) return null;
   if (s.binaryChangedAtMs == null || s.startedAtMs == null) return null;
   return s.binaryChangedAtMs > s.startedAtMs + SELF_UPDATE_MARGIN_MS ? s.current : null;
+}
+
+/** The registry this copy updates from: a package-manager copy can only reach its own package's
+ *  newest (OpenCode on npm stopped at 1.x while its GitHub releases went on) */
+export function latestSourceFor(
+  cliType: string,
+  copy: Pick<ClassifiedInstall, "method" | "pkg"> | null,
+): LatestSource | undefined {
+  if (copy?.pkg && ["npm", "bun", "pnpm", "yarn"].includes(copy.method)) return { npm: copy.pkg };
+  if (copy?.pkg && (copy.method === "pipx" || copy.method === "uv")) return { pypi: copy.pkg };
+  return latestSourceOf(cliType);
 }

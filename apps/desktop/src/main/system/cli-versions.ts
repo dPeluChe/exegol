@@ -10,13 +10,14 @@ import {
 import { net } from "electron";
 import {
   cliSetupFor,
-  latestSourceOf,
+  type LatestSource,
   latestUrl,
   latestVersionOf,
   providerBinaries,
 } from "../agents/cli-catalog";
 import {
   classifyInstall,
+  latestSourceFor,
   uninstallCommandFor,
   updateCommandFor,
 } from "../agents/cli-install-method";
@@ -64,14 +65,17 @@ function runVersion(binPath: string): Promise<string | null> {
 const LATEST_TTL_MS = 6 * 60 * 60 * 1000;
 const latestCache = new Map<string, { at: number; version: string | null }>();
 
-async function fetchLatest(cliType: string): Promise<string | null> {
-  const source = latestSourceOf(cliType);
+async function fetchLatest(
+  cliType: string,
+  source: LatestSource | undefined,
+): Promise<string | null> {
   if (!source) return null;
-  const hit = latestCache.get(cliType);
+  const key = latestUrl(source);
+  const hit = latestCache.get(key);
   if (hit && Date.now() - hit.at < LATEST_TTL_MS) return hit.version;
   let version: string | null = null;
   try {
-    const res = await net.fetch(latestUrl(source), { signal: AbortSignal.timeout(5_000) });
+    const res = await net.fetch(key, { signal: AbortSignal.timeout(5_000) });
     if (res.ok) version = latestVersionOf(source, await res.json());
   } catch (err) {
     // Offline or blocked: no "update available" until the next try
@@ -79,7 +83,7 @@ async function fetchLatest(cliType: string): Promise<string | null> {
       `[CliVersions] Latest ${cliType} unavailable: ${err instanceof Error ? err.message : err}`,
     );
   }
-  latestCache.set(cliType, { at: Date.now(), version });
+  latestCache.set(key, { at: Date.now(), version });
   return version;
 }
 
@@ -183,10 +187,8 @@ async function installedCli(cliType: string) {
 export async function cliUpdateStatus(cliTypes: string[]): Promise<CliUpdateStatus[]> {
   return Promise.all(
     [...new Set(cliTypes)].map(async (cliType) => {
-      const [{ version: installed, installedAt, copy }, latest] = await Promise.all([
-        installedCli(cliType),
-        fetchLatest(cliType),
-      ]);
+      const { version: installed, installedAt, copy } = await installedCli(cliType);
+      const latest = await fetchLatest(cliType, latestSourceFor(cliType, copy));
       const update = copy
         ? updateCommandFor(cliType, copy)
         : { command: cliSetupFor(cliType)?.update ?? null, note: null };
