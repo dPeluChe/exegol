@@ -58,17 +58,29 @@ function fallbackPath(): string {
 }
 
 let resolvedPath: string | null = null;
+let warming: Promise<void> | null = null;
+
+function adoptPath(path: string): void {
+  resolvedPath = path;
+  process.env.PATH = path;
+}
 
 /** Resolve the login-shell PATH off the main thread so the first spawn or Doctor run doesn't block on it. */
 export function warmShellPath(): void {
-  if (process.platform === "win32") return;
-  exec(shellPathCommand(), { timeout: SHELL_PATH_TIMEOUT_MS }, (err, stdout) => {
-    // Overwrites a sync fallback too: the real shell PATH wins whenever it arrives
-    if (!err && stdout.trim()) {
-      resolvedPath = stdout.trim();
-      process.env.PATH = resolvedPath;
-    }
+  if (process.platform === "win32" || resolvedPath || warming) return;
+  warming = new Promise((resolve) => {
+    exec(shellPathCommand(), { timeout: SHELL_PATH_TIMEOUT_MS }, (err, stdout) => {
+      if (!err && stdout.trim()) adoptPath(stdout.trim());
+      else if (!resolvedPath) adoptPath(fallbackPath());
+      warming = null;
+      resolve();
+    });
   });
+}
+
+/** Settles once the warm-up's PATH is in: callers that can wait get the real one, not the fallback */
+export function shellPathReady(): Promise<void> {
+  return warming ?? Promise.resolve();
 }
 
 /** Whether `command` resolves to a file on the login shell's PATH: a stat per PATH dir, no
@@ -130,11 +142,12 @@ export function resolveCommand(command: string): string {
   return COMMAND_ALIASES[command]?.find(commandOnPath) ?? command;
 }
 
-// Adopted into process.env: main's own execs (gh, git, lsof) otherwise get launchd's PATH from Finder
+// Adopted into process.env: main's own execs (gh, git, lsof) otherwise get launchd's PATH from Finder.
+// While the warm-up runs, a sync caller gets the fallback: a second login shell here blocked main up to 5 s
 export function _getFullPath(): string {
-  if (!resolvedPath) {
-    resolvedPath = getShellPath();
-    process.env.PATH = resolvedPath;
-  }
-  return resolvedPath;
+  if (resolvedPath) return resolvedPath;
+  if (warming) return fallbackPath();
+  const path = getShellPath();
+  adoptPath(path);
+  return path;
 }
