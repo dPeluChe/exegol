@@ -1,5 +1,5 @@
 diff --git a/src/unix/pty.cc b/src/unix/pty.cc
-index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..aa216abdee3e35c381f23a3e46a73996923af8ff 100644
+index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..3000510f05fe423cb91ee1d84960e2362caf85b3 100644
 --- a/src/unix/pty.cc
 +++ b/src/unix/pty.cc
 @@ -373,6 +373,7 @@ Napi::Value PtyFork(const Napi::CallbackInfo& info) {
@@ -34,7 +34,7 @@ index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..aa216abdee3e35c381f23a3e46a73996
    size_t count = 0;
  
    for (; count < 3; count++) {
-@@ -704,83 +713,65 @@ pty_posix_spawn(char** argv, char** env,
+@@ -704,83 +713,66 @@ pty_posix_spawn(char** argv, char** env,
                POSIX_SPAWN_SETSIGDEF |
                POSIX_SPAWN_SETSIGMASK |
                POSIX_SPAWN_SETSID;
@@ -74,10 +74,7 @@ index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..aa216abdee3e35c381f23a3e46a73996
 -  if (slave == -1) {
 -    return;
 -  }
-+  if (slave == -1) goto done;
-+  if (termp && tcsetattr(slave, TCSANOW, termp) == -1) goto done;
-+  if (winp && ioctl(slave, TIOCSWINSZ, winp) == -1) goto done;
- 
+-
 -  if (termp) {
 -    res = tcsetattr(slave, TCSANOW, termp);
 -    if (res == -1) {
@@ -94,14 +91,24 @@ index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..aa216abdee3e35c381f23a3e46a73996
 -
 -  posix_spawn_file_actions_t acts;
 -  posix_spawn_file_actions_init(&acts);
+-  posix_spawn_file_actions_adddup2(&acts, slave, STDIN_FILENO);
+-  posix_spawn_file_actions_adddup2(&acts, slave, STDOUT_FILENO);
+-  posix_spawn_file_actions_adddup2(&acts, slave, STDERR_FILENO);
+-  posix_spawn_file_actions_addclose(&acts, slave);
+-  posix_spawn_file_actions_addclose(&acts, *master);
++  if (slave == -1) goto done;
++  if (termp && tcsetattr(slave, TCSANOW, termp) == -1) goto done;
++  if (winp && ioctl(slave, TIOCSWINSZ, winp) == -1) goto done;
++
 +  *err = posix_spawn_file_actions_init(&acts);
 +  if (*err != 0) goto done;
 +  acts_ready = true;
-   posix_spawn_file_actions_adddup2(&acts, slave, STDIN_FILENO);
-   posix_spawn_file_actions_adddup2(&acts, slave, STDOUT_FILENO);
-   posix_spawn_file_actions_adddup2(&acts, slave, STDERR_FILENO);
-   posix_spawn_file_actions_addclose(&acts, slave);
-   posix_spawn_file_actions_addclose(&acts, *master);
++  if ((*err = posix_spawn_file_actions_adddup2(&acts, slave, STDIN_FILENO)) != 0 ||
++      (*err = posix_spawn_file_actions_adddup2(&acts, slave, STDOUT_FILENO)) != 0 ||
++      (*err = posix_spawn_file_actions_adddup2(&acts, slave, STDERR_FILENO)) != 0 ||
++      (*err = posix_spawn_file_actions_addclose(&acts, slave)) != 0 ||
++      (*err = posix_spawn_file_actions_addclose(&acts, *master)) != 0)
++    goto done;
  
 -  posix_spawnattr_t attrs;
 -  posix_spawnattr_init(&attrs);
