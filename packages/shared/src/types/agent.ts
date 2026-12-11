@@ -33,6 +33,8 @@ export const AGENT_STATUSES = [
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
 
 export const RUNNING_STATUSES = new Set<AgentStatus>(["running", "waiting_input"]);
+/** The start of the step a session keeps when a resume of it could not start */
+export const RESUME_FAILED_STEP = "Could not start again: ";
 export const ACTIVE_STATUSES = new Set<AgentStatus>(["running", "spawning", "waiting_input"]);
 /** Non-terminal statuses — an agent that may still hold a PTY (T156). */
 export const LIVE_STATUSES = new Set<AgentStatus>([
