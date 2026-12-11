@@ -64,6 +64,19 @@ describe("scanAllLogs", () => {
     expect((await scanAllLogs(since, home)).entries.map((e) => e.inputTokens)).toEqual([50]);
   });
 
+  it("a same-size rewrite with a new mtime reads the file whole", async () => {
+    const dir = join(home, ".claude", "projects", "p1");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "s.jsonl");
+    const pad = `{"type":"user","message":"${"x".repeat(80)}"}`;
+    writeFileSync(file, `${claudeLine(10, 5)}\n${pad}\n${claudeLine(20, 7)}\n${pad}\n`);
+    utimesSync(file, now - 100, now - 100);
+    (await scanAllLogs(since, home)).commit();
+    // Same length, middle entry edited: both 64-byte prints still match
+    writeFileSync(file, `${claudeLine(10, 5)}\n${pad}\n${claudeLine(30, 7)}\n${pad}\n`);
+    expect((await scanAllLogs(since, home)).entries.map((e) => e.inputTokens)).toEqual([10, 30]);
+  });
+
   it("an unterminated last line is read again once its newline lands", async () => {
     const dir = join(home, ".claude", "projects", "p1");
     mkdirSync(dir, { recursive: true });

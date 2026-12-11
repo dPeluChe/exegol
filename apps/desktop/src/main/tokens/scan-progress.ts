@@ -37,7 +37,7 @@ export function resumeMode(
   if (!prev || prev.dev !== info.dev || prev.ino !== info.ino || info.size < prev.size) {
     return "reset";
   }
-  if (info.size === prev.size && info.mtimeMs === prev.mtimeMs) return "same";
+  if (info.size === prev.size) return info.mtimeMs === prev.mtimeMs ? "same" : "reset";
   return "grown";
 }
 
@@ -64,7 +64,8 @@ export async function filePrints(
   };
 }
 
-/** A rewrite in place (same inode, no shrink) shows as changed bytes before the offset */
+// Heuristic, not a guarantee: a grown file that also had middle bytes rewritten in place,
+// past both 64-byte prints, resumes at the offset. CLI logs are append-only.
 export async function stillAppendOnly(path: string, prev: FileProgress): Promise<boolean> {
   const now = await filePrints(path, prev.offset);
   return now.head === prev.head && now.tail === prev.tail;
