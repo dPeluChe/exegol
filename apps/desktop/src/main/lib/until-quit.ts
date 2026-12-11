@@ -4,10 +4,9 @@ type Timer = ReturnType<typeof setTimeout> | number;
 const timers = new Set<Timer>();
 
 /** Registers a sweep timer (interval or timeout) to be cleared at quit; unref'd, as sweeps never hold the app open */
-export function untilQuit<T extends Timer>(timer: T): T {
+export function untilQuit(timer: Timer): void {
   if (typeof timer === "object") timer.unref?.();
   timers.add(timer);
-  return timer;
 }
 
 export function clearUntilQuit(): void {

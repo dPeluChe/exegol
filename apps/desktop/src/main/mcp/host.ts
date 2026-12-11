@@ -73,19 +73,12 @@ class StdioTransport {
 
     this.process.on("error", (err) => {
       logger.error("[MCP] Process error:", err);
-      for (const pending of this.pendingRequests.values()) {
-        pending.reject(err);
-      }
-      this.pendingRequests.clear();
+      this.rejectAll(err);
     });
 
     this.process.on("exit", (code) => {
       logger.info("[MCP] Process exited:", code);
-      const err = new TransientError(`MCP server exited with code ${code}`, "MCP_DISCONNECT");
-      for (const pending of this.pendingRequests.values()) {
-        pending.reject(err);
-      }
-      this.pendingRequests.clear();
+      this.rejectAll(new TransientError(`MCP server exited with code ${code}`, "MCP_DISCONNECT"));
       this.onDisconnect?.();
     });
   }
@@ -163,13 +156,17 @@ class StdioTransport {
     }
   }
 
+  /** A deliberate stop: no reconnect, and every caller gets its answer (and its timer cleared) */
   stop(): void {
+    this.onDisconnect = null;
     if (this.process) {
       this.process.kill();
       this.process = null;
     }
-    // Rejecting clears each request's 30 s timer; a bare clear() left the callers waiting on it
-    const err = new Error("MCP transport stopped");
+    this.rejectAll(new Error("MCP transport stopped"));
+  }
+
+  private rejectAll(err: Error): void {
     for (const pending of this.pendingRequests.values()) pending.reject(err);
     this.pendingRequests.clear();
   }
@@ -326,7 +323,6 @@ export class McpHost {
       state.error = err instanceof Error ? err.message : String(err);
       logger.error(`[MCP] Failed to connect to ${config.name}:`, err);
       // A server that started but failed the handshake kept running with no one able to use it
-      if (transport instanceof StdioTransport) transport.onDisconnect = null;
       transport.stop();
     }
 
@@ -379,9 +375,6 @@ export class McpHost {
 
     const entry = this.servers.get(serverId);
     if (entry) {
-      if (entry.transport instanceof StdioTransport) {
-        entry.transport.onDisconnect = null;
-      }
       entry.transport.stop();
       this.servers.delete(serverId);
       logger.info(`[MCP] Disconnected from ${entry.state.config.name}`);
