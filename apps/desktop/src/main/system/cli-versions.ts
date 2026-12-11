@@ -8,7 +8,13 @@ import {
   isNewerVersion,
 } from "@exegol/shared";
 import { net } from "electron";
-import { cliSetupFor, latestSourceOf, providerBinaries } from "../agents/cli-catalog";
+import {
+  cliSetupFor,
+  latestSourceOf,
+  latestUrl,
+  latestVersionOf,
+  providerBinaries,
+} from "../agents/cli-catalog";
 import {
   classifyInstall,
   uninstallCommandFor,
@@ -65,15 +71,8 @@ async function fetchLatest(cliType: string): Promise<string | null> {
   if (hit && Date.now() - hit.at < LATEST_TTL_MS) return hit.version;
   let version: string | null = null;
   try {
-    const url =
-      "npm" in source
-        ? `https://registry.npmjs.org/${source.npm}/latest`
-        : `https://pypi.org/pypi/${source.pypi}/json`;
-    const res = await net.fetch(url, { signal: AbortSignal.timeout(5_000) });
-    if (res.ok) {
-      const body = (await res.json()) as { version?: string; info?: { version?: string } };
-      version = ("npm" in source ? body.version : body.info?.version) ?? null;
-    }
+    const res = await net.fetch(latestUrl(source), { signal: AbortSignal.timeout(5_000) });
+    if (res.ok) version = latestVersionOf(source, await res.json());
   } catch (err) {
     // Offline or blocked: no "update available" until the next try
     logger.info(
