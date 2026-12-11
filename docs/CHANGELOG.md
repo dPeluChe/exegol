@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Command Palette: the arrow keys keep the selection in a long list: scrolling the highlighted row into view under a still mouse pointer moved the selection back to the row under it, so only a click worked. The pointer selects again once it really moves
 - macOS: the terminal host no longer keeps an open handle for every session that ended (node-pty's exit watcher), and its log warns when the system's terminals near their limit (80% and 95%), before new ones fail. Terminal host 1.7.4, compatible: it loads on the first launch with no live terminals, or with Restart terminals
 - Less work on the app's main thread: agent hook events, saved terminal history and the disk numbers in Resources are read without blocking it, a slow metrics read no longer overlaps the next one, the updater library loads only in installed builds, and startup no longer rewrites the browser cookie settings every time
 
