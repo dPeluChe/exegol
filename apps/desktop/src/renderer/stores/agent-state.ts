@@ -1,3 +1,4 @@
+import type { SuspendReason } from "@exegol/shared";
 import {
   type Agent,
   type AgentAccessMode,
@@ -124,6 +125,7 @@ export function toAgentState(agent: Agent, overrides?: Partial<AgentState>): Age
     prWatch: agent.prWatch ?? false,
     suspended: agent.suspendedAt != null,
     suspendedAt: agent.suspendedAt ?? null,
+    suspendReason: agent.suspendReason ?? null,
     launchedInShell: agent.launchedInShell ?? false,
     cliVersion: agent.cliVersion ?? null,
     model: agent.model ?? null,
@@ -166,6 +168,7 @@ export interface AgentState {
   suspended?: boolean;
   /** When it was suspended, unix seconds */
   suspendedAt?: number | null;
+  suspendReason?: SuspendReason | null;
   /** Typed in a plain terminal: its CLI can exit back to the shell prompt (Continue) */
   launchedInShell?: boolean;
   /** The CLI version the session started with (a newer install means restart to update) */

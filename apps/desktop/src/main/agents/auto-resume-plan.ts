@@ -63,6 +63,7 @@ export function planLostResume(
     kept.map((k) => k.agentId),
     KEPT_STEP,
     Math.floor(now / 1000),
+    "kept",
   );
   settleLost(keep.map((s) => s.id));
   const agents = resume.flatMap((s) => {
@@ -84,7 +85,7 @@ export function finishAutoResume(
 ): void {
   const count = (o: AutoResumeOutcome["outcome"]) => outcomes.filter((x) => x.outcome === o).length;
   const noPane = outcomes.filter((o) => o.reason === NO_PANE).map((o) => o.id);
-  suspendStoppedAgents(db, noPane, NO_PANE_STEP, Math.floor(now / 1000), "crashed");
+  suspendStoppedAgents(db, noPane, NO_PANE_STEP, Math.floor(now / 1000), "no_pane", "crashed");
   for (const o of outcomes) {
     const folder = takeShellFolder(o.id);
     const notes = [o.reason, o.cliType === "shell" && o.outcome === "resumed" ? folder : undefined]

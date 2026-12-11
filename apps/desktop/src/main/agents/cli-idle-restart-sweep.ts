@@ -171,7 +171,7 @@ export async function suspendForIdleRestart(db: Database.Database, id: string): 
     logger.info(`[CliIdleRestart] ${id} ${row.cliType} -> skipped at suspend (${reason})`);
     return false;
   }
-  setAgentSuspended(db, id, Math.floor(Date.now() / 1000));
+  setAgentSuspended(db, id, Math.floor(Date.now() / 1000), "update");
   await getAgentManager().stop(db, id);
   return true;
 }

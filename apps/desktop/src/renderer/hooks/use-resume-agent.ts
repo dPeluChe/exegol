@@ -242,7 +242,7 @@ function showKept(kept: KeptSession[]): void {
   const store = useAgentStore.getState();
   for (const k of kept) {
     store.updateAgent(k.agentId, { status: "stopped" });
-    markSuspended(k.agentId);
+    markSuspended(k.agentId, true, "kept");
   }
   if (kept.length === 0) return;
   const more = kept.length - KEPT_LINKS;
@@ -333,7 +333,7 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
     if (!autoResumeTakes(agent.id, agent.projectId, new Set(useWatchStore.getState().watched))) {
       // Main suspends it: Resume from the sidebar, not a crash
       useAgentStore.getState().updateAgent(agent.id, { status: "stopped" });
-      markSuspended(agent.id);
+      markSuspended(agent.id, true, "no_pane");
       report("skipped", "no pane");
       return;
     }

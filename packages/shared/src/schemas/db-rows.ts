@@ -83,6 +83,7 @@ export const agentRowSchema = z.object({
   muted: optNum,
   pr_watch: optNum,
   suspended_at: optNum,
+  suspend_reason: z.string().nullable().optional(),
   launched_in_shell: optNum,
   cli_version: optStr,
   model: optStr,

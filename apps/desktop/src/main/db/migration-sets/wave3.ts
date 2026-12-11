@@ -281,4 +281,16 @@ export const wave3Migrations: Migration[] = [
         ON inbox_messages (agent_id, request_fp, created_at) WHERE request_fp IS NOT NULL;
     `,
   },
+  {
+    // Why a session is suspended, shown under its ended pane (SUSPEND_REASONS in shared)
+    id: "w3_051_agent_suspend_reason",
+    // Rows auto-resume left suspended before it carry their reason as the step (KEPT_STEP, NO_PANE_STEP)
+    sql: `
+      ALTER TABLE agents ADD COLUMN suspend_reason TEXT;
+      UPDATE agents SET suspend_reason = 'kept'
+        WHERE suspended_at IS NOT NULL AND current_step = 'Suspended (idle 3+ days)';
+      UPDATE agents SET suspend_reason = 'no_pane'
+        WHERE suspended_at IS NOT NULL AND current_step = 'Suspended (no pane to resume in)';
+    `,
+  },
 ];

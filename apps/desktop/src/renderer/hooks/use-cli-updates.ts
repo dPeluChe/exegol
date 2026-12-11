@@ -272,12 +272,16 @@ export function useCliRestarts(): void {
       void (async () => {
         if (when === "idle") {
           // Main rechecks at the stop itself: the person may have come back since its push
-          markSuspended(agent.id);
+          markSuspended(agent.id, true, "update");
           if (!(await trpcMutate<boolean>("agents.idleRestartSuspend", { id: agent.id }))) {
             markSuspended(agent.id, false);
             return;
           }
-        } else if (LIVE_STATUSES.has(agent.status)) await suspendAgent(agent.id);
+        } else if (LIVE_STATUSES.has(agent.status))
+          await suspendAgent(
+            agent.id,
+            cliRestartNeeded(agent, statuses.get(agent.cliType)) ? "update" : "restart",
+          );
         await resume(agent, pane);
       })()
         .catch(toastError(`${sessionAndProject(agent)} did not restart`))

@@ -1,3 +1,4 @@
+import { RESUME_FAILED_STEP } from "@exegol/shared";
 import { describe, expect, it } from "vitest";
 import {
   endedActions,
@@ -7,6 +8,7 @@ import {
   endedKeysLive,
   folderLabel,
   statusChipText,
+  stepShown,
   suspendedNote,
 } from "./ended-session";
 
@@ -113,12 +115,26 @@ describe("statusChipText", () => {
 });
 
 describe("suspendedNote", () => {
-  it("says when and that the conversation is kept", () => {
+  it("says when, why and that the conversation is kept", () => {
     const at = new Date(2026, 11, 10, 22, 59).getTime() / 1000;
-    expect(suspendedNote(at)).toBe(
-      "Suspended on Dec 10, 22:59 to save resources: the conversation is kept and Resume continues it",
+    expect(suspendedNote(at, "idle")).toBe(
+      "Suspended on Dec 10, 22:59 for inactivity. The conversation is kept: Resume continues it.",
     );
-    expect(suspendedNote(null)).toMatch(/^Suspended to save resources/);
+    expect(suspendedNote(at, "person")).toMatch(/^Suspended on Dec 10, 22:59 by you\./);
+    expect(suspendedNote(null, null)).toMatch(/^Suspended to save resources\./);
+    expect(suspendedNote(at, "restart", "restart")).toBe(
+      "Suspended on Dec 10, 22:59 to restart it. Restart opens it again in the same place.",
+    );
+  });
+});
+
+describe("stepShown", () => {
+  it("a suspended session's note says why, so its step stays out unless a resume failed", () => {
+    const kept = { status: "stopped", suspended: true, currentStep: "Suspended (idle 3+ days)" };
+    expect(stepShown(kept)).toBe(false);
+    expect(stepShown({ ...kept, currentStep: `${RESUME_FAILED_STEP}spawn failed` })).toBe(true);
+    expect(stepShown({ status: "failed", currentStep: "exit 1" })).toBe(true);
+    expect(stepShown({ status: "completed", currentStep: "done" })).toBe(false);
   });
 });
 
