@@ -9,6 +9,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-11 — Terminals stop using up ptys, sessions restart onto updated CLIs, suspended sessions say why
+
 ### Added
 
 - Edit project > Worktrees: a dependency folder ending in `/` (`node_modules/`, `apps/web/.venv/`) in "Copy into new worktrees" is cloned whole into each new worktree with copy-on-write, so a session starts with its dependencies and no extra disk (APFS, Btrfs, XFS; skipped elsewhere)
@@ -32,8 +34,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Less work in the background: a terminal scrolled or switched out of view stops receiving output after 1.5 s as intended (it stopped at once and paid a full repaint on return); terminal output goes only to the windows showing it, through one listener per window; Git, Oplog and branch polls of the Agents area pause under the Dashboard and the other sections; the stall watch ticks once a second while no Exegol window has the focus; a dictation that timed out no longer keeps the speech model loaded; the voice player releases the audio device when it finishes; focusing a pane re-renders only the two panes that changed
 - The window an agent's checklist or form opens in now moves by its header, opens centered on the screen Exegol is on (where you drag it is kept for that project while Exegol runs), fits its height to what it holds, and says which project asks with its icon, color and name and which session in a pill. Checklist rows are cards with a note button, forms show required fields and keep Send off until they are filled, and Cmd+Enter (Ctrl+Enter off macOS) sends.
 - Sidebar projects: open sessions show as a layout icon and a number with no badge, sessions in a turn as a green activity icon with their count, and a session waiting on you as an orange question icon instead of a dot. Hovering a count lists what it counts: the sessions working or open by name, and each PR or issue with its number and title.
+- The pane's right-click menu groups the tabs a pane can move to under one Move to Tab entry, and has Restart Session for a live agent. The restart questions open over the pane being restarted, not in the middle of the window, and leave the other panes usable
+- A session's toolbar shows its git and GitHub in one chip: the branch, uncommitted files and the branch's open PR with its CI state. Its menu holds Watch PR and opens the PR or the repo in a pane or your browser, where Watch PR, the branch and two repo links used to sit apart
 
 ### Fixed
+
 - A suspended session says why under its pane, with the date: for inactivity, to restart (on a newer CLI or because you asked), by you, or left suspended by a terminal restart (idle 3+ days, or no pane to reopen in).
 - OpenCode updates are detected again: 2.x is published only as GitHub releases, and Exegol still compared it with the npm package, which stopped at 1.x, so no update ever showed.
 - Suspended sessions show in the sidebar (the pause count only ever counted live ones) and never as "Needs you"; their pane says when they were suspended and that Resume continues the conversation, and the chip no longer shows the stop's exit code
@@ -45,7 +50,6 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - "Launch agent" and "Relaunch connected" keep the terminal's name: once the terminal closes, the session that replaced it takes its name.
 - A CLI typed in a terminal and exited before a restart now comes back at its shell prompt, so "Relaunch connected" shows instead of "Not connected".
 - A session closing in a subfolder no longer deletes the Exegol MCP config of another live session there (a relaunched agy lost its MCP when the terminal it replaced closed).
-
 - Antigravity sessions resume their own conversation again: agy now prints `agy --conversation=<id>`, which Exegol did not recognize
 - Command Palette: the arrow keys walk the rows in the order shown and Enter runs the one highlighted; before, grouping by category could leave Enter on another command, and scrolling a row into view under a still pointer moved the selection back
 - Idle restart and idle suspend no longer count Claude Code's caffeinate or Devin's and opencode's own helpers (in the exact form each CLI runs them) as work in the terminal.
@@ -59,14 +63,6 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - The git pane's PR read keeps a failure for a minute like an answer, for up to 64 folders, instead of asking GitHub again on every poll; the hourly `[GitHub]` log line says which kinds of gh call made the count
 - A turn's file changes (and the other diff views) name binary files such as images, which showed as empty rows
 - Closing the last Views pane of a project stops its capture pass, instead of letting hidden windows keep loading pages. Moving the pane to another tab or switching projects does not stop it
-
-### Changed
-
-- The pane's right-click menu groups the tabs a pane can move to under one Move to Tab entry, and has Restart Session for a live agent. The restart questions open over the pane being restarted, not in the middle of the window, and leave the other panes usable
-- A session's toolbar shows its git and GitHub in one chip: the branch, uncommitted files and the branch's open PR with its CI state. Its menu holds Watch PR and opens the PR or the repo in a pane or your browser, where Watch PR, the branch and two repo links used to sit apart
-
-### Fixed
-
 - Exegol asks GitHub less: the GitHub menu reads each repo's PRs and issues in one call instead of two, a PR watched by several sessions is read once, and background polls slow down past 80% of your GitHub rate limit and pause past 95% until it resets. Your saved GitHub token still reaches only Exegol's own `gh` calls, never the agents
 - Two agents reviewing each other's work no longer get stopped after 8 messages: the cap on agents waking each other with no word from you now counts only fast chains, more than 6 messages within 15 minutes. A slow review loop, where each side works between messages, goes on
 - Two OpenCode sessions no longer share one identity toward Exegol: OpenCode 2 runs every session's MCP servers and settings from one background service, started with the first session's environment, so the second acted as the first and ignored its own model combination. Exegol now starts OpenCode 2 with its own server (`--standalone`; 1.x has no such service and refuses the flag). Gemini CLI removes any variable with TOKEN in its name before it starts MCP servers, so its sessions fell back to a file shared by the folder; the session's token now also travels under a name it keeps
