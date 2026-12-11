@@ -1,7 +1,7 @@
 import { viewCounts } from "@exegol/shared";
 import { Button } from "@exegol/ui";
 import { LayoutDashboard, Loader2, LogIn, Play, Square, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePanePolling, usePaneProject } from "../../contexts/ProjectScope";
 import { useViewServers, useViews } from "../../hooks/use-views";
 import { splitWithBrowser } from "../../lib/split-terminal";
@@ -74,7 +74,9 @@ function Views({ projectId, paneId }: { projectId: string; paneId: string }) {
     enlarged && enlarged.run === state?.run
       ? views.find((v) => v.path === enlarged.path)
       : undefined;
-  const enlarge = (path: string) => setEnlarged({ path, run: state?.run ?? 0 });
+  // Stable: every memo(ViewCard) takes it
+  const run = state?.run ?? 0;
+  const enlarge = useCallback((path: string) => setEnlarged({ path, run }), [run]);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">

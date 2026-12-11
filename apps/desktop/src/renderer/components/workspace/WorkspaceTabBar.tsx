@@ -196,10 +196,11 @@ export function WorkspaceTabBar() {
     setTimeout(() => inputRef.current?.select(), 0);
   }, []);
 
+  // Agents read at call time: a status push must not hand every memo(WorkspaceTabItem) a new one
   const finishEditing = useCallback(() => {
     const tab = tabs.find((t) => t.id === editingTabId);
     if (tab && editValue.trim() && editValue.trim() !== tab.label) {
-      if (tabNameTaken(editValue, tab.layout, panes, agents)) {
+      if (tabNameTaken(editValue, tab.layout, panes, useAgentStore.getState().agents)) {
         useToastStore.getState().addToast({
           type: "warning",
           title: "A session in this tab has that name",
@@ -208,7 +209,7 @@ export function WorkspaceTabBar() {
       } else renameTab(tab.id, editValue.trim());
     }
     setEditingTabId(null);
-  }, [editingTabId, editValue, renameTab, tabs, panes, agents]);
+  }, [editingTabId, editValue, renameTab, tabs, panes]);
 
   return (
     <div className="flex h-full min-w-0 flex-1 items-center">
