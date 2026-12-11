@@ -12,6 +12,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Usage import: the background import every 30 minutes reads only what was added to each Claude Code, Codex and Aider log since the last one, instead of every active transcript from the start (some reach hundreds of MB), and no longer keeps every parsed record of the last 30 days in memory
+- Command Palette: the arrow keys keep the selection in a long list: scrolling the highlighted row into view under a still mouse pointer moved the selection back to the row under it, so only a click worked. The pointer selects again once it really moves
 - macOS: the terminal host no longer keeps an open handle for every session that ended (node-pty's exit watcher), and its log warns when the system's terminals near their limit (80% and 95%), before new ones fail. Terminal host 1.7.4, compatible: it loads on the first launch with no live terminals, or with Restart terminals
 
 ## [0.6.1] — 2026-12-11 — Terminals stop using up ptys, sessions restart onto updated CLIs, suspended sessions say why
