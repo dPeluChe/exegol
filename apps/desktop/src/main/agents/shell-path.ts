@@ -58,23 +58,49 @@ function fallbackPath(): string {
 }
 
 let resolvedPath: string | null = null;
+let warming: Promise<void> | null = null;
+let fallback: string | null = null;
+
+function adoptPath(path: string): void {
+  resolvedPath = path;
+  process.env.PATH = path;
+  onPathMemo.clear();
+}
 
 /** Resolve the login-shell PATH off the main thread so the first spawn or Doctor run doesn't block on it. */
 export function warmShellPath(): void {
-  if (process.platform === "win32") return;
-  exec(shellPathCommand(), { timeout: SHELL_PATH_TIMEOUT_MS }, (err, stdout) => {
-    // Overwrites a sync fallback too: the real shell PATH wins whenever it arrives
-    if (!err && stdout.trim()) {
-      resolvedPath = stdout.trim();
-      process.env.PATH = resolvedPath;
-    }
+  if (process.platform === "win32" || resolvedPath || warming) return;
+  warming = new Promise((resolve) => {
+    exec(shellPathCommand(), { timeout: SHELL_PATH_TIMEOUT_MS }, (err, stdout) => {
+      if (!err && stdout.trim()) adoptPath(stdout.trim());
+      else adoptPath(fallbackPath());
+      warming = null;
+      resolve();
+    });
   });
 }
 
+/** Settles once the warm-up's PATH is in: callers that can wait get the real one, not the fallback */
+export function shellPathReady(): Promise<void> {
+  return warming ?? Promise.resolve();
+}
+
+const ON_PATH_TTL_MS = 5_000;
+const onPathMemo = new Map<string, { ok: boolean; at: number }>();
+
 /** Whether `command` resolves to a file on the login shell's PATH: a stat per PATH dir, no
- *  process. Spawn launches what this finds, so the launcher's "installed" asks the same thing */
+ *  process. Spawn launches what this finds, so the launcher's "installed" asks the same thing.
+ *  Kept a few seconds per PATH: listings ask for every provider and skill at once */
 export function commandOnPath(command: string): boolean {
-  return findOnPath(command) !== null;
+  const searchPath = _getFullPath();
+  const key = `${searchPath}\0${command}`;
+  const now = Date.now();
+  const hit = onPathMemo.get(key);
+  if (hit && now - hit.at < ON_PATH_TTL_MS) return hit.ok;
+  if (onPathMemo.size > 500) onPathMemo.clear();
+  const ok = findOnPath(command, searchPath) !== null;
+  onPathMemo.set(key, { ok, at: now });
+  return ok;
 }
 
 /** A file that runs: `which` skipped folders and, off Windows, files without the exec bit */
@@ -126,15 +152,21 @@ export const hookShell = () =>
 
 /** The binary to launch for a provider command: itself, or the new name it moved to (kilo) */
 export function resolveCommand(command: string): string {
-  if (commandOnPath(command)) return command;
-  return COMMAND_ALIASES[command]?.find(commandOnPath) ?? command;
+  // Fresh stats, not the listing memo: an update can swap a command for its alias in between
+  const onPath = (c: string) => findOnPath(c) !== null;
+  if (onPath(command)) return command;
+  return COMMAND_ALIASES[command]?.find(onPath) ?? command;
 }
 
-// Adopted into process.env: main's own execs (gh, git, lsof) otherwise get launchd's PATH from Finder
+// Adopted into process.env: main's own execs (gh, git, lsof) otherwise get launchd's PATH from Finder.
+// While the warm-up runs, a sync caller gets the fallback: a second login shell here blocked main up to 5 s
 export function _getFullPath(): string {
-  if (!resolvedPath) {
-    resolvedPath = getShellPath();
-    process.env.PATH = resolvedPath;
+  if (resolvedPath) return resolvedPath;
+  if (warming) {
+    fallback ??= fallbackPath();
+    return fallback;
   }
-  return resolvedPath;
+  const path = getShellPath();
+  adoptPath(path);
+  return path;
 }

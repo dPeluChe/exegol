@@ -1,7 +1,7 @@
 import { MODEL_ID_PATTERN } from "@exegol/shared";
 import { logger } from "../lib/logger";
 import { getProviderRegistry } from "./registry";
-import { _getFullPath, execCli, resolveCommand } from "./shell-path";
+import { _getFullPath, execCli, resolveCommand, shellPathReady } from "./shell-path";
 
 type Parse = (stdout: string) => string[];
 
@@ -57,6 +57,7 @@ export async function listCliModels(cliType: string): Promise<string[]> {
   const hit = cache.get(cliType);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.models;
   let models: string[] = [];
+  await shellPathReady();
   try {
     const out = await run(resolveCommand(provider.command), list.args);
     models = [...new Set(list.parse(out))].filter((m) => MODEL_ID_PATTERN.test(m));
