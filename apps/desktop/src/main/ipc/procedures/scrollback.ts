@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync } from "node:fs";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { app } from "electron";
 import { z } from "zod";
+import { writeFileAtomic } from "../../lib/atomic-write";
 import { isPathInside } from "../../security/path-guard";
 import { getPtyHost } from "../../terminal/pty-host";
 import { publicProcedure, router } from "../trpc";
@@ -73,7 +74,7 @@ export const scrollbackRouter = router({
     .mutation(async ({ input }) => {
       const filePath = getSerializedPath(input.agentId);
       await mkdir(getScrollbackDir(), { recursive: true });
-      await writeFile(filePath, input.content, "utf-8");
+      await writeFileAtomic(filePath, input.content);
       return { success: true };
     }),
 });
