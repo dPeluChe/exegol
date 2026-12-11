@@ -18,12 +18,15 @@ export const DELIVERY: Record<MessageDeliveryState, { label: string; tone: strin
 export const peerName = (agents: Record<string, AgentState>, id: string | null) =>
   id ? (agents[id]?.alias ?? agents[id]?.cliType ?? id.slice(0, 8)) : "Exegol";
 
+// Module-level: an inline select runs again on every render of each caller
+const newestLast = (rows: AgentMessage[]) => [...rows].reverse();
+
 /** Messages this agent sent or received through the Exegol MCP server, newest last */
 export function useAgentMessages(agentId: string) {
   return useQuery({
     queryKey: ["messages", "agent", agentId],
     queryFn: () => trpcInvoke<AgentMessage[]>("messages.list", { agentId, limit: 50 }),
-    select: (rows) => [...rows].reverse(),
+    select: newestLast,
     refetchInterval: 10_000,
   });
 }
