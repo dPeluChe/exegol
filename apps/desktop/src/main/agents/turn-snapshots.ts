@@ -106,7 +106,7 @@ export async function endTurn(agentId: string, projectId: string, provider: stri
     );
     // Forgotten while this ran (evicted after it ended): nothing left to show it on
     if (files.length === 0 || agents.get(agentId) !== entry) return;
-    const snapshotSha = await commitStepSnapshot(
+    const snapshotSha = commitStepSnapshot(
       open.cwd,
       startTree,
       agentId,
@@ -268,8 +268,8 @@ export async function undoLatestTurn(
   }
   if (restored.length === 0) return { projectId, restored, skipped };
 
-  const safetyTree = await prepareStepSnapshot(turn.cwd);
-  const safetySha = await commitStepSnapshot(
+  const safetyTree = prepareStepSnapshot(turn.cwd);
+  const safetySha = commitStepSnapshot(
     turn.cwd,
     safetyTree,
     agentId,

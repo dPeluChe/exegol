@@ -34,6 +34,7 @@ pub fn get_repo_snapshot(repo_path: String) -> Result<RepoSnapshot, Error> {
 
 /// Revert to a specific commit by creating a new commit that restores its tree.
 /// Never force-pushes — creates a new "revert" commit on current branch.
+#[napi]
 pub fn revert_to_snapshot(
   repo_path: String,
   target_sha: String,
@@ -156,6 +157,7 @@ fn update_hidden_ref(repo: &Repository, target: Oid, msg: &str) -> Result<(), Er
 /// `index.add_all`/`update_all` mutate only the in-memory `Index` handle —
 /// the real `.git/index` file is untouched unless `index.write()` is called,
 /// which we deliberately never do here.
+#[napi]
 pub fn prepare_turn_snapshot(repo_path: String) -> Result<PreparedTurnSnapshot, Error> {
   let repo = open_repo(&repo_path)?;
 
@@ -183,6 +185,7 @@ pub fn prepare_turn_snapshot(repo_path: String) -> Result<PreparedTurnSnapshot, 
 /// (`commit_snapshot` half of the unmaterialized pattern) — call this only
 /// when the agent turn actually succeeded; on failure, simply discard the
 /// prepared snapshot and nothing is ever written to the chain.
+#[napi]
 #[allow(clippy::too_many_arguments)]
 pub fn commit_turn_snapshot(
   repo_path: String,
@@ -280,6 +283,7 @@ fn parse_snapshot_message(message: &str) -> (String, String, String, i64, String
 }
 
 /// Walk the hidden oplog chain from its tip, most recent first.
+#[napi]
 pub fn list_oplog_snapshots(repo_path: String, limit: u32) -> Result<Vec<OplogSnapshotInfo>, Error> {
   let repo = open_repo(&repo_path)?;
 
@@ -333,6 +337,7 @@ pub fn list_oplog_snapshots(repo_path: String, limit: u32) -> Result<Vec<OplogSn
 ///    If the original worktree is gone, the snapshot is view-only.
 /// 2. A "PreRestore" snapshot of the CURRENT state (incl. untracked files)
 ///    is committed to the chain first, so restore is itself undoable.
+#[napi]
 pub fn restore_oplog_snapshot(repo_path: String, sha: String) -> Result<String, Error> {
   let repo = open_repo(&repo_path)?;
   let oid =

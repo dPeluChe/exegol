@@ -577,7 +577,7 @@ if (!nativeBinding) {
 
 module.exports = nativeBinding
 module.exports.AgentOutputStream = nativeBinding.AgentOutputStream
-module.exports.commitTurnSnapshotAsync = nativeBinding.commitTurnSnapshotAsync
+module.exports.commitTurnSnapshot = nativeBinding.commitTurnSnapshot
 module.exports.createWorktree = nativeBinding.createWorktree
 module.exports.deleteBranch = nativeBinding.deleteBranch
 module.exports.fsGrepAsync = nativeBinding.fsGrepAsync
@@ -587,13 +587,13 @@ module.exports.getRepoInfo = nativeBinding.getRepoInfo
 module.exports.getRepoSnapshot = nativeBinding.getRepoSnapshot
 module.exports.getWorktreeDiffAsync = nativeBinding.getWorktreeDiffAsync
 module.exports.healthCheck = nativeBinding.healthCheck
-module.exports.listOplogSnapshotsAsync = nativeBinding.listOplogSnapshotsAsync
+module.exports.listOplogSnapshots = nativeBinding.listOplogSnapshots
 module.exports.listWorktrees = nativeBinding.listWorktrees
 module.exports.locationAuthorization = nativeBinding.locationAuthorization
 module.exports.nativeVersion = nativeBinding.nativeVersion
-module.exports.prepareTurnSnapshotAsync = nativeBinding.prepareTurnSnapshotAsync
+module.exports.prepareTurnSnapshot = nativeBinding.prepareTurnSnapshot
 module.exports.removeWorktree = nativeBinding.removeWorktree
-module.exports.restoreOplogSnapshotAsync = nativeBinding.restoreOplogSnapshotAsync
-module.exports.revertToSnapshotAsync = nativeBinding.revertToSnapshotAsync
+module.exports.restoreOplogSnapshot = nativeBinding.restoreOplogSnapshot
+module.exports.revertToSnapshot = nativeBinding.revertToSnapshot
 module.exports.stripAnsi = nativeBinding.stripAnsi
 module.exports.worktreeHasChangesAsync = nativeBinding.worktreeHasChangesAsync

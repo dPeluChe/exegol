@@ -217,7 +217,7 @@ export class PipelineExecutor {
     const updatedResults = [...run.stepResults, stepResult];
     updatePipelineRun(db, runId, { stepResults: updatedResults });
 
-    const snapshotTreeSha = await prepareStepSnapshot(run.worktreePath);
+    const snapshotTreeSha = prepareStepSnapshot(run.worktreePath);
     if (snapshotTreeSha) this.pendingSnapshots.set(agent.id, snapshotTreeSha);
 
     this.attachStepAgent(db, run.id, run.projectId, stepIndex, agent.id, template);

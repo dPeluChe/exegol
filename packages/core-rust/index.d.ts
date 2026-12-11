@@ -26,8 +26,13 @@ export interface AgentSignal {
   event: string
 }
 
-/** r" Commit a prepared tree onto the hidden oplog chain, off the JS thread. */
-export declare function commitTurnSnapshotAsync(repoPath: string, treeSha: string, operation: string, agentId: string, provider: string, turnIndex: number, description: string): Promise<OplogSnapshotInfo>
+/**
+ * Commit a previously prepared tree onto the hidden oplog chain
+ * (`commit_snapshot` half of the unmaterialized pattern) — call this only
+ * when the agent turn actually succeeded; on failure, simply discard the
+ * prepared snapshot and nothing is ever written to the chain.
+ */
+export declare function commitTurnSnapshot(repoPath: string, treeSha: string, operation: string, agentId: string, provider: string, turnIndex: number, description: string): OplogSnapshotInfo
 
 /**
  * Create a new git worktree with a new branch.
@@ -151,8 +156,8 @@ export interface GrepOptions {
 /** Health check function to verify the native module is loaded correctly. */
 export declare function healthCheck(): string
 
-/** r" Turn snapshots on the hidden oplog chain, newest first, read off the JS thread. */
-export declare function listOplogSnapshotsAsync(repoPath: string, limit: number): Promise<Array<OplogSnapshotInfo>>
+/** Walk the hidden oplog chain from its tip, most recent first. */
+export declare function listOplogSnapshots(repoPath: string, limit: number): Array<OplogSnapshotInfo>
 
 /** List all worktrees for a repository. */
 export declare function listWorktrees(repoPath: string): Array<WorktreeInfo>
@@ -204,8 +209,14 @@ export interface PreparedTurnSnapshot {
   parentSha?: string
 }
 
-/** r" Snapshot tree of the working directory (index untouched), built off the JS thread. */
-export declare function prepareTurnSnapshotAsync(repoPath: string): Promise<PreparedTurnSnapshot>
+/**
+ * Build a tree from the current index + worktree without persisting
+ * anything to disk (`prepare_snapshot` half of the unmaterialized pattern).
+ * `index.add_all`/`update_all` mutate only the in-memory `Index` handle —
+ * the real `.git/index` file is untouched unless `index.write()` is called,
+ * which we deliberately never do here.
+ */
+export declare function prepareTurnSnapshot(repoPath: string): PreparedTurnSnapshot
 
 /** Result of processing a chunk of PTY output. */
 export interface ProcessedOutput {
@@ -254,11 +265,26 @@ export interface RepoSnapshot {
   timestamp: number
 }
 
-/** r" Restore a turn snapshot as a new HEAD commit, off the JS thread. */
-export declare function restoreOplogSnapshotAsync(repoPath: string, sha: string): Promise<string>
+/**
+ * Restore working directory + a new HEAD commit to a snapshot's tree.
+ * Reuses the same "never force-push, always create a new commit" semantics
+ * as `revert_to_snapshot` — the snapshot's tree is resolvable by SHA
+ * regardless of hidden-ref reachability once committed to the odb.
+ *
+ * Safety rails (GitButler model):
+ * 1. A snapshot taken in a different worktree is never restored here —
+ *    pipeline-worktree state must not overwrite the user's main checkout.
+ *    If the original worktree is gone, the snapshot is view-only.
+ * 2. A "PreRestore" snapshot of the CURRENT state (incl. untracked files)
+ *    is committed to the chain first, so restore is itself undoable.
+ */
+export declare function restoreOplogSnapshot(repoPath: string, sha: string): string
 
-/** r" Revert to a commit as a new HEAD commit (v1 oplog undo), off the JS thread. */
-export declare function revertToSnapshotAsync(repoPath: string, targetSha: string, removeUntracked?: boolean | undefined | null): Promise<string>
+/**
+ * Revert to a specific commit by creating a new commit that restores its tree.
+ * Never force-pushes — creates a new "revert" commit on current branch.
+ */
+export declare function revertToSnapshot(repoPath: string, targetSha: string, removeUntracked?: boolean | undefined | null): string
 
 /** Limits applied to `fs_search` walks. */
 export interface SearchLimits {
