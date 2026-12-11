@@ -44,8 +44,7 @@ export const skillsRouter = router({
    */
   getContent: publicProcedure
     .input(z.object({ projectPath: z.string().nullable(), skillName: z.string() }))
-    .query(async ({ input }): Promise<string | null> => {
-      await shellPathReady();
+    .query(({ input }): string | null => {
       const skills = discoverSkills(input.projectPath);
       const skill = skills.find((s) => s.name === input.skillName);
       return skill?.content ?? null;

@@ -218,13 +218,13 @@ function checkStaleWorktrees(db: Database.Database): DoctorCheck {
 // ─── Main entry ─────────────────────────────────────────────────────────────
 
 export async function runDoctorChecks(db: Database.Database): Promise<DoctorReport> {
-  await shellPathReady();
+  const ready = shellPathReady();
   const s = getAppSettings(db);
   const ollamaConfig = { url: s.ollamaUrl, model: s.ollamaModel };
   const [cliChecks, gitVersion, ghAvailable, ollama, mcpCheck] = await Promise.all([
-    runCliDetection(),
-    checkGitVersion(),
-    checkCommandAvailable("gh"),
+    ready.then(runCliDetection),
+    ready.then(checkGitVersion),
+    ready.then(() => checkCommandAvailable("gh")),
     checkOllamaStatus(ollamaConfig),
     checkMcpSocket(),
   ]);

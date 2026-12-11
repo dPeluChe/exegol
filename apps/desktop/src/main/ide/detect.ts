@@ -37,11 +37,12 @@ export function detectIdes(fresh = false): Promise<Map<IdeId, IdeLauncher>> {
 }
 
 async function scan(): Promise<Map<IdeId, IdeLauncher>> {
-  await shellPathReady();
+  const ready = shellPathReady();
   const home = homedir();
   const apps = process.platform === "darwin" ? matchBundles(await macApps(home)) : new Map();
   const desktop =
     process.platform === "linux" ? await linuxDesktopLaunchers(home) : new Map<IdeId, string[]>();
+  await ready;
   const found = new Map<IdeId, IdeLauncher>();
   for (const [id, launch] of Object.entries(IDE_LAUNCH) as [IdeId, IdeLaunch][]) {
     // A JetBrains script outlives its IDE (Toolbox leaves it behind), so the app is checked first

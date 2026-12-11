@@ -61,7 +61,7 @@ describe("planShellTransitions", () => {
 });
 
 describe("needsProcessRead", () => {
-  const read = { at: 10_000, ids: new Set(["s1"]), commands: new Map<string, string>() };
+  const read = { at: 10_000, steps: new Map<string, string | null>([["s1", null]]) };
   const noInput = () => undefined;
 
   it("skips a shell at its prompt with no input since the last read", () => {
@@ -79,13 +79,13 @@ describe("needsProcessRead", () => {
     expect(needsProcessRead([shell], read, () => 10_000, 13_000)).toBe(true);
     expect(needsProcessRead([{ ...shell, currentStep: "npm" }], read, noInput, 13_000)).toBe(true);
     expect(needsProcessRead([{ ...shell, id: "s2" }], read, noInput, 13_000)).toBe(true);
-    const ran = { ...read, commands: new Map([["s1", "npm"]]) };
+    const ran = { ...read, steps: new Map([["s1", "npm"]]) };
     expect(needsProcessRead([shell], ran, noInput, 13_000)).toBe(true);
   });
 
   it("leaves a long foreground job read once to the idle pace", () => {
     const dev = { ...shell, currentStep: "pnpm" };
-    const devRead = { ...read, commands: new Map([["s1", "pnpm"]]) };
+    const devRead = { ...read, steps: new Map([["s1", "pnpm"]]) };
     expect(needsProcessRead([dev], devRead, noInput, 13_000)).toBe(false);
     expect(needsProcessRead([dev], devRead, () => 10_000, 13_000)).toBe(true);
   });

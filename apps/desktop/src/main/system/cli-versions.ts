@@ -87,25 +87,15 @@ async function fetchLatest(
   return version;
 }
 
-const INSTALLED_TTL_MS = 5_000;
-let installedCache: { key: string; at: number; ids: Set<string> } | null = null;
-
-/** Providers whose binary is on PATH: the same stat-per-dir check spawn uses, so the launcher and
- *  a launch never disagree. A stat per PATH dir per binary, so kept a few seconds per PATH */
-export function installedProviderIds(): Set<string> {
+/** Providers whose binary is on PATH: the same check spawn uses, so the launcher and a launch
+ *  never disagree */
+export function installedProviderIds(): ReadonlySet<string> {
   const providers = getProviderRegistry()
     .list()
     .filter((p) => p.id !== "shell");
-  const key = [_getFullPath(), ...providers.map((p) => `${p.id}=${p.command}`)].join("\0");
-  const now = Date.now();
-  if (installedCache?.key === key && now - installedCache.at < INSTALLED_TTL_MS) {
-    return new Set(installedCache.ids);
-  }
-  const ids = new Set(
+  return new Set(
     providers.filter((p) => providerBinaries(p.command).some(commandOnPath)).map((p) => p.id),
   );
-  installedCache = { key, at: now, ids };
-  return new Set(ids);
 }
 
 /** Every copy of a provider's CLI on PATH in PATH order (the first runs), each with how it was

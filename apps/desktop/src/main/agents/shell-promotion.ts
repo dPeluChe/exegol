@@ -181,20 +181,13 @@ const HIDDEN_IDLE_READ_MS = 60_000;
 
 export interface ProcessRead {
   at: number;
-  ids: ReadonlySet<string>;
-  /** Each plain shell's foreground command at that read */
-  commands: ReadonlyMap<string, string>;
+  /** Each session seen at that read, with its foreground command */
+  steps: ReadonlyMap<string, string | null>;
 }
 
-const promoted = (s: Pick<TerminalSession, "cliType" | "launchedInShell">) =>
-  s.cliType !== "shell" || s.launchedInShell;
-
 /**
- * Whether a tick needs the process table. A promoted CLI is read every poll: its exit is what
- * stops agent messages from being typed at a bare prompt. A plain shell starts nothing new until
- * input reaches it, so it needs a read only when new, with input since the poll before the last
- * read, or with a foreground command other than at that read (a long job is read once, then
- * left to the idle pace). The extra poll covers a read landing between Enter and the CLI's exec.
+ * A promoted CLI is read every poll: its exit stops agent messages typed at a bare prompt. A
+ * plain shell starts nothing until input reaches it (one poll of slack for Enter before exec).
  */
 export function needsProcessRead(
   sessions: Pick<TerminalSession, "id" | "cliType" | "currentStep" | "launchedInShell">[],
@@ -206,9 +199,9 @@ export function needsProcessRead(
   if (now - lastRead.at >= (hidden ? HIDDEN_IDLE_READ_MS : IDLE_READ_MS)) return true;
   return sessions.some(
     (s) =>
-      promoted(s) ||
-      !lastRead.ids.has(s.id) ||
-      (lastRead.commands.get(s.id) ?? null) !== s.currentStep ||
+      s.cliType !== "shell" ||
+      s.launchedInShell ||
+      lastRead.steps.get(s.id) !== s.currentStep ||
       (inputAt(s.id) ?? 0) >= lastRead.at - POLL_MS,
   );
 }
@@ -236,7 +229,7 @@ export function startShellPromotion(
   }
   let busy = false;
   let lastFailure = "";
-  let lastRead: ProcessRead = { at: 0, ids: new Set(), commands: new Map() };
+  let lastRead: ProcessRead = { at: 0, steps: new Map() };
   const tick = async () => {
     if (busy) return;
     busy = true;
@@ -249,9 +242,7 @@ export function startShellPromotion(
       const maxAgeMs = sharedReadAge(newestInput, now);
       const args: Record<string, string> = {};
       const rows = await readProcessTable({ maxAgeMs });
-      const commands = new Map<string, string>();
-      for (const s of sessions) if (s.currentStep !== null) commands.set(s.id, s.currentStep);
-      lastRead = { at: now - maxAgeMs, ids: new Set(sessions.map((s) => s.id)), commands };
+      lastRead = { at: now - maxAgeMs, steps: new Map(sessions.map((s) => [s.id, s.currentStep])) };
       const found = matchShellClis(sessions, rows, providerCommands(), args);
       const shells = sessions.filter((s) => s.cliType === "shell" && !found[s.id]);
       reportShellCommands(db, shells, foregroundCommands(shells, rows));
