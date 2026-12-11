@@ -160,12 +160,14 @@ export const agentRouter = router({
     .input(z.object({ id: z.string() }))
     .query(({ input }) => getPrWatchStatus(input.id)),
   /** Stop quietly and keep the session for Resume (marked before the stop, so its exit is quiet too) */
-  suspend: publicProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
-    if (!getAgent(ctx.db, input.id)) return null;
-    setAgentSuspended(ctx.db, input.id, Math.floor(Date.now() / 1000));
-    await ctx.agentManager.stop(ctx.db, input.id);
-    return getAgent(ctx.db, input.id);
-  }),
+  suspend: publicProcedure
+    .input(z.object({ id: z.string(), reason: z.enum(["person", "update"]).default("person") }))
+    .mutation(async ({ ctx, input }) => {
+      if (!getAgent(ctx.db, input.id)) return null;
+      setAgentSuspended(ctx.db, input.id, Math.floor(Date.now() / 1000), input.reason);
+      await ctx.agentManager.stop(ctx.db, input.id);
+      return getAgent(ctx.db, input.id);
+    }),
   /** Suspend for an idle restart only if main still finds it free: false leaves it running */
   idleRestartSuspend: publicProcedure
     .input(z.object({ id: z.string().max(128) }))

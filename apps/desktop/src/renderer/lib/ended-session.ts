@@ -1,5 +1,5 @@
-import type { AgentStatus } from "@exegol/shared";
-import { pathBase, samePath } from "@exegol/shared";
+import type { AgentStatus, SuspendReason } from "@exegol/shared";
+import { pathBase, RESUME_FAILED_STEP, samePath } from "@exegol/shared";
 
 /** What an ended session's pane offers; `reopen` is a shell's own Resume */
 export type EndedAction =
@@ -104,10 +104,22 @@ export function statusChipText(
   return exitCode == null ? label : `${label} · exit ${exitCode}`;
 }
 
-/** Under a suspended session: when, and that nothing was lost */
-export function suspendedNote(suspendedAt: number | null | undefined): string {
-  const kept = "the conversation is kept and Resume continues it";
-  if (suspendedAt == null) return `Suspended to save resources: ${kept}`;
+const SUSPEND_WHY: Record<SuspendReason, string> = {
+  idle: "after days with no activity",
+  update: "to restart it on a newer CLI version",
+  person: "by you",
+  kept: "when terminals restarted: idle for 3+ days, so it was not resumed",
+  no_pane: "when terminals restarted: it had no pane to reopen in",
+};
+
+/** Under a suspended session: when, why, and that nothing was lost */
+export function suspendedNote(
+  suspendedAt: number | null | undefined,
+  reason?: SuspendReason | null,
+): string {
+  const kept = "The conversation is kept: Resume continues it.";
+  const why = reason ? SUSPEND_WHY[reason] : "to save resources";
+  if (suspendedAt == null) return `Suspended ${why}. ${kept}`;
   const when = new Date(suspendedAt * 1000).toLocaleString("en-US", {
     month: "short",
     day: "numeric",
@@ -115,7 +127,20 @@ export function suspendedNote(suspendedAt: number | null | undefined): string {
     minute: "2-digit",
     hour12: false,
   });
-  return `Suspended on ${when} to save resources: ${kept}`;
+  return `Suspended on ${when} ${why}. ${kept}`;
+}
+
+/** The step under an ended pane: a failed resume's reason always; for a suspended session the
+ *  note already says why; a completed one has nothing to add */
+export function stepShown(agent: {
+  status: string;
+  suspended?: boolean;
+  currentStep?: string | null;
+}): boolean {
+  const step = agent.currentStep;
+  if (!step) return false;
+  if (step.startsWith(RESUME_FAILED_STEP)) return true;
+  return !agent.suspended && agent.status !== "completed";
 }
 
 /** Typing that was meant for the CLI lands here once it exits: keys wait this long after mount */

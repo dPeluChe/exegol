@@ -1,5 +1,4 @@
-import type { AgentProvider, AgentScoreRow, AgentStatus } from "@exegol/shared";
-import { RESUME_FAILED_STEP } from "@exegol/shared";
+import type { AgentProvider, AgentScoreRow, AgentStatus, SuspendReason } from "@exegol/shared";
 import { cn } from "@exegol/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -29,6 +28,7 @@ import {
   folderLabel,
   PRIMARY_LABEL,
   statusChipText,
+  stepShown,
   suspendedNote,
 } from "../../lib/ended-session";
 import {
@@ -54,6 +54,7 @@ export type EndedAgent = EndedSource & {
   currentStep?: string | null;
   suspended?: boolean;
   suspendedAt?: number | null;
+  suspendReason?: SuspendReason | null;
 };
 
 const CHIP_TONE: Partial<Record<AgentStatus, string>> = {
@@ -202,14 +203,15 @@ function LauncherBody({
         </span>
       </div>
       {/* The only readable trace of why a spawn died (verify 2026-08-12) */}
-      {agent.currentStep &&
-        (agent.status !== "completed" || agent.currentStep.startsWith(RESUME_FAILED_STEP)) && (
-          <p className="max-w-md rounded border border-border/60 bg-black/20 px-2 py-1 font-mono text-[10px] leading-relaxed text-text-secondary">
-            {agent.currentStep}
-          </p>
-        )}
+      {agent.currentStep && stepShown(agent) && (
+        <p className="max-w-md rounded border border-border/60 bg-black/20 px-2 py-1 font-mono text-[10px] leading-relaxed text-text-secondary">
+          {agent.currentStep}
+        </p>
+      )}
       {agent.suspended && (
-        <p className="text-[11px] text-text-muted">{suspendedNote(agent.suspendedAt)}</p>
+        <p className="text-[11px] text-text-muted">
+          {suspendedNote(agent.suspendedAt, agent.suspendReason)}
+        </p>
       )}
       {note && <p className="text-[11px] text-text-muted">{note}</p>}
 

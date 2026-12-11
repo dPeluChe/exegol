@@ -150,7 +150,7 @@ type Outcome = "suspended" | "closed";
 
 /** Suspended and its worktree kept, said to the renderer before the stop so the exit stays quiet */
 export function markSuspending(db: Database.Database, agentId: string): void {
-  setAgentSuspended(db, agentId, Math.floor(Date.now() / 1000));
+  setAgentSuspended(db, agentId, Math.floor(Date.now() / 1000), "idle");
   keepWorktreeOnExit(agentId);
   broadcast("agent:idle-suspended", { type: "suspending", agentId });
 }

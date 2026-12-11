@@ -8,6 +8,7 @@ import type {
   Prompt,
   ScheduledRun,
   ScheduledTask,
+  SuspendReason,
   Worktree,
 } from "@exegol/shared";
 import {
@@ -127,6 +128,7 @@ export function mapAgentRow(row: Record<string, unknown>): Agent {
     muted: r.muted === 1,
     prWatch: (r.pr_watch ?? 0) > 0,
     suspendedAt: r.suspended_at ?? null,
+    suspendReason: (r.suspend_reason as SuspendReason | null | undefined) ?? null,
     launchedInShell: r.launched_in_shell === 1,
     cliVersion: r.cli_version ?? null,
     model: r.model ?? null,

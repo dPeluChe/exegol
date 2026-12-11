@@ -91,7 +91,7 @@ export function useIdleSuspend(): void {
     const unsubs = [useAgentStore.subscribe(schedule), useWatchStore.subscribe(schedule)];
 
     const offEvent = window.api.onIdleSuspended((event) => {
-      if (event.type === "suspending") markSuspended(event.agentId);
+      if (event.type === "suspending") markSuspended(event.agentId, true, "idle");
       else showDone(event);
     });
 

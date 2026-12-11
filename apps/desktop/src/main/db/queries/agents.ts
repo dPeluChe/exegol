@@ -1,3 +1,4 @@
+import type { SuspendReason } from "@exegol/shared";
 import {
   type Agent,
   type AgentCreate,
@@ -191,8 +192,17 @@ export function getAgentLastCwd(db: Database.Database, id: string): string | nul
   return row?.last_cwd ?? null;
 }
 
-export function setAgentSuspended(db: Database.Database, id: string, at: number | null): void {
-  db.prepare("UPDATE agents SET suspended_at = ? WHERE id = ?").run(at, id);
+export function setAgentSuspended(
+  db: Database.Database,
+  id: string,
+  at: number | null,
+  reason: SuspendReason | null = null,
+): void {
+  db.prepare("UPDATE agents SET suspended_at = ?, suspend_reason = ? WHERE id = ?").run(
+    at,
+    at == null ? null : reason,
+    id,
+  );
 }
 
 /** Stopped and suspended in one statement: the pane shows Resume, not the crash */
@@ -201,13 +211,14 @@ export function suspendStoppedAgents(
   ids: readonly string[],
   step: string,
   at: number,
+  reason: SuspendReason,
   onlyStatus?: AgentStatus,
 ): void {
   if (ids.length === 0) return;
   db.prepare(
-    `UPDATE agents SET suspended_at = ?, status = 'stopped', current_step = ?
+    `UPDATE agents SET suspended_at = ?, suspend_reason = ?, status = 'stopped', current_step = ?
      WHERE id IN (${ids.map(() => "?").join(",")})${onlyStatus ? " AND status = ?" : ""}`,
-  ).run(at, step, ...ids, ...(onlyStatus ? [onlyStatus] : []));
+  ).run(at, reason, step, ...ids, ...(onlyStatus ? [onlyStatus] : []));
 }
 
 /** Muted or suspended: it must not ask for attention */

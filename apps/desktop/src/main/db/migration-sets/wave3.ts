@@ -281,4 +281,9 @@ export const wave3Migrations: Migration[] = [
         ON inbox_messages (agent_id, request_fp, created_at) WHERE request_fp IS NOT NULL;
     `,
   },
+  {
+    // Why a session is suspended, shown under its ended pane (SUSPEND_REASONS in shared)
+    id: "w3_051_agent_suspend_reason",
+    sql: "ALTER TABLE agents ADD COLUMN suspend_reason TEXT;",
+  },
 ];
