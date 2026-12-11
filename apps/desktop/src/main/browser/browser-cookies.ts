@@ -41,10 +41,9 @@ export function markCookiesMigrated(db: Database.Database, projectId: string): v
 /** Once, on the upgrade: the projects that shared the default session get its local-host
  *  cookies (and their allowlist's) in their own partition, so nobody logs in again */
 export async function migrateBrowserCookies(db: Database.Database): Promise<void> {
-  const state = {
-    done: getJsonSetting<boolean>(db, COOKIES_UPGRADE_DONE_KEY, false),
-    migrated: getJsonSetting<string[]>(db, COOKIES_MIGRATED_KEY, []),
-  };
+  // Done once: no project list, no rewrite of both settings on every start
+  if (getJsonSetting<boolean>(db, COOKIES_UPGRADE_DONE_KEY, false)) return;
+  const state = { done: false, migrated: getJsonSetting<string[]>(db, COOKIES_MIGRATED_KEY, []) };
   const projects = listProjects(db);
   const pending = projectsToMigrate(
     projects.map((p) => p.id),

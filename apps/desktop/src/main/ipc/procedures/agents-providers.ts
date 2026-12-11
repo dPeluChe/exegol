@@ -6,7 +6,7 @@ import { cliSetupFor, interruptKeyOf } from "../../agents/cli-catalog";
 import { cliDefaultModel } from "../../agents/default-model";
 import { listCliModels } from "../../agents/model-lists";
 import { runPreflight } from "../../agents/preflight";
-import { resolveCommand } from "../../agents/shell-path";
+import { resolveCommand, shellPathReady } from "../../agents/shell-path";
 import { coreRust } from "../../agents/spawn-env";
 import { installedProviderIds } from "../../system/cli-versions";
 import { publicProcedure } from "../trpc";
@@ -28,14 +28,18 @@ function withInstallInfo(providers: AgentProvider[]): AgentProvider[] {
 }
 
 export const agentProviderProcedures = {
-  listProviders: publicProcedure.query(({ ctx }) => withInstallInfo(ctx.providerRegistry.list())),
+  listProviders: publicProcedure.query(async ({ ctx }) => {
+    await shellPathReady();
+    return withInstallInfo(ctx.providerRegistry.list());
+  }),
 
   /** List only enabled providers (for launcher/modal UI — respects Settings toggles) */
-  listEnabledProviders: publicProcedure.query(({ ctx }) =>
-    withInstallInfo(
+  listEnabledProviders: publicProcedure.query(async ({ ctx }) => {
+    await shellPathReady();
+    return withInstallInfo(
       ctx.providerRegistry.list().filter((p) => p.enabled !== false && p.id !== "shell"),
-    ),
-  ),
+    );
+  }),
 
   registerProvider: publicProcedure
     .input(

@@ -4,7 +4,7 @@
 
 import { testBuildOf } from "@exegol/shared";
 import { app, BrowserWindow, net } from "electron";
-import { autoUpdater } from "electron-updater";
+import type { AppUpdater } from "electron-updater";
 import { prerelease } from "semver";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
@@ -18,6 +18,8 @@ import { allowQuit, confirmUpdateRestart } from "./work-guard";
 
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
 let checkTimer: ReturnType<typeof setInterval> | null = null;
+// Loaded on first use: the library costs ~100 ms of startup and dev never needs it
+let autoUpdater: AppUpdater | null = null;
 
 /** "0.2.0-canary.20260320" → canary. A local test build (`-test.<sha>`) follows stable with no
  *  downgrade: semver puts it below the next release, so only that one is offered */
@@ -95,23 +97,26 @@ function broadcastUpdateStatus(status: string, info: UpdateStatus["info"] = {}):
 }
 
 /** Initialize the auto-updater. Call once after app is ready. */
-export function initAutoUpdater(): void {
+export async function initAutoUpdater(): Promise<void> {
   // Don't run in dev mode
   if (!app.isPackaged) {
     logger.info("[AutoUpdater] Skipping — app is not packaged (dev mode)");
     return;
   }
+  // From `default` (module.exports): Node's CJS export scan misses the library's lazy getter
+  const updater = (await import("electron-updater")).default.autoUpdater;
+  autoUpdater = updater;
 
   // Configure
   // Downloads only after `admitUpdate`: a skipped version or unsigned metadata stops it there
-  autoUpdater.autoDownload = false;
+  updater.autoDownload = false;
   // Full installers only: a web installer fetches a package the signed metadata does not bind
-  autoUpdater.disableWebInstaller = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.allowDowngrade = IS_PRERELEASE; // Allow canary → stable downgrade
+  updater.disableWebInstaller = true;
+  updater.autoInstallOnAppQuit = true;
+  updater.allowDowngrade = IS_PRERELEASE; // Allow canary → stable downgrade
 
   try {
-    autoUpdater.setFeedURL({ provider: "generic", url: UPDATE_FEED_URL });
+    updater.setFeedURL({ provider: "generic", url: UPDATE_FEED_URL });
   } catch (err) {
     logger.warn("[AutoUpdater] Failed to set feed URL:", err);
     return;
@@ -119,23 +124,23 @@ export function initAutoUpdater(): void {
 
   // ── Event handlers ──────────────────────────────────────────────────
 
-  autoUpdater.on("checking-for-update", () => {
+  updater.on("checking-for-update", () => {
     logger.info("[AutoUpdater] Checking for update...");
     broadcastUpdateStatus("checking");
   });
 
-  autoUpdater.on("update-available", (info) => {
+  updater.on("update-available", (info) => {
     logger.info("[AutoUpdater] Update available:", info.version);
     broadcastUpdateStatus("available", { version: info.version });
     void admitUpdate(info);
   });
 
-  autoUpdater.on("update-not-available", () => {
+  updater.on("update-not-available", () => {
     logger.info("[AutoUpdater] No update available");
     broadcastUpdateStatus("up-to-date");
   });
 
-  autoUpdater.on("download-progress", (progress) => {
+  updater.on("download-progress", (progress) => {
     broadcastUpdateStatus("downloading", {
       percent: Math.round(progress.percent),
       transferred: progress.transferred,
@@ -143,13 +148,13 @@ export function initAutoUpdater(): void {
     });
   });
 
-  autoUpdater.on("update-downloaded", (info) => {
+  updater.on("update-downloaded", (info) => {
     logger.info("[AutoUpdater] Update downloaded:", info.version);
     noteUpdateInstalling(info.version);
     broadcastUpdateStatus("ready", { version: info.version });
   });
 
-  autoUpdater.on("error", (error) => {
+  updater.on("error", (error) => {
     // First line only: the rest is response headers, GitHub session cookies
     // included, and the log ends up in public bug reports
     const firstLine = error.message.split("\n")[0]?.slice(0, 300) ?? "";
@@ -179,7 +184,7 @@ export function initAutoUpdater(): void {
 let admitting = false;
 
 function check(): void {
-  if (admitting) return;
+  if (admitting || !autoUpdater) return;
   autoUpdater.checkForUpdates().catch(() => {});
 }
 
@@ -224,7 +229,7 @@ async function admit(info: OfferedUpdate): Promise<void> {
     logger.info(`[AutoUpdater] ${info.version} no longer the offer; the next check decides`);
     return;
   }
-  autoUpdater.downloadUpdate().catch(() => {});
+  autoUpdater?.downloadUpdate().catch(() => {});
 }
 
 /** Stop the periodic check timer. Call on app quit. */
@@ -242,6 +247,8 @@ export function checkForUpdatesManual(): void {
 
 /** Install a downloaded update now (restarts the app). */
 export async function installUpdate(): Promise<void> {
+  const updater = autoUpdater;
+  if (!updater) return;
   if (!(await confirmUpdateRestart())) return;
   // The sidecar runs from the install folder and the installer cannot replace it while it lives.
   // The relaunch's recovery offers the sessions for resume, as Restart terminals does
@@ -252,5 +259,5 @@ export async function installUpdate(): Promise<void> {
     );
   }
   allowQuit();
-  autoUpdater.quitAndInstall(false, true);
+  updater.quitAndInstall(false, true);
 }

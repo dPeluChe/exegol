@@ -36,10 +36,8 @@ vi.mock("../terminal/pty-host", () => ({
 }));
 vi.mock("../lib/event-bus", () => ({ broadcast: vi.fn() }));
 vi.mock("./agent-output-processor", () => ({ createOutputProcessor: () => ({}) }));
-vi.mock("./agent-session-callbacks", () => ({
-  appendScrollback: vi.fn(),
-  createSpawnCallbacks: () => ({}),
-}));
+vi.mock("./agent-session-callbacks", () => ({ createSpawnCallbacks: () => ({}) }));
+vi.mock("./scrollback-buffer", () => ({ appendScrollback: vi.fn() }));
 vi.mock("./agent-worktree-ops", () => ({
   cleanupWorktree: vi.fn(),
   hydrateTrackedWorktree: vi.fn(),

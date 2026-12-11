@@ -1,13 +1,21 @@
-import { createReadStream } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { createInterface } from "node:readline";
 import { claudeProjectDir } from "../history/providers/claude-code";
 import { dayDirs } from "../history/providers/codex";
 import { mapWithConcurrency } from "../lib/concurrency";
 import { isInside } from "../system/ports";
 import { type CostSource, claudeCacheInput, knownCost } from "./pricing";
+import {
+  type FileInfo,
+  type FileProgress,
+  filePrints,
+  type LineCursor,
+  readLinesFrom,
+  resumeMode,
+  START,
+  stillAppendOnly,
+} from "./scan-progress";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -31,27 +39,33 @@ export interface ParsedTokenEntry {
   timestamp: number;
 }
 
-// ─── Per-file cache ─────────────────────────────────────────────────────────
+// ─── Per-file progress ──────────────────────────────────────────────────────
 
-// A full scan read ~1 GB synchronously (2.1-2.5s main-thread freeze). Logs are
-// append-only, so an unchanged mtime + size means the parse is still valid.
-interface CachedFile {
-  mtimeMs: number;
-  size: number;
-  since: number;
+// Transcripts reach hundreds of MB and only grow: an import reads from where the last
+// one stopped. Only offsets and parser state are kept, never the parsed records.
+const progress = new Map<string, FileProgress>();
+
+interface ParseResult {
   entries: ParsedTokenEntry[];
+  end: LineCursor;
+  carry: unknown;
 }
 
-const fileCache = new Map<string, CachedFile>();
-
-type FileParser = (path: string, since: number) => Promise<ParsedTokenEntry[]>;
+type FileParser = (path: string, since: number, from?: FileProgress) => Promise<ParseResult>;
 
 interface ScanStats {
-  /** Files parsed, not served from the cache */
+  /** Files read, not skipped as unchanged */
   parsedFiles: number;
   seen: Set<string>;
-  /** Files untouched since then were imported before: skip them, but keep their cache */
+  /** Files untouched since then were imported before: skip them, but keep their progress */
   modifiedSince: number;
+  /** Progress to keep once the caller has stored the entries; null for a full read */
+  staged: Map<string, FileProgress> | null;
+}
+
+/** Forget every file's progress: the next import reads modified files from the start */
+export function resetScanProgress(): void {
+  progress.clear();
 }
 
 async function scanFile(
@@ -60,7 +74,7 @@ async function scanFile(
   parse: FileParser,
   stats: ScanStats,
 ): Promise<ParsedTokenEntry[]> {
-  let info: { mtimeMs: number; size: number };
+  let info: FileInfo;
   try {
     info = await stat(path);
   } catch {
@@ -69,28 +83,23 @@ async function scanFile(
   if (info.mtimeMs / 1000 < since) return [];
   stats.seen.add(path);
   if (info.mtimeMs / 1000 < stats.modifiedSince) return [];
-  const hit = fileCache.get(path);
-  if (hit && hit.mtimeMs === info.mtimeMs && hit.size === info.size && hit.since <= since) {
-    return hit.entries.filter((e) => e.timestamp >= since);
-  }
-  let entries: ParsedTokenEntry[] = [];
-  try {
-    entries = await parse(path, since);
-  } catch {
-    /* unreadable file */
-  }
+  let prev = stats.staged ? progress.get(path) : undefined;
+  const mode = resumeMode(prev, info);
+  if (mode === "same") return [];
   stats.parsedFiles++;
-  fileCache.set(path, { mtimeMs: info.mtimeMs, size: info.size, since, entries });
-  return entries;
-}
-
-/** Streams lines so a 35 MB transcript never sits in memory or blocks one tick */
-async function forEachLine(path: string, onLine: (line: string) => void): Promise<void> {
-  const lines = createInterface({
-    input: createReadStream(path, { encoding: "utf-8" }),
-    crlfDelay: Number.POSITIVE_INFINITY,
-  });
-  for await (const line of lines) onLine(line);
+  try {
+    if (prev && (mode === "reset" || !(await stillAppendOnly(path, prev)))) prev = undefined;
+    const { entries, end, carry } = await parse(path, since, prev);
+    if (stats.staged) {
+      const { dev, ino, size, mtimeMs } = info;
+      const prints = await filePrints(path, end.offset);
+      stats.staged.set(path, { dev, ino, size, mtimeMs, ...end, ...prints, carry });
+    }
+    return entries;
+  } catch {
+    /* unreadable file: its last progress stays */
+    return [];
+  }
 }
 
 // ─── Claude Code JSONL Parser ───────────────────────────────────────────────
@@ -100,12 +109,16 @@ export function mayCarryClaudeUsage(line: string): boolean {
   return line.includes('"input_tokens"') || line.includes('"costUSD"');
 }
 
-async function parseClaudeFile(path: string, since: number): Promise<ParsedTokenEntry[]> {
+async function parseClaudeFile(
+  path: string,
+  since: number,
+  from?: FileProgress,
+): Promise<ParseResult> {
   const entries: ParsedTokenEntry[] = [];
   const seen = new Set<string>();
-  let lineNo = 0;
-  await forEachLine(path, (line) => {
-    lineNo++;
+  // A message's content blocks are consecutive lines, so a read can start mid-message
+  let lastKey = from?.carry as string | undefined;
+  const end = await readLinesFrom(path, from ?? START, (line, lineNo) => {
     if (!mayCarryClaudeUsage(line)) return;
     try {
       const parsed = extractClaudeTokenUsage(
@@ -114,15 +127,16 @@ async function parseClaudeFile(path: string, since: number): Promise<ParsedToken
         `${basename(path)}:${lineNo}`,
       );
       // One line per content block, each repeating the message's usage
-      if (parsed && !seen.has(parsed.key)) {
+      if (parsed && !seen.has(parsed.key) && parsed.key !== lastKey) {
         seen.add(parsed.key);
         entries.push(parsed);
       }
+      if (parsed) lastKey = parsed.key;
     } catch {
       /* skip */
     }
   });
-  return entries;
+  return { entries, end, carry: lastKey };
 }
 
 /** With roots, only the folders Claude names after them (or a subfolder of them) */
@@ -220,26 +234,37 @@ async function listCodexFiles(home: string, since: number): Promise<string[]> {
   return perDay.flat();
 }
 
+interface CodexState {
+  metaSeen: boolean;
+  metaModel: string | null;
+  fallbackModel: string | null;
+  sessionProvider: string;
+  sessionTimestamp: number;
+  cwd?: string;
+  last: { usage: Record<string, number>; timestamp?: string } | null;
+}
+
 /** Codex reports cumulative totals: only the LAST token_count (the session total) counts */
 export async function parseCodexSessionFile(
   path: string,
   since: number,
-): Promise<ParsedTokenEntry[]> {
-  let metaSeen = false;
-  let metaModel: string | null = null;
-  let fallbackModel: string | null = null;
-  let sessionProvider = "openai";
-  let sessionTimestamp = 0;
-  let cwd: string | undefined;
-  // A holder, not a `let`: TS would keep a closure-assigned local narrowed to null
-  const last: { value: { usage: Record<string, number>; timestamp?: string } | null } = {
-    value: null,
-  };
+  from?: FileProgress,
+): Promise<ParseResult> {
+  const st: CodexState = from
+    ? { ...(from.carry as CodexState) }
+    : {
+        metaSeen: false,
+        metaModel: null,
+        fallbackModel: null,
+        sessionProvider: "openai",
+        sessionTimestamp: 0,
+        last: null,
+      };
 
-  await forEachLine(path, (line) => {
-    const isMeta = !metaSeen && line.includes('"session_meta"');
+  const end = await readLinesFrom(path, from ?? START, (line) => {
+    const isMeta = !st.metaSeen && line.includes('"session_meta"');
     const isCount = line.includes('"token_count"');
-    if (!isMeta && !isCount && !(fallbackModel === null && line.includes('"model"'))) return;
+    if (!isMeta && !isCount && !(st.fallbackModel === null && line.includes('"model"'))) return;
     let d: { timestamp?: string; type?: string; payload?: Record<string, unknown> };
     try {
       d = JSON.parse(line);
@@ -247,17 +272,21 @@ export async function parseCodexSessionFile(
       return;
     }
     const payload = d.payload;
-    if (fallbackModel === null && typeof payload?.model === "string" && payload.model.length > 0) {
-      fallbackModel = payload.model;
+    if (
+      st.fallbackModel === null &&
+      typeof payload?.model === "string" &&
+      payload.model.length > 0
+    ) {
+      st.fallbackModel = payload.model;
     }
-    if (!metaSeen && d.type === "session_meta" && payload) {
-      metaSeen = true;
-      metaModel = (payload.model as string) ?? null;
-      sessionProvider = (payload.model_provider as string) ?? "openai";
-      if (typeof payload.cwd === "string") cwd = payload.cwd;
+    if (!st.metaSeen && d.type === "session_meta" && payload) {
+      st.metaSeen = true;
+      st.metaModel = (payload.model as string) ?? null;
+      st.sessionProvider = (payload.model_provider as string) ?? "openai";
+      if (typeof payload.cwd === "string") st.cwd = payload.cwd;
       if (payload.timestamp) {
         const t = new Date(payload.timestamp as string);
-        sessionTimestamp = Number.isNaN(t.getTime()) ? 0 : t.getTime() / 1000;
+        st.sessionTimestamp = Number.isNaN(t.getTime()) ? 0 : t.getTime() / 1000;
       }
       return;
     }
@@ -265,25 +294,28 @@ export async function parseCodexSessionFile(
     const info = payload.info as Record<string, unknown> | undefined;
     const usage = info?.total_token_usage as Record<string, number> | undefined;
     if (usage && typeof usage.input_tokens === "number") {
-      last.value = { usage, timestamp: d.timestamp };
+      st.last = { usage, timestamp: d.timestamp };
     }
   });
+  return { entries: codexEntry(path, since, st), end, carry: st };
+}
 
-  if (sessionTimestamp < since || !last.value) return [];
-  const { usage, timestamp } = last.value;
+function codexEntry(path: string, since: number, st: CodexState): ParsedTokenEntry[] {
+  if (st.sessionTimestamp < since || !st.last) return [];
+  const { usage, timestamp } = st.last;
   // OpenAI's input_tokens includes the cached part; the cost keeps billing it all as input
   const totalInput = num(usage.input_tokens);
   const cacheReadTokens = Math.min(num(usage.cached_input_tokens), totalInput);
   const outputTokens = num(usage.output_tokens);
-  const ts = timestamp ? new Date(timestamp).getTime() / 1000 : sessionTimestamp;
+  const ts = timestamp ? new Date(timestamp).getTime() / 1000 : st.sessionTimestamp;
   if (ts < since) return [];
-  const model = metaModel ?? fallbackModel ?? "unknown";
+  const model = st.metaModel ?? st.fallbackModel ?? "unknown";
   return [
     {
       key: `codex:${basename(path)}`,
       sessionId: basename(path),
-      cwd,
-      provider: sessionProvider,
+      cwd: st.cwd,
+      provider: st.sessionProvider,
       model,
       inputTokens: totalInput - cacheReadTokens,
       outputTokens,
@@ -306,56 +338,70 @@ function aiderFiles(home: string): string[] {
   return [join(home, ".aider.chat.history.md"), join(home, ".aider.token.usage.cache.v1")];
 }
 
-async function parseAiderFile(filePath: string): Promise<ParsedTokenEntry[]> {
-  const entries: ParsedTokenEntry[] = [];
-  const content = await readFile(filePath, "utf-8");
-  // Parse token usage cache (JSON format)
+async function parseAiderFile(
+  filePath: string,
+  _since: number,
+  from?: FileProgress,
+): Promise<ParseResult> {
   if (filePath.endsWith(".cache.v1")) {
-    try {
-      const cache = JSON.parse(content) as Record<
-        string,
-        { sent: number; received: number; cost: number; model?: string }
-      >;
-      for (const [model, usage] of Object.entries(cache)) {
-        if (typeof usage.sent !== "number") continue;
-        entries.push({
-          key: `aider:cache:${model}`,
-          provider: guessProvider(model),
-          model,
-          inputTokens: usage.sent,
-          outputTokens: usage.received ?? 0,
-          cacheReadTokens: 0,
-          cacheWriteTokens: 0,
-          ...(typeof usage.cost === "number"
-            ? { estimatedCostUsd: usage.cost, costSource: "reported" as const }
-            : knownCost(model, usage.sent, usage.received ?? 0)),
-          toolCallCount: 0,
-          timestamp: Math.floor(Date.now() / 1000), // Cache doesn't have per-entry timestamps
-        });
-      }
-    } catch {
-      /* malformed cache */
-    }
-    return entries;
+    const content = await readFile(filePath, "utf-8");
+    const size = Buffer.byteLength(content);
+    return {
+      entries: parseAiderCache(content),
+      end: { offset: size, lines: 0, chars: content.length },
+      carry: null,
+    };
   }
-
-  // Parse markdown history for cost lines
+  // The history grows for years: stream it from where the last read stopped
+  const entries: ParsedTokenEntry[] = [];
   const costPattern = /Tokens: ([\d.]+)k sent, ([\d.]+)k received.*?Cost: \$([\d.]+)/g;
-  let match: RegExpExecArray | null;
-  for (match = costPattern.exec(content); match !== null; match = costPattern.exec(content)) {
-    entries.push({
-      key: `aider:history:${match.index}`,
-      provider: "unknown",
-      model: "aider-session",
-      inputTokens: Math.round(Number.parseFloat(match[1] ?? "0") * 1000),
-      outputTokens: Math.round(Number.parseFloat(match[2] ?? "0") * 1000),
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      estimatedCostUsd: Number.parseFloat(match[3] ?? "0"),
-      costSource: "reported",
-      toolCallCount: 0,
-      timestamp: Math.floor(Date.now() / 1000),
-    });
+  const end = await readLinesFrom(filePath, from ?? START, (line, _lineNo, charIndex) => {
+    for (const match of line.matchAll(costPattern)) {
+      entries.push({
+        key: `aider:history:${charIndex + match.index}`,
+        provider: "unknown",
+        model: "aider-session",
+        inputTokens: Math.round(Number.parseFloat(match[1] ?? "0") * 1000),
+        outputTokens: Math.round(Number.parseFloat(match[2] ?? "0") * 1000),
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        estimatedCostUsd: Number.parseFloat(match[3] ?? "0"),
+        costSource: "reported",
+        toolCallCount: 0,
+        timestamp: Math.floor(Date.now() / 1000),
+      });
+    }
+  });
+  return { entries, end, carry: null };
+}
+
+/** The token cache is one small JSON object per model, rewritten whole */
+function parseAiderCache(content: string): ParsedTokenEntry[] {
+  const entries: ParsedTokenEntry[] = [];
+  try {
+    const cache = JSON.parse(content) as Record<
+      string,
+      { sent: number; received: number; cost: number; model?: string }
+    >;
+    for (const [model, usage] of Object.entries(cache)) {
+      if (typeof usage.sent !== "number") continue;
+      entries.push({
+        key: `aider:cache:${model}`,
+        provider: guessProvider(model),
+        model,
+        inputTokens: usage.sent,
+        outputTokens: usage.received ?? 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        ...(typeof usage.cost === "number"
+          ? { estimatedCostUsd: usage.cost, costSource: "reported" as const }
+          : knownCost(model, usage.sent, usage.received ?? 0)),
+        toolCallCount: 0,
+        timestamp: Math.floor(Date.now() / 1000), // Cache doesn't have per-entry timestamps
+      });
+    }
+  } catch {
+    /* malformed cache */
   }
   return entries;
 }
@@ -404,17 +450,30 @@ function countToolCalls(entry: Record<string, unknown>): number {
 /** Few enough open streams that parsing still interleaves with PTY output */
 const SCAN_CONCURRENCY = 4;
 
+export interface ScanResult {
+  entries: ParsedTokenEntry[];
+  parsedFiles: number;
+  /** Keeps the read positions: call it once the entries are stored, so a failed write reads them again */
+  commit: () => void;
+}
+
 /**
- * With roots (a project and its worktrees), only records whose cwd is inside one of them.
- * With modifiedSince, only files written since then (an incremental import).
+ * With roots (a project and its worktrees), only records whose cwd is inside one of them,
+ * every file read whole. Without, an incremental import: only files written since
+ * modifiedSince, each from where the last committed scan stopped.
  */
 export async function scanAllLogs(
   sinceTimestamp: number,
   home = homedir(),
   roots?: string[],
   modifiedSince = 0,
-): Promise<{ entries: ParsedTokenEntry[]; parsedFiles: number }> {
-  const stats: ScanStats = { parsedFiles: 0, seen: new Set(), modifiedSince };
+): Promise<ScanResult> {
+  const stats: ScanStats = {
+    parsedFiles: 0,
+    seen: new Set(),
+    modifiedSince,
+    staged: roots ? null : new Map(),
+  };
   const [claudeFiles, codexFiles] = await Promise.all([
     listClaudeFiles(home, roots),
     listCodexFiles(home, sinceTimestamp),
@@ -428,15 +487,15 @@ export async function scanAllLogs(
   const results = await mapWithConcurrency(jobs, SCAN_CONCURRENCY, ([path, parse]) =>
     scanFile(path, sinceTimestamp, parse, stats),
   );
-  // A project scan skips other projects' files: keep theirs until they age out of the window
-  for (const [path, hit] of fileCache) {
-    if (!stats.seen.has(path) && (!roots || hit.mtimeMs / 1000 < sinceTimestamp)) {
-      fileCache.delete(path);
-    }
-  }
   const entries = results.flat();
+  const staged = stats.staged;
   return {
     entries: roots ? entries.filter((e) => roots.some((r) => isInside(e.cwd, r))) : entries,
     parsedFiles: stats.parsedFiles,
+    commit: () => {
+      if (!staged) return;
+      for (const path of progress.keys()) if (!stats.seen.has(path)) progress.delete(path);
+      for (const [path, p] of staged) progress.set(path, p);
+    },
   };
 }
