@@ -2,7 +2,7 @@ import { access, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCliType } from "@exegol/shared";
 import { providerBinaries } from "./cli-catalog";
-import { commandOnPath } from "./shell-path";
+import { findOnPath } from "./shell-path";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -24,7 +24,7 @@ interface PreflightResult {
 /** The same PATH check the launcher and spawn use (renamed binaries included), so a CLI the
  *  launcher offers is never refused here */
 function checkCliAvailable(command: string): Promise<boolean> {
-  return Promise.resolve(providerBinaries(command).some(commandOnPath));
+  return Promise.resolve(providerBinaries(command).some((bin) => findOnPath(bin) !== null));
 }
 
 async function checkProjectPath(projectPath: string): Promise<"ok" | "missing" | "not-dir"> {
