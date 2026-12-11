@@ -194,6 +194,11 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 
 ## Active Backlog
 
+### T248: Sidecar: one kqueue left per ended session on macOS `added: 2026-12-10`
+
+- [ ] Node's tty.ReadStream over a pty master leaves a KQUEUE fd open after the stream is destroyed (libuv's select fallback for ptys): one per session the sidecar ever ran (434 after 9 days). Not a pty, so it does not exhaust terminals, but it grows the sidecar's fd table. Confirm with a minimal repro on the current Node, check libuv for a fix, else read the master with a plain fs stream
+- [ ] Sidecar health: log the sidecar's open ptys and warn near the system limit (`kern.tty.ptmx_max`), so a leak shows before spawns fail
+
 ### T244: Pane toolbars in a narrow pane `added: 2026-12-08`
 
 - [ ] Antonio, 2026-12-08: a browser pane a third of the window wide keeps back/forward, zoom, Fit pane, Ask agent and the icons at full width and the URL shrinks to "http://localh..."; the code (Files) pane's bar cuts the same way

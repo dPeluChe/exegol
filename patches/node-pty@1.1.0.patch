@@ -1,0 +1,79 @@
+diff --git a/src/unix/pty.cc b/src/unix/pty.cc
+index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..3a602ff2f484f99b0883449046e27d0fd273976a 100644
+--- a/src/unix/pty.cc
++++ b/src/unix/pty.cc
+@@ -684,6 +684,14 @@ pty_getproc(int fd, char *tty) {
+ #endif
+ 
+ #if defined(__APPLE__)
++// Exegol: closes the placeholder ptys opened to keep the child's stdio off fds 0-2.
++// Upstream 1.1.0 skipped low_fds[0] and returned early without closing: one pty lost per spawn
++static void close_low_fds(int* low_fds, size_t count) {
++  for (size_t i = 0; i <= count && i < 3; i++) {
++    if (low_fds[i] >= 0) close(low_fds[i]);
++  }
++}
++
+ static void
+ pty_posix_spawn(char** argv, char** env,
+                 const struct termios *termp,
+@@ -706,11 +714,13 @@ pty_posix_spawn(char** argv, char** env,
+               POSIX_SPAWN_SETSID;
+   *master = posix_openpt(O_RDWR);
+   if (*master == -1) {
++    close_low_fds(low_fds, count);
+     return;
+   }
+ 
+   int res = grantpt(*master) || unlockpt(*master);
+   if (res == -1) {
++    close_low_fds(low_fds, count);
+     return;
+   }
+ 
+@@ -719,25 +729,29 @@ pty_posix_spawn(char** argv, char** env,
+   char slave_pty_name[128];
+   res = ioctl(*master, TIOCPTYGNAME, slave_pty_name);
+   if (res == -1) {
++    close_low_fds(low_fds, count);
+     return;
+   }
+ 
+   slave = open(slave_pty_name, O_RDWR | O_NOCTTY);
+   if (slave == -1) {
++    close_low_fds(low_fds, count);
+     return;
+   }
+ 
+   if (termp) {
+     res = tcsetattr(slave, TCSANOW, termp);
+     if (res == -1) {
+-      return;
++      close_low_fds(low_fds, count);
++    return;
+     };
+   }
+ 
+   if (winp) {
+     res = ioctl(slave, TIOCSWINSZ, winp);
+     if (res == -1) {
+-      return;
++      close_low_fds(low_fds, count);
++    return;
+     }
+   }
+ 
+@@ -777,10 +791,10 @@ pty_posix_spawn(char** argv, char** env,
+ done:
+   posix_spawn_file_actions_destroy(&acts);
+   posix_spawnattr_destroy(&attrs);
++  // Exegol: the child has its own copy; the parent's kept the pty pair open for good
++  close(slave);
+ 
+-  for (; count > 0; count--) {
+-    close(low_fds[count]);
+-  }
++  close_low_fds(low_fds, count);
+ }
+ #endif
+ 
