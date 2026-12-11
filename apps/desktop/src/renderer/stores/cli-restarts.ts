@@ -34,6 +34,23 @@ export function restartOrder(
   return [...ids].sort((a, b) => rank(a) - rank(b));
 }
 
+/** The sessions the restart effect reads: the pending ones and the shells their updates run in */
+export function restartSlice<T>(
+  agents: Record<string, T>,
+  pending: Record<string, RestartWhen>,
+  updates: Record<string, UpdateRun>,
+): Record<string, T> {
+  const slice: Record<string, T> = {};
+  for (const id of Object.keys(pending)) {
+    const shellId = updates[id]?.shellId;
+    for (const key of shellId ? [id, shellId] : [id]) {
+      const agent = agents[key];
+      if (agent) slice[key] = agent;
+    }
+  }
+  return slice;
+}
+
 /** Sessions to restart onto a newer CLI (Suspend + Resume keeps model, YOLO, mode and name) */
 interface CliRestartStore {
   pending: Record<string, RestartWhen>;

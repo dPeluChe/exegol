@@ -92,6 +92,10 @@ export function useSessionProcesses() {
   });
 }
 
+// Module-level: an inline select builds a new Map on every render of each project card
+const programsBySession = (list: { agentId: string; programs: string[] }[]) =>
+  new Map(list.map((w) => [w.agentId, w.programs]));
+
 /** Program names per session; the sidebar shows them only for sessions not in a turn */
 export function useBackgroundWork() {
   return useQuery({
@@ -99,7 +103,7 @@ export function useBackgroundWork() {
     queryFn: () =>
       trpcInvoke<{ agentId: string; programs: string[] }[]>("resources.backgroundWork"),
     refetchInterval: 30_000,
-    select: (list) => new Map(list.map((w) => [w.agentId, w.programs])),
+    select: programsBySession,
   });
 }
 

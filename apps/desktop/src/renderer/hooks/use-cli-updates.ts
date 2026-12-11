@@ -8,6 +8,7 @@ import {
 } from "@exegol/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { sessionWhere } from "../lib/agent-label";
 import { queryClient } from "../lib/query-client";
 import { markSuspended, suspendAgent } from "../lib/session-quiet";
@@ -24,6 +25,7 @@ import {
 import { useAppStore } from "../stores/app";
 import {
   restartOrder,
+  restartSlice,
   UPDATE_MAX_MS,
   updateGaveUp,
   useCliRestartStore,
@@ -189,7 +191,8 @@ const toldWaiting = new Set<string>();
 export function useCliRestarts(): void {
   const pending = useCliRestartStore((s) => s.pending);
   const updates = useCliRestartStore((s) => s.updates);
-  const agents = useAgentStore((s) => s.agents);
+  // A narrow slice: AppEffects no longer re-renders on every status push
+  const agents = useAgentStore(useShallow((s) => restartSlice(s.agents, pending, updates)));
   const statuses = useCliUpdates();
   const { resume, resumableCliTypes } = useResumeAgent();
   // While an update is awaited, look again now and then: its give-up time passes with no event

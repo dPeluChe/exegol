@@ -16,7 +16,7 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { closeActivePane, reopenClosed } from "../lib/close-target";
 import { movePane, paneMoveTargets } from "../lib/move-pane";
 import { perfMonitorOn, setPerfMonitor } from "../lib/perf-monitor";
@@ -28,7 +28,7 @@ import {
   splitActivePane,
   splitActiveWithTerminal,
 } from "../lib/split-terminal";
-import { jumpToAgent, useAgentStore } from "../stores/agents";
+import { type AgentState, jumpToAgent, useAgentStore } from "../stores/agents";
 import { useAppStore } from "../stores/app";
 import { toastSuccess } from "../stores/toasts";
 import { selectActivePaneId, selectPanes, useWorkspaceStore } from "../stores/workspace";
@@ -70,7 +70,12 @@ function movePaneCommands(run: (fn: () => void) => () => void): Command[] {
 }
 
 export function useCommands(close: () => void, open: boolean): Command[] {
-  const agents = useAgentStore((s) => s.agents);
+  // Held while closed: the palette stays mounted and a status push must not rebuild its commands
+  const held = useRef<Record<string, AgentState>>({});
+  const agents = useAgentStore((s) => {
+    if (open) held.current = s.agents;
+    return held.current;
+  });
   const emptyPane = useWorkspaceStore((s) => {
     const paneId = selectActivePaneId(s);
     return !!paneId && selectPanes(s)[paneId]?.type === "empty";
