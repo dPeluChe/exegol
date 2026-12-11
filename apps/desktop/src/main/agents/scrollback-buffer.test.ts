@@ -67,6 +67,15 @@ describe("scrollbackStripTail", () => {
     );
   });
 
+  it("keeps nothing when the cut tail may sit in an unterminated payload", () => {
+    expect(scrollbackStripTail(["\x1b]1337;", payload, "still payload"], 300)).toBe("");
+  });
+
+  it("starts at the first escape when no terminator precedes it", () => {
+    const chunks = ["\x1b]0;", payload, "\x1b[1mBold?\x1b[0m"];
+    expect(clean(scrollbackStripTail(chunks, 300))).toBe("Bold?");
+  });
+
   it("keeps text before the first sequence when nothing was cut", () => {
     const chunks = ["Ready\x1b]0;title\x07 now"];
     expect(clean(scrollbackStripTail(chunks, 1000))).toBe("Ready now");

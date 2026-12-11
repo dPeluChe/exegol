@@ -34,8 +34,9 @@ export function scrollbackTail(chunks: readonly string[] | undefined, maxChars: 
   return chunks.slice(start).join("").slice(-maxChars);
 }
 
-/** scrollbackTail for escape stripping: a cut inside an OSC/DCS payload loses its introducer,
- *  so text up to the first terminator (BEL, or ST before any other ESC) is dropped */
+/** scrollbackTail for escape stripping. A cut can land inside an OSC/DCS payload whose
+ *  introducer is gone: start after the first BEL or at the first ESC (state is known there),
+ *  and with neither the state is unknown, so nothing is kept */
 export function scrollbackStripTail(
   chunks: readonly string[] | undefined,
   maxChars: number,
@@ -49,6 +50,6 @@ export function fromCleanState(cut: string): string {
   const esc = cut.indexOf("\x1b");
   const bel = cut.indexOf("\x07");
   if (bel !== -1 && (esc === -1 || bel < esc)) return cut.slice(bel + 1);
-  if (esc !== -1 && cut[esc + 1] === "\\") return cut.slice(esc + 2);
-  return cut;
+  if (esc === -1) return "";
+  return cut.slice(cut[esc + 1] === "\\" ? esc + 2 : esc);
 }
