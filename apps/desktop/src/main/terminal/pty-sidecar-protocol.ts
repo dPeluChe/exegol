@@ -15,7 +15,7 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
 /**
  * BUMP THIS whenever you change code the sidecar bundles (pty-sidecar-entry,
  * pty-sidecar-eviction, pty-sidecar-flusher, pty-sidecar-queries, this file,
- * pty-sidecar-lease, ring-buffer, terminal-modes, sidecar-log, lib/frame-reader,
+ * pty-sidecar-lease, pty-budget, ring-buffer, terminal-modes, sidecar-log, lib/frame-reader,
  * lib/ipc-endpoint, lib/data-dir). The
  * sidecar is detached so it outlives both an app restart AND an app update —
  * on a version mismatch, discovery shuts the old one down and spawns a fresh
@@ -43,8 +43,11 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
  * 1.7.3: node-pty patched to free each session's two ptys on macOS; 1.7.2 and older keep them
  *        until the sidecar ends, and the system runs out at 511 (2026-12-10; compatible: Restart
  *        terminals frees them now)
+ * 1.7.4: node-pty closes the kqueue that waits on each session's exit (one leaked per session),
+ *        and sidecar.log counts the system's ptys at start and warns at 80% and 95% (2026-12-11;
+ *        compatible)
  */
-export const SIDECAR_VERSION = "1.7.3";
+export const SIDECAR_VERSION = "1.7.4";
 /** RAISE THIS with a bump main cannot talk to (a new RPC or param, a smaller frame or ring) or a
  *  fix that must reach running sessions: any older sidecar is replaced at once, ending its PTYs.
  *  From here up one with live sessions stays until a launch finds none */

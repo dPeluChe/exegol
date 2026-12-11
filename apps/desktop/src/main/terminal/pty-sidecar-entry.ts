@@ -7,6 +7,7 @@ import { createServer, type Socket } from "node:net";
 import * as pty from "node-pty";
 import { createFrameReader } from "../lib/frame-reader";
 import { isNamedPipe } from "../lib/ipc-endpoint";
+import { createPtyWatch } from "./pty-budget";
 import {
   clearHistory,
   computeMemoryInfo,
@@ -42,6 +43,7 @@ import { RingBuffer } from "./ring-buffer";
 import { createSidecarLog, kb, scrubHome, seconds } from "./sidecar-log";
 
 const log = createSidecarLog(SIDECAR_LOG_PATH, "Sidecar");
+const ptyWatch = createPtyWatch(log);
 /** A gate pause shorter than this is ordinary backpressure, not worth a line */
 const GATE_LOG_MS = 1000;
 
@@ -191,6 +193,7 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
         };
         sessions.set(p.id, session);
         log(`session ${p.id} created, pid ${proc.pid}`);
+        ptyWatch.check("spawn");
 
         proc.onData((data: string) => {
           reloadIfEvicted(session);
@@ -396,6 +399,7 @@ const lease = createSidecarLease(process.env.EXEGOL_SIDECAR_TOKEN ?? "");
 function start(): void {
   mkdirSync(EXEGOL_DIR, { recursive: true });
   log(`start: version ${SIDECAR_VERSION}, pid ${process.pid}`, true);
+  ptyWatch.check("start");
   try {
     if (!isNamedPipe(SIDECAR_SOCK_PATH)) unlinkSync(SIDECAR_SOCK_PATH);
   } catch {
