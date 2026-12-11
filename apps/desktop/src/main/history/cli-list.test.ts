@@ -6,6 +6,7 @@ import { z } from "zod";
 vi.mock("../agents/shell-path", async () => {
   const { execFileAsync } = await import("../lib/exec-file");
   return {
+    shellPathReady: () => Promise.resolve(),
     findOnPath: (command: string) => (command === "echo" ? process.execPath : null),
     execCli: execFileAsync,
   };

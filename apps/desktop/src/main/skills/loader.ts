@@ -22,23 +22,13 @@ function parseCommaSeparated(value: string | undefined): string[] {
 
 // ─── Requirement checking ────────────────────────────────────────────────────
 
-// Cached: discovery runs on every spawn, and each execSync blocks the main
-// process up to 3s. Installed binaries don't churn — 5 min TTL is plenty.
-const binCache = new Map<string, { ok: boolean; ts: number }>();
-const BIN_CACHE_TTL = 300_000;
-
 function isBinAvailable(bin: string): boolean {
   // Validate bin name to prevent command injection
   if (!/^[a-zA-Z0-9._-]+$/.test(bin)) {
     logger.warn(`[Skills] Rejected suspicious binary name: ${bin}`);
     return false;
   }
-  const cached = binCache.get(bin);
-  if (cached && Date.now() - cached.ts < BIN_CACHE_TTL) return cached.ok;
-
-  const ok = commandOnPath(bin);
-  binCache.set(bin, { ok, ts: Date.now() });
-  return ok;
+  return commandOnPath(bin);
 }
 
 function checkRequirements(requires: SkillRequirements): boolean {

@@ -249,7 +249,11 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
       case "session.resize": {
         const { id, cols, rows } = req.params as SessionResizeParams;
         const s = sessions.get(id);
-        if (!s?.alive) break;
+        // Answered either way: an unanswered call waits out main's timeout and reads as a stall
+        if (!s?.alive) {
+          client.write(makeResponse(req.id, { ok: false }));
+          break;
+        }
         s.pty.resize(cols, rows);
         client.write(makeResponse(req.id, { ok: true }));
         break;
@@ -258,7 +262,10 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
       case "session.kill": {
         const { id } = req.params as SessionIdParams;
         const s = sessions.get(id);
-        if (!s?.alive) break;
+        if (!s?.alive) {
+          client.write(makeResponse(req.id, { ok: false }));
+          break;
+        }
         s.pty.kill();
         // Escalate to SIGKILL after 2s
         const pid = s.pid;

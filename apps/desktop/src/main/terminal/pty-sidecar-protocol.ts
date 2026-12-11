@@ -46,8 +46,10 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
  * 1.7.4: node-pty closes the kqueue that waits on each session's exit (one leaked per session),
  *        and sidecar.log counts the system's ptys at start and warns at 80% and 95% (2026-12-11;
  *        compatible)
+ * 1.7.5: session.resize and session.kill answer for a dead or unknown session instead of leaving
+ *        main to its timeout, which the health watch read as a stall (2026-12-11; compatible)
  */
-export const SIDECAR_VERSION = "1.7.4";
+export const SIDECAR_VERSION = "1.7.5";
 /** RAISE THIS with a bump main cannot talk to (a new RPC or param, a smaller frame or ring) or a
  *  fix that must reach running sessions: any older sidecar is replaced at once, ending its PTYs.
  *  From here up one with live sessions stays until a launch finds none */

@@ -3,7 +3,7 @@ import { cn } from "@exegol/ui";
 import Editor, { loader } from "@monaco-editor/react";
 import { Code2, Eye, ListTree, RefreshCw } from "lucide-react";
 import * as monaco from "monaco-editor";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import { useLatest } from "../../hooks/use-latest";
 import { useMountEffect } from "../../hooks/use-mount-effect";
@@ -128,6 +128,30 @@ function MonacoViewer({
     if (editorRef.current) revealAt(editorRef.current, revealLine);
   }, [revealLine]);
 
+  // Memoized: the editor calls updateOptions whenever this object changes, so on every keystroke
+  const options = useMemo<monaco.editor.IStandaloneEditorConstructionOptions>(
+    () => ({
+      readOnly,
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+      fontSize: 12,
+      lineNumbers: "on",
+      renderLineHighlight: readOnly ? "none" : "line",
+      overviewRulerLanes: 0,
+      hideCursorInOverviewRuler: true,
+      scrollbar: {
+        vertical: "auto",
+        horizontal: "auto",
+      },
+      domReadOnly: readOnly,
+      contextmenu: !readOnly,
+      folding: true,
+      wordWrap: "off",
+      padding: { top: 8 },
+    }),
+    [readOnly],
+  );
+
   return (
     <Editor
       height="100%"
@@ -176,25 +200,7 @@ function MonacoViewer({
           Loading editor...
         </div>
       }
-      options={{
-        readOnly,
-        minimap: { enabled: false },
-        scrollBeyondLastLine: false,
-        fontSize: 12,
-        lineNumbers: "on",
-        renderLineHighlight: readOnly ? "none" : "line",
-        overviewRulerLanes: 0,
-        hideCursorInOverviewRuler: true,
-        scrollbar: {
-          vertical: "auto",
-          horizontal: "auto",
-        },
-        domReadOnly: readOnly,
-        contextmenu: !readOnly,
-        folding: true,
-        wordWrap: "off",
-        padding: { top: 8 },
-      }}
+      options={options}
     />
   );
 }

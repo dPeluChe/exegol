@@ -66,7 +66,7 @@ import { handleGpuProcessGone, startGpuWatch, stopGpuWatch } from "./system/gpu-
 import { scheduleHousekeeping } from "./system/housekeeping";
 import { trackIpcHandlers } from "./system/ipc-tracking";
 import { backfillProjectIcons } from "./system/project-icons";
-import { startMetricsCollector, stopMetricsCollector } from "./system/resources";
+import { anyWindowVisible, startMetricsCollector, stopMetricsCollector } from "./system/resources";
 import { profileStartupIfAsked } from "./system/startup-profile";
 import { destroyTray, initTray } from "./system/tray";
 import { checkUpdateHealth } from "./system/update-health";
@@ -221,7 +221,7 @@ app.whenReady().then(async () => {
   startSidecarHealthWatch(() => getPtyHost().getSidecarClient());
   startGpuWatch();
   getQueueExecutor().start(getDb());
-  getAgentManager().startShellPromotion(getDb());
+  getAgentManager().startShellPromotion(getDb(), () => !anyWindowVisible());
   startPrWatch();
   getPipelineExecutor().recoverOnStartup(getDb());
   // electron-updater caches by app name, not userData: a side instance would share it
