@@ -87,9 +87,14 @@ export function CommandPalette() {
     setOpen(false);
     setQuery("");
     setSelectedIndex(0);
+  }, [setOpen]);
+
+  // Every way the palette closes (Esc, a command, the Cmd+K toggle) frees the pointer again
+  useEffect(() => {
+    if (open) return;
     pointerAnchor.current = null;
     lastPointer.current = null;
-  }, [setOpen]);
+  }, [open]);
 
   const commands = useCommands(close, open);
   const projectResults = useProjectSearch(query, close);
