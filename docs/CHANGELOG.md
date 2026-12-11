@@ -13,6 +13,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 - Many terminals printing at once no longer freeze the app for a moment every 5 seconds: their scrollback is saved one terminal at a time
 - Quitting no longer leaves background checks running against a closed database, and an MCP server that fails to start up properly is stopped instead of left running
+- Command Palette: the arrow keys keep the selection in a long list: scrolling the highlighted row into view under a still mouse pointer moved the selection back to the row under it, so only a click worked. The pointer selects again once it really moves
 - macOS: the terminal host no longer keeps an open handle for every session that ended (node-pty's exit watcher), and its log warns when the system's terminals near their limit (80% and 95%), before new ones fail. Terminal host 1.7.4, compatible: it loads on the first launch with no live terminals, or with Restart terminals
 
 ## [0.6.1] — 2026-12-11 — Terminals stop using up ptys, sessions restart onto updated CLIs, suspended sessions say why
