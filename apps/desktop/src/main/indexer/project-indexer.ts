@@ -67,12 +67,34 @@ export async function walkDir(rootPath: string, excludePatterns: string[]): Prom
   return files;
 }
 
+const runs = new Map<string, Promise<IndexingProgress>>();
+
 /**
  * Index a project. Scans files, compares hashes, chunks changed files,
  * generates embeddings, and stores in DB. Safe to call repeatedly — only
- * re-indexes files that changed since the last run.
+ * re-indexes files that changed since the last run. Runs for one project wait for each other:
+ * two at once would read the same rows before either wrote
  */
-export async function indexProject(
+export function indexProject(
+  db: Database.Database,
+  projectId: string,
+  projectPath: string,
+  ollamaConfig: OllamaConfig,
+  excludePatterns: string[],
+  onProgress?: ProgressCallback,
+): Promise<IndexingProgress> {
+  const start = () =>
+    runIndex(db, projectId, projectPath, ollamaConfig, excludePatterns, onProgress);
+  const run = (runs.get(projectId) ?? Promise.resolve()).then(start, start);
+  runs.set(projectId, run);
+  const forget = () => {
+    if (runs.get(projectId) === run) runs.delete(projectId);
+  };
+  run.then(forget, forget);
+  return run;
+}
+
+async function runIndex(
   db: Database.Database,
   projectId: string,
   projectPath: string,
@@ -108,7 +130,8 @@ export async function indexProject(
        VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(project_id, path) DO UPDATE SET
          hash = excluded.hash, language = excluded.language,
-         chunk_count = excluded.chunk_count, indexed_at = excluded.indexed_at`,
+         chunk_count = excluded.chunk_count, indexed_at = excluded.indexed_at
+       RETURNING id`,
     );
     const deleteChunksStmt = db.prepare("DELETE FROM file_chunks WHERE file_id = ?");
     const insertChunkStmt = db.prepare(
@@ -141,7 +164,6 @@ export async function indexProject(
       // File changed or new — chunk and embed
       const chunks = chunkFileContent(content);
       const language = detectLanguage(filePath);
-      const fileId = existing?.id ?? nanoid();
       const now = Math.floor(Date.now() / 1000);
 
       // One Ollama request per file, not per chunk
@@ -153,8 +175,17 @@ export async function indexProject(
         : [];
       // One transaction per file, once its embeddings are back: no await inside it
       db.transaction(() => {
-        if (existing) deleteChunksStmt.run(existing.id);
-        upsertFileStmt.run(fileId, projectId, filePath, hash, language, chunks.length, now);
+        // The id the row holds: a row written meanwhile keeps its own
+        const { id: fileId } = upsertFileStmt.get(
+          existing?.id ?? nanoid(),
+          projectId,
+          filePath,
+          hash,
+          language,
+          chunks.length,
+          now,
+        ) as { id: string };
+        deleteChunksStmt.run(fileId);
         chunks.forEach((chunk, i) => {
           const embedding = embeddings[i];
           const embeddingBlob = embedding ? Buffer.from(new Float32Array(embedding).buffer) : null;
