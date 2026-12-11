@@ -40,8 +40,11 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
  *        sidecar left (2026-12-01; compatible, so it loads once a launch finds no live session)
  * (2026-12-07, no bump: lib/data-dir moves the paths only under EXEGOL_DATA_DIR, and a side
  *  instance always spawns its own sidecar)
+ * 1.7.3: node-pty patched to free each session's two ptys on macOS; 1.7.2 and older keep them
+ *        until the sidecar ends, and the system runs out at 511 (2026-12-10; compatible: Restart
+ *        terminals frees them now)
  */
-export const SIDECAR_VERSION = "1.7.2";
+export const SIDECAR_VERSION = "1.7.3";
 /** RAISE THIS with a bump main cannot talk to (a new RPC or param, a smaller frame or ring) or a
  *  fix that must reach running sessions: any older sidecar is replaced at once, ending its PTYs.
  *  From here up one with live sessions stays until a launch finds none */

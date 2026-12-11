@@ -12,7 +12,7 @@
     },
     "apps/desktop": {
       "name": "@exegol/desktop",
-      "version": "0.5.28",
+      "version": "0.6.0",
       "dependencies": {
         "@trpc/server": "^11.0.0",
         "@xterm/addon-serialize": "^0.14.0",
@@ -110,6 +110,9 @@
         "react-dom": "^18.0.0 || ^19.0.0",
       },
     },
+  },
+  "patchedDependencies": {
+    "node-pty@1.1.0": "patches/node-pty@1.1.0.patch",
   },
   "packages": {
     "7zip-bin": ["7zip-bin@5.2.0", "", {}, "sha512-ukTPVhqG4jNzMro2qA9HSCSSVJN3aN7tlb+hfqYCt3ER0yWroeA2VR38MNrOHLQ/cVj+DaIMad0kFCtWWowh/A=="],
