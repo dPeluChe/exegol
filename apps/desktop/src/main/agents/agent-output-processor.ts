@@ -85,7 +85,6 @@ export function createOutputProcessor(
   return {
     process(data: string) {
       const u = parser.parse(data);
-      if (scanOnly) return { signals: u?.signals, termReports: u?.termReports };
       return {
         ...readableScrape(u?.status, u?.currentStep),
         sessionId: u?.sessionId,

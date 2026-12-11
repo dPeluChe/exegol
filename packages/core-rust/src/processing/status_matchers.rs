@@ -1,14 +1,19 @@
 use super::status_parser::truncate_str;
 
-/// Case-insensitive substring check (no allocation).
-pub(super) fn contains_ci(haystack: &str, needle: &str) -> bool {
+/// Byte offset of the first ASCII case-insensitive match (no allocation).
+pub(super) fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
     if needle.len() > haystack.len() {
-        return false;
+        return None;
     }
     haystack
         .as_bytes()
         .windows(needle.len())
-        .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+        .position(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+/// Case-insensitive substring check (no allocation).
+pub(super) fn contains_ci(haystack: &str, needle: &str) -> bool {
+    find_ci(haystack, needle).is_some()
 }
 
 /// Case-insensitive starts-with check (no allocation).
@@ -29,10 +34,9 @@ pub(super) fn ends_with_ci(haystack: &str, needle: &str) -> bool {
 ///   "Session ID: abc123def456..."
 ///   "│ Session ID: abc123..."   (inside a box-drawing border)
 /// Returns the session ID string if found (alphanumeric + hyphens, ≥8 chars).
-/// `lower` is `line` ASCII-lowercased (same byte offsets), computed once per line by the caller.
-pub(super) fn parse_session_id(line: &str, lower: &str) -> Option<String> {
+pub(super) fn parse_session_id(line: &str) -> Option<String> {
     let marker = "session id:";
-    let pos = lower.find(marker)?;
+    let pos = find_ci(line, marker)?;
     let after = line[pos + marker.len()..].trim();
     // Extract contiguous alphanumeric+hyphen token
     let id: String = after
@@ -50,16 +54,11 @@ pub(super) fn parse_session_id(line: &str, lower: &str) -> Option<String> {
 /// Searches `line` for `pattern` (case-insensitive) and returns everything
 /// from that position to the next line-break or box-drawing character.
 /// The result must be longer than the pattern itself (i.e. it includes a session ID).
-pub(super) fn parse_resume_command_pattern(
-    pattern: &str,
-    pattern_lower: &str,
-    line: &str,
-    lower: &str,
-) -> Option<String> {
+pub(super) fn parse_resume_command_pattern(pattern: &str, line: &str) -> Option<String> {
     if pattern.is_empty() {
         return None;
     }
-    let pos = lower.find(pattern_lower)?;
+    let pos = find_ci(line, pattern)?;
     // A prefix ending in a word (`agy --conversation`) takes only ` <id>` or `=<id>`
     let ends_in_word = pattern
         .chars()
@@ -83,12 +82,12 @@ pub(super) fn parse_resume_command_pattern(
 
 /// Parse a single cleaned line for status updates.
 /// Returns (optional_status, optional_current_step).
-pub(super) fn parse_line(cli_type: &str, line: &str, lower: &str) -> Option<(Option<String>, Option<String>)> {
+pub(super) fn parse_line(cli_type: &str, line: &str) -> Option<(Option<String>, Option<String>)> {
     match cli_type {
         "claude-code" => parse_claude_code(line),
-        "codex" => parse_codex(line, lower),
-        "aider" => parse_aider(line, lower),
-        "gemini" => parse_gemini(line, lower),
+        "codex" => parse_codex(line),
+        "aider" => parse_aider(line),
+        "gemini" => parse_gemini(line),
         _ => parse_generic(line),
     }
 }
@@ -136,16 +135,13 @@ fn parse_claude_code(line: &str) -> Option<(Option<String>, Option<String>)> {
     None
 }
 
-fn parse_codex(line: &str, lower: &str) -> Option<(Option<String>, Option<String>)> {
-    if contains_ci(line, "calling ") || contains_ci(line, "running ") || contains_ci(line, "executing ") {
-        // Extract tool name — find case-insensitive position
-        for prefix in &["calling ", "running ", "executing "] {
-            if let Some(pos) = lower.find(prefix) {
-                let rest = &line[pos + prefix.len()..];
-                let tool: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-                if !tool.is_empty() {
-                    return Some((None, Some(format!("Tool: {tool}"))));
-                }
+fn parse_codex(line: &str) -> Option<(Option<String>, Option<String>)> {
+    for prefix in &["calling ", "running ", "executing "] {
+        if let Some(pos) = find_ci(line, prefix) {
+            let rest = &line[pos + prefix.len()..];
+            let tool: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            if !tool.is_empty() {
+                return Some((None, Some(format!("Tool: {tool}"))));
             }
         }
     }
@@ -169,18 +165,15 @@ fn parse_codex(line: &str, lower: &str) -> Option<(Option<String>, Option<String
     None
 }
 
-fn parse_aider(line: &str, lower: &str) -> Option<(Option<String>, Option<String>)> {
+fn parse_aider(line: &str) -> Option<(Option<String>, Option<String>)> {
     if contains_ci(line, "editing ") {
         let step = truncate_str(line, 120);
         return Some((None, Some(step.to_string())));
     }
 
-    if contains_ci(line, "applied edit to ") {
-        // Find position case-insensitively
-        if let Some(pos) = lower.find("applied edit to ") {
-            let file = &line[pos + 16..];
-            return Some((None, Some(format!("Applied edit: {file}"))));
-        }
+    if let Some(pos) = find_ci(line, "applied edit to ") {
+        let file = &line[pos + 16..];
+        return Some((None, Some(format!("Applied edit: {file}"))));
     }
 
     if contains_ci(line, "git diff") {
@@ -206,15 +199,13 @@ fn parse_aider(line: &str, lower: &str) -> Option<(Option<String>, Option<String
     None
 }
 
-fn parse_gemini(line: &str, lower: &str) -> Option<(Option<String>, Option<String>)> {
+fn parse_gemini(line: &str) -> Option<(Option<String>, Option<String>)> {
     for prefix in &["using ", "calling ", "executing "] {
-        if contains_ci(line, prefix) {
-            if let Some(pos) = lower.find(prefix) {
-                let rest = &line[pos + prefix.len()..];
-                let tool: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-                if !tool.is_empty() {
-                    return Some((None, Some(format!("Tool: {tool}"))));
-                }
+        if let Some(pos) = find_ci(line, prefix) {
+            let rest = &line[pos + prefix.len()..];
+            let tool: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            if !tool.is_empty() {
+                return Some((None, Some(format!("Tool: {tool}"))));
             }
         }
     }

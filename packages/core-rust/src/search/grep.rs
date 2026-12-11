@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
@@ -66,14 +66,15 @@ pub fn fs_grep(pattern: String, root: String, opts: GrepOptions) -> Result<Vec<G
     .build_parallel();
 
   let hits: Arc<Mutex<Vec<GrepHit>>> = Arc::new(Mutex::new(Vec::with_capacity(max_matches.min(64))));
-  let stop = Arc::new(AtomicBool::new(false));
+  // Hits taken across all workers: each one reserves its slot before it is kept
+  let taken = Arc::new(AtomicUsize::new(0));
   let root_owned = root_path.to_path_buf();
 
   walker.run(|| {
     let matcher = matcher.clone();
     let globs = globs.clone();
     let hits = hits.clone();
-    let stop = stop.clone();
+    let taken = taken.clone();
     let root_owned = root_owned.clone();
     // One searcher per worker: its 64 KB read buffer is reused across files
     let mut searcher = SearcherBuilder::new()
@@ -83,7 +84,7 @@ pub fn fs_grep(pattern: String, root: String, opts: GrepOptions) -> Result<Vec<G
     let mut file_hits: Vec<GrepHit> = Vec::new();
 
     Box::new(move |dent_res| {
-      if stop.load(Ordering::Relaxed) {
+      if taken.load(Ordering::Relaxed) >= max_matches {
         return WalkState::Quit;
       }
       let dent = match dent_res {
@@ -109,13 +110,13 @@ pub fn fs_grep(pattern: String, root: String, opts: GrepOptions) -> Result<Vec<G
         }
       }
 
-      let abs = path.to_string_lossy().into_owned();
+      let abs = path.to_string_lossy();
       file_hits.clear();
       let _ = searcher.search_path(
         &matcher,
         path,
         UTF8(|line_num, text| {
-          if file_hits.len() >= max_matches || stop.load(Ordering::Relaxed) {
+          if taken.fetch_add(1, Ordering::Relaxed) >= max_matches {
             return Ok(false);
           }
           file_hits.push(make_hit(&matcher, &abs, &rel, line_num, text));
@@ -129,11 +130,7 @@ pub fn fs_grep(pattern: String, root: String, opts: GrepOptions) -> Result<Vec<G
       let Ok(mut guard) = hits.lock() else {
         return WalkState::Quit;
       };
-      let room = max_matches.saturating_sub(guard.len());
-      if file_hits.len() >= room {
-        stop.store(true, Ordering::Relaxed);
-      }
-      guard.extend(file_hits.drain(..).take(room));
+      guard.append(&mut file_hits);
       WalkState::Continue
     })
   });

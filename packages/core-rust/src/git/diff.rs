@@ -61,11 +61,9 @@ fn to_hunk(patch: &Patch, idx: usize) -> Result<DiffHunk, git2::Error> {
 fn extract_file_diffs(diff: &Diff) -> Result<Vec<FileDiff>, Error> {
   let walk_err = |e: git2::Error| Error::from_reason(format!("Failed to walk diff: {e}"));
   let mut file_diffs = Vec::with_capacity(diff.deltas().len());
-  for idx in 0..diff.deltas().len() {
+  for (idx, delta) in diff.deltas().enumerate() {
+    // Loading the patch sets the delta's binary flag and sizes (max_size marks big files binary)
     let patch = Patch::from_diff(diff, idx).map_err(walk_err)?;
-    let Some(delta) = patch.as_ref().map(Patch::delta).or_else(|| diff.get_delta(idx)) else {
-      continue;
-    };
     let old_path = path_of(&delta.old_file());
     let path = path_of(&delta.new_file())
       .filter(|p| !p.is_empty())
@@ -156,8 +154,7 @@ mod tests {
     fs::write(tmp.path().join("new.txt"), "fresh\n").unwrap();
     fs::write(tmp.path().join("big.txt"), &big).unwrap();
 
-    let mut diffs = get_diff(tmp.path().to_string_lossy().into_owned(), false).unwrap();
-    diffs.sort_by(|x, y| x.path.cmp(&y.path));
+    let diffs = get_diff(tmp.path().to_string_lossy().into_owned(), false).unwrap();
     let by = |p: &str| diffs.iter().find(|d| d.path == p).unwrap();
     let lines = |p: &str| -> Vec<(String, String)> {
       by(p).hunks.iter().flat_map(|h| &h.lines).map(|l| (l.line_type.clone(), l.content.clone())).collect()
