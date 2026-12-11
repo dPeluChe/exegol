@@ -81,11 +81,14 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const pointerAnchor = useRef<PointerAnchor>(null);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
 
   const close = useCallback(() => {
     setOpen(false);
     setQuery("");
     setSelectedIndex(0);
+    pointerAnchor.current = null;
+    lastPointer.current = null;
   }, [setOpen]);
 
   const commands = useCommands(close, open);
@@ -150,7 +153,9 @@ export function CommandPalette() {
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") pointerAnchor.current = "pending";
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        pointerAnchor.current = lastPointer.current ?? "pending";
+      }
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setSelectedIndex(Math.max(0, Math.min(active + 1, shown.length - 1)));
@@ -184,6 +189,9 @@ export function CommandPalette() {
           className="fixed left-1/2 top-[15%] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border shadow-2xl"
           style={{ background: "var(--bg-secondary)", borderColor: "var(--border)" }}
           onKeyDown={handleKeyDown}
+          onPointerMove={(e) => {
+            lastPointer.current = { x: e.screenX, y: e.screenY };
+          }}
           aria-label="Command palette"
         >
           <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
