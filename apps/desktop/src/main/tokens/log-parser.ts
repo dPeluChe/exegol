@@ -86,17 +86,18 @@ async function scanFile(
   let prev = stats.staged ? progress.get(path) : undefined;
   const mode = resumeMode(prev, info);
   if (mode === "same") return [];
+  stats.parsedFiles++;
   try {
     if (prev && (mode === "reset" || !(await stillAppendOnly(path, prev)))) prev = undefined;
     const { entries, end, carry } = await parse(path, since, prev);
-    stats.parsedFiles++;
-    const { dev, ino, size, mtimeMs } = info;
-    const prints = await filePrints(path, end.offset);
-    stats.staged?.set(path, { dev, ino, size, mtimeMs, ...end, ...prints, carry });
+    if (stats.staged) {
+      const { dev, ino, size, mtimeMs } = info;
+      const prints = await filePrints(path, end.offset);
+      stats.staged.set(path, { dev, ino, size, mtimeMs, ...end, ...prints, carry });
+    }
     return entries;
   } catch {
     /* unreadable file: its last progress stays */
-    stats.parsedFiles++;
     return [];
   }
 }

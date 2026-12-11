@@ -41,27 +41,25 @@ export function resumeMode(
   return "grown";
 }
 
-async function readSlice(path: string, start: number, length: number): Promise<string> {
-  if (length <= 0) return "";
-  const file = await open(path, "r");
-  try {
-    const buf = Buffer.alloc(length);
-    const { bytesRead } = await file.read(buf, 0, length, start);
-    return buf.subarray(0, bytesRead).toString("hex");
-  } finally {
-    await file.close();
-  }
-}
-
+/** The bytes before `offset` and the file's first ones, read through one handle */
 export async function filePrints(
   path: string,
   offset: number,
 ): Promise<{ head: string; tail: string }> {
-  const tailLen = Math.min(PRINT_BYTES, offset);
-  return {
-    head: await readSlice(path, 0, Math.min(PRINT_BYTES, offset)),
-    tail: await readSlice(path, offset - tailLen, tailLen),
-  };
+  const len = Math.min(PRINT_BYTES, offset);
+  if (len <= 0) return { head: "", tail: "" };
+  const file = await open(path, "r");
+  try {
+    const read = async (start: number) => {
+      const buf = Buffer.allocUnsafe(len);
+      const { bytesRead } = await file.read(buf, 0, len, start);
+      return buf.subarray(0, bytesRead).toString("hex");
+    };
+    const [head, tail] = await Promise.all([read(0), read(offset - len)]);
+    return { head, tail };
+  } finally {
+    await file.close();
+  }
 }
 
 // Heuristic, not a guarantee: a grown file that also had middle bytes rewritten in place,
