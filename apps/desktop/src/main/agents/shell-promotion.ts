@@ -8,6 +8,7 @@ import type Database from "libsql";
 import { setAgentModel, setAgentYolo } from "../db/queries";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import {
   foregroundCommands,
   launchFlagsFromArgs,
@@ -254,6 +255,6 @@ export function startShellPromotion(db: Database.Database, maps: SessionMaps): (
     }
   };
   const timer = setInterval(() => void trackTask("shell promotion", tick), POLL_MS);
-  timer.unref?.();
+  untilQuit(timer);
   return () => clearInterval(timer);
 }

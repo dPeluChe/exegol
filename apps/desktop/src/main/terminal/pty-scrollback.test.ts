@@ -3,17 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HeadlessEmulator } from "./headless-emulator";
-import { flushScrollbackSync } from "./pty-scrollback";
+import { flushScrollbackSync, queueScrollbackFlush } from "./pty-scrollback";
 import type { Session } from "./pty-session-types";
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
 const dirs: string[] = [];
 
-function session(emulator: HeadlessEmulator): Session {
+function session(emulator: HeadlessEmulator, id = "a1"): Session {
   const dir = mkdtempSync(join(tmpdir(), "exegol-scrollback-"));
   dirs.push(dir);
-  return { id: "a1", emulator, scrollbackPath: join(dir, "a1.ansi") } as Session;
+  return { id, emulator, scrollbackPath: join(dir, `${id}.ansi`) } as Session;
 }
+
+const nextMacrotask = () => new Promise((r) => setImmediate(r));
 
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -51,5 +53,31 @@ describe("scrollback flush dirty check", () => {
     emulator.write("$ ");
     expect(emulator.hasContent).toBe(true);
     emulator.dispose();
+  });
+
+  it("spreads due flushes one serialize per macrotask, with the same content", async () => {
+    const a = new HeadlessEmulator(80, 24);
+    const b = new HeadlessEmulator(80, 24);
+    const sa = session(a, "a1");
+    const sb = session(b, "b1");
+    a.write("alpha");
+    b.write("beta");
+    await settle();
+    const snapA = vi.spyOn(a, "snapshot");
+    const snapB = vi.spyOn(b, "snapshot");
+
+    queueScrollbackFlush(sa);
+    queueScrollbackFlush(sb);
+    queueScrollbackFlush(sa);
+    await nextMacrotask();
+    expect(snapA.mock.calls.length + snapB.mock.calls.length).toBe(1);
+    await nextMacrotask();
+    await settle();
+    expect(snapA).toHaveBeenCalledTimes(1);
+    expect(snapB).toHaveBeenCalledTimes(1);
+    expect(readFileSync(sa.scrollbackPath as string, "utf-8")).toBe(a.snapshot());
+    expect(readFileSync(sb.scrollbackPath as string, "utf-8")).toBe(b.snapshot());
+    a.dispose();
+    b.dispose();
   });
 });

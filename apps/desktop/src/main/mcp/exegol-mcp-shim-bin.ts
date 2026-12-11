@@ -240,9 +240,16 @@ function callSocket(
   // Whether it reached the wire decides what a timeout means: in the outbox it never ran; written,
   // it may have run and lost the ack.
   return new Promise((resolve, reject) => {
+    // Settling clears the 30 s timer, so a long session's answered calls do not pile up behind it
     const entry: PendingCall = {
-      resolve,
-      reject,
+      resolve: (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      reject: (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
       sent: false,
       recoveryHint: recoveryHintFor(label),
     };
@@ -271,7 +278,11 @@ function callSocket(
     }
     if (outbox.length >= MAX_OUTBOX) {
       const dropped = outbox.shift();
-      if (dropped) pending.get(dropped.id)?.reject(new Error("Exegol MCP outbox full — dropped"));
+      const waiter = dropped && pending.get(dropped.id);
+      if (dropped && waiter) {
+        pending.delete(dropped.id);
+        waiter.reject(new Error("Exegol MCP outbox full — dropped"));
+      }
     }
     outbox.push({ id, payload });
   });

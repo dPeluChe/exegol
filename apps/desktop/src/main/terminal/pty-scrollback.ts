@@ -19,11 +19,34 @@ function dirtySnapshot(
   return snapshot ? { path, snapshot, revision } : null;
 }
 
+/** Due flushes, one serialize per macrotask: sessions whose 5 s timers fire together (a broadcast,
+ *  a reattach) no longer serialize back to back in one tick, blocking main for all of them */
+const due = new Set<Session>();
+let draining = false;
+
+function drainOne(): void {
+  const next = due.values().next();
+  if (next.done) {
+    draining = false;
+    return;
+  }
+  due.delete(next.value);
+  void flushScrollbackAsync(next.value);
+  setImmediate(drainOne);
+}
+
+export function queueScrollbackFlush(session: Session): void {
+  due.add(session);
+  if (draining) return;
+  draining = true;
+  setImmediate(drainOne);
+}
+
 export function scheduleScrollbackFlush(session: Session): void {
   if (!session.scrollbackPath || session.flushTimer) return;
   session.flushTimer = setTimeout(() => {
     session.flushTimer = null;
-    flushScrollbackAsync(session);
+    queueScrollbackFlush(session);
   }, SCROLLBACK_THROTTLE_MS);
 }
 

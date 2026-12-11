@@ -40,6 +40,7 @@ import { DATA_DIR_OVERRIDE, OWNS_USER_CONFIG } from "./lib/data-dir";
 import { broadcast } from "./lib/event-bus";
 import { flushLogSync, logger, markShutdown, startLogFile } from "./lib/logger";
 import { startStallWatch, trackTask } from "./lib/main-stalls";
+import { clearUntilQuit } from "./lib/until-quit";
 import { installAgentCli } from "./mcp/agent-cli-install";
 import {
   ensureExegolMcpServerStarted,
@@ -334,6 +335,7 @@ function teardownSteps() {
     { name: "gpuWatch", run: stopGpuWatch },
     { name: "messageSweep", run: stopSweep },
     { name: "prWatch", run: stopPrWatch },
+    { name: "sweeps", run: clearUntilQuit },
     { name: "database", run: closeDatabase },
     // Last: it silences console output, and until now it ran FIRST — hiding
     // every [Shutdown] line in the dev terminal, the one place someone chasing

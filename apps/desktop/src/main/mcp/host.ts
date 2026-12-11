@@ -168,6 +168,9 @@ class StdioTransport {
       this.process.kill();
       this.process = null;
     }
+    // Rejecting clears each request's 30 s timer; a bare clear() left the callers waiting on it
+    const err = new Error("MCP transport stopped");
+    for (const pending of this.pendingRequests.values()) pending.reject(err);
     this.pendingRequests.clear();
   }
 }
@@ -322,6 +325,9 @@ export class McpHost {
       state.status = "error";
       state.error = err instanceof Error ? err.message : String(err);
       logger.error(`[MCP] Failed to connect to ${config.name}:`, err);
+      // A server that started but failed the handshake kept running with no one able to use it
+      if (transport instanceof StdioTransport) transport.onDisconnect = null;
+      transport.stop();
     }
 
     return state;
