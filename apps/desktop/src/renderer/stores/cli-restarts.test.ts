@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { restartOrder, updateGaveUp, useCliRestartStore } from "./cli-restarts";
+import { restartOrder, restartSlice, updateGaveUp, useCliRestartStore } from "./cli-restarts";
 
 describe("updateGaveUp", () => {
   it("waits for the update, 10 min at most or 30 s after its shell ended", () => {
@@ -34,5 +34,19 @@ describe("useCliRestartStore", () => {
     s.cancel("a");
     expect(useCliRestartStore.getState().pending.a).toBeUndefined();
     expect(useCliRestartStore.getState().updates.a).toBeUndefined();
+  });
+});
+
+describe("restartSlice", () => {
+  it("keeps the pending sessions and their update shells, the same objects", () => {
+    const agents = { a: { n: 1 }, b: { n: 2 }, sh: { n: 3 }, other: { n: 4 } };
+    const slice = restartSlice(
+      agents,
+      { a: "update", b: true, gone: "now" },
+      { a: { startedAt: 0, shellId: "sh" }, other: { startedAt: 0, shellId: "other" } },
+    );
+    expect(slice).toEqual({ a: agents.a, b: agents.b, sh: agents.sh });
+    expect(slice.sh).toBe(agents.sh);
+    expect(restartSlice(agents, {}, {})).toEqual({});
   });
 });

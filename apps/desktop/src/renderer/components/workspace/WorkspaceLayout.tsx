@@ -6,7 +6,7 @@ import {
   PanelResizeHandle,
 } from "react-resizable-panels";
 import { useShallow } from "zustand/react/shallow";
-import { usePaneProject } from "../../contexts/ProjectScope";
+import { usePanePolling, usePaneProject } from "../../contexts/ProjectScope";
 import { HOST_ATTR, HOSTED_PANE_TYPES, placeHosts, SLOT_ATTR } from "../../lib/pane-hosts";
 import { type LayoutNode, selectPanesOf, useWorkspaceStore } from "../../stores/workspace";
 import { collectPaneIds } from "../../stores/workspace/helpers";
@@ -104,6 +104,7 @@ interface WorkspaceLayoutProps {
 export function WorkspaceLayout({ layout, tabId }: WorkspaceLayoutProps) {
   const layer = useRef<HTMLDivElement>(null);
   const { projectId } = usePaneProject();
+  const shown = usePanePolling();
   const hosted = useWorkspaceStore(
     useShallow((s) => {
       const panes = selectPanesOf(projectId)(s);
@@ -116,17 +117,18 @@ export function WorkspaceLayout({ layout, tabId }: WorkspaceLayoutProps) {
   );
 
   // Before paint, on every change of the tree: a host is never seen off its slot. Any move of a
-  // slot comes with a panel changing size, so the panels are what is watched
+  // slot comes with a panel changing size, so the panels are what is watched. A hidden tab or kept
+  // project is placed when shown again, still before paint
   // biome-ignore lint/correctness/useExhaustiveDependencies: the tree and the hosts are the triggers
   useLayoutEffect(() => {
     const el = layer.current;
-    if (!el) return;
+    if (!el || !shown) return;
     placeHosts(el);
     const watch = new ResizeObserver(() => placeHosts(el));
     watch.observe(el);
     for (const part of el.querySelectorAll(`[data-panel], [${SLOT_ATTR}]`)) watch.observe(part);
     return () => watch.disconnect();
-  }, [layout, hosted]);
+  }, [layout, hosted, shown]);
 
   return (
     <div ref={layer} className="relative h-full w-full">
