@@ -3,6 +3,7 @@ import { getAppSettings } from "../db/queries/settings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { getNotificationBus } from "../notifications/bus";
 import { getPtyHost } from "../terminal/pty-host";
 import { needsUser } from "./agent-message-queue";
@@ -103,5 +104,5 @@ export function startStuckTurnSweep(db: Database.Database): void {
       logger.warn("[StuckTurn] check failed:", err);
     }
   }, CHECK_MS);
-  timer.unref?.();
+  untilQuit(timer);
 }

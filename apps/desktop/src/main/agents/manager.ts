@@ -47,8 +47,9 @@ import {
 } from "./reattach-sidecar-agents";
 import { liveSessionIds, recoverLostSessionId } from "./recover-lost-session";
 import { getProviderRegistry } from "./registry";
+import { scrollbackTail } from "./scrollback-buffer";
 import type { SessionMaps } from "./session-maps";
-import { resolveCommand } from "./shell-path";
+import { resolveCommand, shellPathReady } from "./shell-path";
 import { startShellPromotion } from "./shell-promotion";
 import {
   type AgentContext,
@@ -71,6 +72,8 @@ export function getAgentManager(): AgentManager {
 }
 
 const STOP_TIMEOUT_MS = 5_000;
+/** Enough of a failed resume's output to read the CLI's "no session" line */
+const RESUME_TAIL_CHARS = 4096;
 
 /** The renderer relaunches it fresh in the same pane (Re-launch keeps model, YOLO, access mode) */
 function reportMissedResume(agent: Agent): void {
@@ -130,6 +133,7 @@ export class AgentManager {
     if (!cliConfig) {
       throw new Error(`No CLI configuration found for agent type: ${agent.cliType}`);
     }
+    await shellPathReady();
     // A CLI that renamed its binary (kilocode → kilo): launch whichever this machine has
     cliConfig.command = resolveCommand(cliConfig.command);
 
@@ -260,7 +264,7 @@ export class AgentManager {
         exitCode,
         stopRequested: this.stopRequested.has(agent.id),
         cliType: agent.cliType,
-        tail: stripAnsi(this.scrollbackBuffers.get(agent.id)?.join("").slice(-4096) ?? ""),
+        tail: stripAnsi(scrollbackTail(this.scrollbackBuffers.get(agent.id), RESUME_TAIL_CHARS)),
       });
       onExit(exitCode);
       // The session it ran (or failed to find) changed this folder's list
@@ -365,8 +369,8 @@ export class AgentManager {
   }
 
   /** A CLI typed in a plain terminal promotes that session to the agent (shell-promotion.ts) */
-  startShellPromotion(db: Database.Database): () => void {
-    return startShellPromotion(db, this.getSessionMaps());
+  startShellPromotion(db: Database.Database, appHidden?: () => boolean): () => void {
+    return startShellPromotion(db, this.getSessionMaps(), appHidden);
   }
 
   listRunning(): string[] {

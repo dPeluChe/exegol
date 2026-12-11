@@ -124,5 +124,7 @@ export type RustFileDiff = {
   oldPath: string | null;
   status: string;
   binary: boolean;
+  /** Over the per-file byte cap: no hunks */
+  tooLarge: boolean;
   hunks: RustDiffHunk[];
 };

@@ -9,8 +9,9 @@ export declare class AgentOutputStream {
    * Create a new output stream for an agent.
    * `resume_command_pattern`: substring prefix from provider config (e.g. "claude --resume ").
    * Pass empty string when the provider has no resume support.
+   * `scan_only`: skip ANSI strip and line parsing (full-screen TUIs whose scrape is ignored).
    */
-  constructor(cliType: string, resumeCommandPattern: string)
+  constructor(cliType: string, resumeCommandPattern: string, scanOnly?: boolean | undefined | null)
   /**
    * Process a chunk of raw PTY output.
    * Returns the status, step, signals and reports it found.
@@ -93,6 +94,8 @@ export interface FileDiff {
   status: string
   /** Whether this is a binary file. */
   binary: boolean
+  /** Over the per-file byte cap: no hunks, like a binary file. */
+  tooLarge: boolean
   /** Diff hunks for this file. */
   hunks: Array<DiffHunk>
 }

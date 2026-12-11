@@ -12,6 +12,7 @@ import { sweepRecordings } from "../dictation/recordings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { MCP_CONFIG_DIR } from "../mcp/exegol-mcp-config";
 import { MCP_TOKENS_DIR, tokenKeyFor } from "../mcp/exegol-mcp-token-file";
 import { heavyWorktrees } from "./worktree-cleanup";
@@ -180,6 +181,6 @@ export function scheduleHousekeeping(db: Database.Database): void {
     void trackTask("housekeeping", run).catch((err) =>
       logger.warn("[Housekeeping] sweep failed:", err),
     );
-  setTimeout(safeRun, START_DELAY_MS).unref?.();
-  setInterval(safeRun, DAY_MS).unref?.();
+  untilQuit(setTimeout(safeRun, START_DELAY_MS));
+  untilQuit(setInterval(safeRun, DAY_MS));
 }

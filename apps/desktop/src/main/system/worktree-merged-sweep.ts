@@ -7,6 +7,7 @@ import { getAppSettings } from "../db/queries/settings";
 import { ghPace, runGh } from "../integrations/github/gh-gateway";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { type GitRunner, pathKey, runGit } from "../lib/worktree-safety";
 import { inUse, projectRepoKeys, removeIfSafe } from "./worktree-housekeeping";
 
@@ -135,6 +136,6 @@ export function scheduleMergedWorktreeSweep(db: Database.Database): void {
         if (n > 0) logger.info(`[Worktrees] removed ${n} worktree(s) whose PR merged`);
       })
       .catch((err) => logger.warn("[Worktrees] merged sweep failed:", err));
-  setTimeout(run, START_DELAY_MS).unref?.();
-  setInterval(run, EVERY_MS).unref?.();
+  untilQuit(setTimeout(run, START_DELAY_MS));
+  untilQuit(setInterval(run, EVERY_MS));
 }

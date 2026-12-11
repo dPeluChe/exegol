@@ -61,7 +61,7 @@ describe("planShellTransitions", () => {
 });
 
 describe("needsProcessRead", () => {
-  const read = { at: 10_000, ids: new Set(["s1"]) };
+  const read = { at: 10_000, steps: new Map<string, string | null>([["s1", null]]) };
   const noInput = () => undefined;
 
   it("skips a shell at its prompt with no input since the last read", () => {
@@ -75,22 +75,30 @@ describe("needsProcessRead", () => {
     expect(needsProcessRead([shell], { ...read, at: 13_000 }, () => 9_999, 16_000)).toBe(false);
   });
 
-  it("reads after input, a foreground command, a promoted CLI or a new session", () => {
+  it("reads after input, a new session, or a new foreground command", () => {
     expect(needsProcessRead([shell], read, () => 10_000, 13_000)).toBe(true);
     expect(needsProcessRead([{ ...shell, currentStep: "npm" }], read, noInput, 13_000)).toBe(true);
-    expect(
-      needsProcessRead(
-        [{ ...shell, cliType: "codex", launchedInShell: true }],
-        read,
-        noInput,
-        13_000,
-      ),
-    ).toBe(true);
     expect(needsProcessRead([{ ...shell, id: "s2" }], read, noInput, 13_000)).toBe(true);
+    const ran = { ...read, steps: new Map([["s1", "npm"]]) };
+    expect(needsProcessRead([shell], ran, noInput, 13_000)).toBe(true);
   });
 
-  it("still reads every 30 s", () => {
+  it("leaves a long foreground job read once to the idle pace", () => {
+    const dev = { ...shell, currentStep: "pnpm" };
+    const devRead = { ...read, steps: new Map([["s1", "pnpm"]]) };
+    expect(needsProcessRead([dev], devRead, noInput, 13_000)).toBe(false);
+    expect(needsProcessRead([dev], devRead, () => 10_000, 13_000)).toBe(true);
+  });
+
+  it("reads a promoted CLI every poll: its exit stops messages typed at a bare prompt", () => {
+    const cli = { ...shell, cliType: "claude-code", launchedInShell: true };
+    expect(needsProcessRead([cli], read, noInput, 13_000)).toBe(true);
+  });
+
+  it("still reads every 30 s, every 60 s with the app hidden", () => {
     expect(needsProcessRead([shell], read, noInput, 40_000)).toBe(true);
+    expect(needsProcessRead([shell], read, noInput, 40_000, true)).toBe(false);
+    expect(needsProcessRead([shell], read, noInput, 70_000, true)).toBe(true);
   });
 });
 

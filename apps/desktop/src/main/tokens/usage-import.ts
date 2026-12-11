@@ -4,9 +4,10 @@ import { importScannedTokenUsage } from "../db/queries/token-usage";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { isInside } from "../system/ports";
 import { checkAllBudgets } from "./budget-check";
-import { scanAllLogs } from "./log-parser";
+import { resetScanProgress, scanAllLogs } from "./log-parser";
 import { checkUsageLimits } from "./usage-limits";
 
 export const USAGE_IMPORT_KEY = "token_usage_import";
@@ -56,6 +57,7 @@ function projectRoots(db: Database.Database): ProjectRoot[] {
 }
 
 let running: Promise<UsageImportState> | null = null;
+let lastProjects = "";
 
 /** Sessions outside every project (and aider's, which carry no folder) are skipped */
 export function runUsageImport(db: Database.Database): Promise<UsageImportState> {
@@ -66,9 +68,18 @@ export function runUsageImport(db: Database.Database): Promise<UsageImportState>
       getJsonSetting<UsageImportState | null>(db, USAGE_IMPORT_KEY, null),
       at,
     );
-    const { entries } = await scanAllLogs(since, undefined, undefined, modifiedSince);
     const roots = projectRoots(db);
+    // Records read before a project existed were skipped: a new one reads modified files whole.
+    // Worktrees are left out: their sessions start after their row
+    const projectsKey = JSON.stringify(
+      db.prepare("SELECT id, path FROM projects ORDER BY id").all(),
+    );
+    if (projectsKey !== lastProjects) resetScanProgress();
+    lastProjects = projectsKey;
+    const scan = await scanAllLogs(since, undefined, undefined, modifiedSince);
+    const { entries } = scan;
     const result = await importScannedTokenUsage(db, entries, (e) => projectForCwd(roots, e.cwd));
+    scan.commit();
     const state = { at, ...result };
     setJsonSetting(db, USAGE_IMPORT_KEY, state);
     if (entries.length > 0) {
@@ -99,6 +110,6 @@ export function scheduleUsageImport(db: Database.Database): void {
         onUsageChanged(db);
       })
       .catch((err) => logger.warn("[TokenUsage] import failed:", err));
-  setTimeout(run, START_DELAY_MS).unref?.();
-  setInterval(run, INTERVAL_MS).unref?.();
+  untilQuit(setTimeout(run, START_DELAY_MS));
+  untilQuit(setInterval(run, INTERVAL_MS));
 }

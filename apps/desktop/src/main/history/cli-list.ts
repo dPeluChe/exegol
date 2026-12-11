@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import type { ZodType } from "zod";
-import { execCli, findOnPath } from "../agents/shell-path";
+import { execCli, findOnPath, shellPathReady } from "../agents/shell-path";
 import { childEnv } from "../lib/child-env";
 import { mapWithConcurrency } from "../lib/concurrency";
 import { AsyncLruCache } from "../lib/lru-cache";
@@ -30,6 +30,7 @@ export function cliListing<T>(
   schema: ZodType<T[]>,
 ): Promise<T[]> {
   return listings.getOrCompute(`${provider}:${cwd}`, async () => {
+    await shellPathReady();
     const bin = findOnPath(command);
     if (!bin) throw new StoreUnavailable(`${command} not installed`);
     if (!existsSync(cwd)) return [];

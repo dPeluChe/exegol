@@ -14,7 +14,7 @@ import { safeStorage } from "electron";
 import type Database from "libsql";
 import { cliSetupFor } from "../agents/cli-catalog";
 import { getProviderRegistry } from "../agents/registry";
-import { _getFullPath, commandOnPath } from "../agents/shell-path";
+import { _getFullPath, commandOnPath, shellPathReady } from "../agents/shell-path";
 import { coreRust } from "../agents/spawn-env";
 import { isWaylandSession } from "../bootstrap/global-hotkey";
 import { getAppSettings } from "../db/queries/settings";
@@ -218,12 +218,13 @@ function checkStaleWorktrees(db: Database.Database): DoctorCheck {
 // ─── Main entry ─────────────────────────────────────────────────────────────
 
 export async function runDoctorChecks(db: Database.Database): Promise<DoctorReport> {
+  const ready = shellPathReady();
   const s = getAppSettings(db);
   const ollamaConfig = { url: s.ollamaUrl, model: s.ollamaModel };
   const [cliChecks, gitVersion, ghAvailable, ollama, mcpCheck] = await Promise.all([
-    runCliDetection(),
-    checkGitVersion(),
-    checkCommandAvailable("gh"),
+    ready.then(runCliDetection),
+    ready.then(checkGitVersion),
+    ready.then(() => checkCommandAvailable("gh")),
     checkOllamaStatus(ollamaConfig),
     checkMcpSocket(),
   ]);

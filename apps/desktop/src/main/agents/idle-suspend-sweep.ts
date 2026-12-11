@@ -12,6 +12,7 @@ import { runNative } from "../lib/concurrency";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { listTcpListeners } from "../system/ports";
 import { type ProcRow, readProcessTable } from "../system/shell-clis";
 import { getPtyHost } from "../terminal/pty-host";
@@ -254,5 +255,5 @@ export function startIdleSuspend(db: Database.Database): void {
         busy = false;
       });
   }, SWEEP_MS);
-  timer.unref?.();
+  untilQuit(timer);
 }

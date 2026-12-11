@@ -243,6 +243,8 @@ export class PipelineExecutor {
     } catch (err) {
       logger.error("[Pipeline] Failed to spawn agent for step:", err);
       handleStepComplete(this.getStepDeps(), db, runId, stepIndex, agent.id, 1, template);
+      // No PTY, so no exit would ever remove an idle monitor's data listener and timer
+      return;
     }
 
     const idleSeconds = provider?.capabilities?.pipelineIdleCloseSeconds ?? 0;

@@ -2,6 +2,7 @@ import type { AgentStatus, ScreenDialog } from "@exegol/shared";
 import type Database from "libsql";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { getNotificationBus } from "../notifications/bus";
 import { getPtyHost } from "../terminal/pty-host";
 import {
@@ -119,5 +120,5 @@ export function startQuestionWatch(db: Database.Database): void {
       logger.warn("[QuestionWatch] check failed:", err);
     }
   }, CHECK_MS);
-  timer.unref?.();
+  untilQuit(timer);
 }

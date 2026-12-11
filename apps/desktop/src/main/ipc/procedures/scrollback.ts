@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { access, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { app } from "electron";
 import { z } from "zod";
+import { writeFileAtomic } from "../../lib/atomic-write";
 import { isPathInside } from "../../security/path-guard";
 import { getPtyHost } from "../../terminal/pty-host";
 import { publicProcedure, router } from "../trpc";
@@ -9,13 +10,7 @@ import { publicProcedure, router } from "../trpc";
 // Only allow safe characters in agentId (nanoid alphabet + underscore/hyphen)
 const safeAgentIdPattern = /^[a-zA-Z0-9_-]+$/;
 
-function getScrollbackDir(): string {
-  const dir = join(app.getPath("userData"), "scrollback");
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true });
-  }
-  return dir;
-}
+const getScrollbackDir = () => join(app.getPath("userData"), "scrollback");
 
 function scrollbackFile(agentId: string, ext: "log" | "serialized"): string {
   if (!safeAgentIdPattern.test(agentId)) {
@@ -30,12 +25,18 @@ function scrollbackFile(agentId: string, ext: "log" | "serialized"): string {
   return filePath;
 }
 
+const fileExists = (path: string) =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
+
 const getScrollbackPath = (agentId: string) => scrollbackFile(agentId, "log");
 const getSerializedPath = (agentId: string) => scrollbackFile(agentId, "serialized");
 
 export const scrollbackRouter = router({
   /** Get scrollback content. Prefers: live snapshot > serialized file > raw log. */
-  get: publicProcedure.input(z.object({ agentId: z.string() })).query(({ input }) => {
+  get: publicProcedure.input(z.object({ agentId: z.string() })).query(async ({ input }) => {
     // T36: Try live headless emulator snapshot first (most up-to-date)
     const ptyHost = getPtyHost();
     if (ptyHost.isAlive(input.agentId)) {
@@ -44,36 +45,28 @@ export const scrollbackRouter = router({
     }
 
     // Try serialized state file (renderer-persisted, highest fidelity)
-    const serializedPath = getSerializedPath(input.agentId);
-    if (existsSync(serializedPath)) {
-      try {
-        return readFileSync(serializedPath, "utf-8");
-      } catch {
-        // Fall through to raw scrollback
-      }
-    }
+    const serialized = await readFile(getSerializedPath(input.agentId), "utf-8").catch(() => null);
+    if (serialized !== null) return serialized;
 
     // Fall back to raw scrollback log (headless emulator periodic snapshots)
-    const filePath = getScrollbackPath(input.agentId);
-    if (!existsSync(filePath)) {
-      return null;
-    }
-    return readFileSync(filePath, "utf-8");
+    return readFile(getScrollbackPath(input.agentId), "utf-8").catch(() => null);
   }),
 
-  exists: publicProcedure.input(z.object({ agentId: z.string() })).query(({ input }) => {
-    return (
-      existsSync(getSerializedPath(input.agentId)) || existsSync(getScrollbackPath(input.agentId))
-    );
+  exists: publicProcedure.input(z.object({ agentId: z.string() })).query(async ({ input }) => {
+    const found = await Promise.all([
+      fileExists(getSerializedPath(input.agentId)),
+      fileExists(getScrollbackPath(input.agentId)),
+    ]);
+    return found.includes(true);
   }),
 
   /** Save serialized terminal state (called from renderer when agent stops). */
   saveSerialized: publicProcedure
     .input(z.object({ agentId: z.string(), content: z.string() }))
-    .mutation(({ input }) => {
+    .mutation(async ({ input }) => {
       const filePath = getSerializedPath(input.agentId);
-      mkdirSync(getScrollbackDir(), { recursive: true });
-      writeFileSync(filePath, input.content, "utf-8");
+      await mkdir(getScrollbackDir(), { recursive: true });
+      await writeFileAtomic(filePath, input.content);
       return { success: true };
     }),
 });

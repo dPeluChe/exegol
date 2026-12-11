@@ -7,6 +7,7 @@ import { countPersonalThreads } from "../db/queries/inbox";
 import { listTalkSince, messageCursor } from "../db/queries/messages";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { getNotificationBus } from "../notifications/bus";
 import { isReadingAloud } from "../speech/reading";
 import {
@@ -113,5 +114,5 @@ export function startCommanderFeed(db: Database.Database): void {
         busy = false;
       });
   }, CHECK_MS);
-  timer.unref?.();
+  untilQuit(timer);
 }
