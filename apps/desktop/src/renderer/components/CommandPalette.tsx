@@ -3,6 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Cuboid, Keyboard, Search, Terminal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appKeys } from "../lib/keymap";
+import { type PointerAnchor, pointerTakeover } from "../lib/pointer-takeover";
 import { runCommandInNewTab } from "../lib/spawn-shell";
 import { trpcInvoke } from "../lib/trpc-client";
 import { useAppStore } from "../stores/app";
@@ -79,6 +80,7 @@ export function CommandPalette() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const pointerAnchor = useRef<PointerAnchor>(null);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -148,6 +150,7 @@ export function CommandPalette() {
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") pointerAnchor.current = "pending";
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setSelectedIndex(Math.max(0, Math.min(active + 1, shown.length - 1)));
@@ -258,9 +261,14 @@ export function CommandPalette() {
                           background: isSelected ? "var(--bg-hover)" : "transparent",
                         }}
                         onClick={() => cmd.action()}
-                        // Not mouseenter: scrolling the selection into view slides rows under a still pointer
-                        onPointerMove={() => {
-                          if (idx !== active) setSelectedIndex(idx);
+                        // After the keys moved the selection, only a pointer that really moved takes it back
+                        onPointerMove={(e) => {
+                          const turn = pointerTakeover(pointerAnchor.current, {
+                            x: e.screenX,
+                            y: e.screenY,
+                          });
+                          pointerAnchor.current = turn.anchor;
+                          if (turn.selects && idx !== active) setSelectedIndex(idx);
                         }}
                         // A row reached with Tab is the one Enter runs
                         onFocus={() => setSelectedIndex(idx)}
