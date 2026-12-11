@@ -116,11 +116,12 @@ export function WorkspaceLayout({ layout, tabId }: WorkspaceLayoutProps) {
   );
 
   // Before paint, on every change of the tree: a host is never seen off its slot. Any move of a
-  // slot comes with a panel changing size, so the panels are what is watched
+  // slot comes with a panel changing size, so the panels are what is watched. Hidden layers keep
+  // it (an agent drives a browser in a project behind); a layer with no host has nothing to place
   // biome-ignore lint/correctness/useExhaustiveDependencies: the tree and the hosts are the triggers
   useLayoutEffect(() => {
     const el = layer.current;
-    if (!el) return;
+    if (!el || hosted.length === 0) return;
     placeHosts(el);
     const watch = new ResizeObserver(() => placeHosts(el));
     watch.observe(el);
