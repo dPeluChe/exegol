@@ -1,0 +1,161 @@
+diff --git a/src/unix/pty.cc b/src/unix/pty.cc
+index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..3000510f05fe423cb91ee1d84960e2362caf85b3 100644
+--- a/src/unix/pty.cc
++++ b/src/unix/pty.cc
+@@ -373,6 +373,7 @@ Napi::Value PtyFork(const Napi::CallbackInfo& info) {
+     throw Napi::Error::New(napiEnv, "posix_spawnp failed.");
+   }
+   if (pty_nonblock(master) == -1) {
++    close(master);
+     throw Napi::Error::New(napiEnv, "Could not set master fd to nonblocking.");
+   }
+ #else
+@@ -684,6 +685,14 @@ pty_getproc(int fd, char *tty) {
+ #endif
+ 
+ #if defined(__APPLE__)
++// Exegol: closes the placeholder ptys opened to keep the child's stdio off fds 0-2.
++// Upstream 1.1.0 skipped low_fds[0] and returned early without closing: one pty lost per spawn
++static void close_low_fds(int* low_fds, size_t count) {
++  for (size_t i = 0; i <= count && i < 3; i++) {
++    if (low_fds[i] >= 0) close(low_fds[i]);
++  }
++}
++
+ static void
+ pty_posix_spawn(char** argv, char** env,
+                 const struct termios *termp,
+@@ -691,7 +700,7 @@ pty_posix_spawn(char** argv, char** env,
+                 int* master,
+                 pid_t* pid,
+                 int* err) {
+-  int low_fds[3];
++  int low_fds[3] = {-1, -1, -1};
+   size_t count = 0;
+ 
+   for (; count < 3; count++) {
+@@ -704,83 +713,66 @@ pty_posix_spawn(char** argv, char** env,
+               POSIX_SPAWN_SETSIGDEF |
+               POSIX_SPAWN_SETSIGMASK |
+               POSIX_SPAWN_SETSID;
+-  *master = posix_openpt(O_RDWR);
+-  if (*master == -1) {
+-    return;
+-  }
++  // Exegol: one cleanup for every path below; upstream 1.1.0 leaked the slave on success
++  // and the master, slave or placeholders on most failures
++  int slave = -1;
++  char slave_pty_name[128];
++  bool acts_ready = false;
++  bool attrs_ready = false;
++  posix_spawn_file_actions_t acts;
++  posix_spawnattr_t attrs;
++  sigset_t signal_set;
+ 
+-  int res = grantpt(*master) || unlockpt(*master);
+-  if (res == -1) {
+-    return;
+-  }
++  *err = -1;
++  *master = posix_openpt(O_RDWR);
++  if (*master == -1) goto done;
++  if (grantpt(*master) != 0 || unlockpt(*master) != 0) goto done;
+ 
+   // Use TIOCPTYGNAME instead of ptsname() to avoid threading problems.
+-  int slave;
+-  char slave_pty_name[128];
+-  res = ioctl(*master, TIOCPTYGNAME, slave_pty_name);
+-  if (res == -1) {
+-    return;
+-  }
+-
++  if (ioctl(*master, TIOCPTYGNAME, slave_pty_name) == -1) goto done;
+   slave = open(slave_pty_name, O_RDWR | O_NOCTTY);
+-  if (slave == -1) {
+-    return;
+-  }
+-
+-  if (termp) {
+-    res = tcsetattr(slave, TCSANOW, termp);
+-    if (res == -1) {
+-      return;
+-    };
+-  }
+-
+-  if (winp) {
+-    res = ioctl(slave, TIOCSWINSZ, winp);
+-    if (res == -1) {
+-      return;
+-    }
+-  }
+-
+-  posix_spawn_file_actions_t acts;
+-  posix_spawn_file_actions_init(&acts);
+-  posix_spawn_file_actions_adddup2(&acts, slave, STDIN_FILENO);
+-  posix_spawn_file_actions_adddup2(&acts, slave, STDOUT_FILENO);
+-  posix_spawn_file_actions_adddup2(&acts, slave, STDERR_FILENO);
+-  posix_spawn_file_actions_addclose(&acts, slave);
+-  posix_spawn_file_actions_addclose(&acts, *master);
++  if (slave == -1) goto done;
++  if (termp && tcsetattr(slave, TCSANOW, termp) == -1) goto done;
++  if (winp && ioctl(slave, TIOCSWINSZ, winp) == -1) goto done;
++
++  *err = posix_spawn_file_actions_init(&acts);
++  if (*err != 0) goto done;
++  acts_ready = true;
++  if ((*err = posix_spawn_file_actions_adddup2(&acts, slave, STDIN_FILENO)) != 0 ||
++      (*err = posix_spawn_file_actions_adddup2(&acts, slave, STDOUT_FILENO)) != 0 ||
++      (*err = posix_spawn_file_actions_adddup2(&acts, slave, STDERR_FILENO)) != 0 ||
++      (*err = posix_spawn_file_actions_addclose(&acts, slave)) != 0 ||
++      (*err = posix_spawn_file_actions_addclose(&acts, *master)) != 0)
++    goto done;
+ 
+-  posix_spawnattr_t attrs;
+-  posix_spawnattr_init(&attrs);
++  *err = posix_spawnattr_init(&attrs);
++  if (*err != 0) goto done;
++  attrs_ready = true;
+   *err = posix_spawnattr_setflags(&attrs, flags);
+-  if (*err != 0) {
+-    goto done;
+-  }
++  if (*err != 0) goto done;
+ 
+-  sigset_t signal_set;
+   /* Reset all signal the child to their default behavior */
+   sigfillset(&signal_set);
+   *err = posix_spawnattr_setsigdefault(&attrs, &signal_set);
+-  if (*err != 0) {
+-    goto done;
+-  }
++  if (*err != 0) goto done;
+ 
+   /* Reset the signal mask for all signals */
+   sigemptyset(&signal_set);
+   *err = posix_spawnattr_setsigmask(&attrs, &signal_set);
+-  if (*err != 0) {
+-    goto done;
+-  }
++  if (*err != 0) goto done;
+ 
+   do
+     *err = posix_spawn(pid, argv[0], &acts, &attrs, argv, env);
+   while (*err == EINTR);
+ done:
+-  posix_spawn_file_actions_destroy(&acts);
+-  posix_spawnattr_destroy(&attrs);
+-
+-  for (; count > 0; count--) {
+-    close(low_fds[count]);
+-  }
++  if (acts_ready) posix_spawn_file_actions_destroy(&acts);
++  if (attrs_ready) posix_spawnattr_destroy(&attrs);
++  if (slave != -1) close(slave);
++  if (*err != 0 && *master != -1) {
++    close(*master);
++    *master = -1;
++  }
++  close_low_fds(low_fds, count);
+ }
+ #endif
+ 
