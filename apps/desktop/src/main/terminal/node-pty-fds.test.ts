@@ -1,4 +1,5 @@
 import { fstatSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 // patches/node-pty@1.1.0.patch: without it every macOS spawn keeps two ptys open for good
@@ -13,6 +14,11 @@ const openPtys = () =>
 
 describe.runIf(process.platform === "darwin")("node-pty on macOS", () => {
   it("frees the ptys of sessions that exited", async () => {
+    const require = createRequire(import.meta.url);
+    const utils = require("node-pty/lib/utils") as {
+      loadNativeModule(name: string): { dir: string };
+    };
+    expect(utils.loadNativeModule("pty").dir).toBe("../build/Release/");
     const pty = await import("node-pty");
     const spawnOnce = () =>
       new Promise<void>((resolve) => {
