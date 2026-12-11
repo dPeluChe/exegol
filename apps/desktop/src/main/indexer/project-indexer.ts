@@ -122,9 +122,7 @@ async function runIndex(
     onProgress?.(progress);
 
     // Prepare DB statements
-    const getFileStmt = db.prepare(
-      "SELECT id, hash FROM file_index WHERE project_id = ? AND path = ?",
-    );
+    const getFileStmt = db.prepare("SELECT hash FROM file_index WHERE project_id = ? AND path = ?");
     const upsertFileStmt = db.prepare(
       `INSERT INTO file_index (id, project_id, path, hash, language, chunk_count, indexed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -153,9 +151,7 @@ async function runIndex(
       const hash = computeFileHash(content);
 
       // Check if file already indexed with same hash
-      const existing = getFileStmt.get(projectId, filePath) as
-        | { id: string; hash: string }
-        | undefined;
+      const existing = getFileStmt.get(projectId, filePath) as { hash: string } | undefined;
       if (existing?.hash === hash) {
         progress.skippedFiles++;
         continue; // Unchanged — skip
@@ -175,9 +171,9 @@ async function runIndex(
         : [];
       // One transaction per file, once its embeddings are back: no await inside it
       db.transaction(() => {
-        // The id the row holds: a row written meanwhile keeps its own
+        // RETURNING gives the id the row holds: a conflict keeps the existing one
         const { id: fileId } = upsertFileStmt.get(
-          existing?.id ?? nanoid(),
+          nanoid(),
           projectId,
           filePath,
           hash,
@@ -218,14 +214,16 @@ async function runIndex(
 
     const diskFiles = new Set(files);
     const gone = indexedFiles.filter((f) => !diskFiles.has(f.path));
-    const deleteFileStmt = db.prepare("DELETE FROM file_index WHERE id = ?");
-    db.transaction(() => {
-      for (const indexed of gone) {
-        deleteChunksStmt.run(indexed.id);
-        deleteFileStmt.run(indexed.id);
-      }
-    })();
-    if (gone.length > 0) logger.info(`[Indexer] Removed ${gone.length} deleted file(s) from index`);
+    if (gone.length > 0) {
+      const deleteFileStmt = db.prepare("DELETE FROM file_index WHERE id = ?");
+      db.transaction(() => {
+        for (const indexed of gone) {
+          deleteChunksStmt.run(indexed.id);
+          deleteFileStmt.run(indexed.id);
+        }
+      })();
+      logger.info(`[Indexer] Removed ${gone.length} deleted file(s) from index`);
+    }
 
     progress.status = "done";
     onProgress?.(progress);
