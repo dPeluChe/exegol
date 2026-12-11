@@ -176,26 +176,32 @@ const POLL_MS = 3_000;
 const SHARED_READ_MS = 1_500;
 /** Shells left alone still get a read this often: a background job can start a CLI */
 const IDLE_READ_MS = 30_000;
+/** With every window hidden nobody watches a promotion land, so idle reads wait longer */
+const HIDDEN_IDLE_READ_MS = 60_000;
+
+export interface ProcessRead {
+  at: number;
+  /** Each session seen at that read, with its foreground command */
+  steps: ReadonlyMap<string, string | null>;
+}
 
 /**
- * Whether a tick needs the process table. A plain shell at its prompt (no foreground command at
- * the last read) starts nothing until input reaches it, so a tick with only such shells and no
- * input since the poll before the last read skips the `ps`. That one extra poll covers a read
- * landing between Enter and the CLI's exec (slow preexec hooks), which sees no foreground yet.
+ * A promoted CLI is read every poll: its exit stops agent messages typed at a bare prompt. A
+ * plain shell starts nothing until input reaches it (one poll of slack for Enter before exec).
  */
 export function needsProcessRead(
   sessions: Pick<TerminalSession, "id" | "cliType" | "currentStep" | "launchedInShell">[],
-  lastRead: { at: number; ids: ReadonlySet<string> },
+  lastRead: ProcessRead,
   inputAt: (id: string) => number | undefined,
   now: number,
+  hidden = false,
 ): boolean {
-  if (now - lastRead.at >= IDLE_READ_MS) return true;
+  if (now - lastRead.at >= (hidden ? HIDDEN_IDLE_READ_MS : IDLE_READ_MS)) return true;
   return sessions.some(
     (s) =>
       s.cliType !== "shell" ||
       s.launchedInShell ||
-      s.currentStep !== null ||
-      !lastRead.ids.has(s.id) ||
+      lastRead.steps.get(s.id) !== s.currentStep ||
       (inputAt(s.id) ?? 0) >= lastRead.at - POLL_MS,
   );
 }
@@ -211,7 +217,11 @@ export function sharedReadAge(lastInput: number, now: number): number {
  * One `ps` per tick, only while a terminal session is live and could have started something
  * (`needsProcessRead`), shared with the metrics collector when recent.
  */
-export function startShellPromotion(db: Database.Database, maps: SessionMaps): () => void {
+export function startShellPromotion(
+  db: Database.Database,
+  maps: SessionMaps,
+  appHidden: () => boolean = () => false,
+): () => void {
   // A Windows process read starts PowerShell (~0.5 s CPU): too heavy every 3 s
   if (process.platform === "win32") {
     logger.info("[ShellPromotion] Off on Windows: a CLI typed in a terminal stays a terminal");
@@ -219,7 +229,7 @@ export function startShellPromotion(db: Database.Database, maps: SessionMaps): (
   }
   let busy = false;
   let lastFailure = "";
-  let lastRead: { at: number; ids: ReadonlySet<string> } = { at: 0, ids: new Set() };
+  let lastRead: ProcessRead = { at: 0, steps: new Map() };
   const tick = async () => {
     if (busy) return;
     busy = true;
@@ -227,12 +237,12 @@ export function startShellPromotion(db: Database.Database, maps: SessionMaps): (
       const sessions = listTerminalSessions(db);
       if (sessions.length === 0) return;
       const now = Date.now();
-      if (!needsProcessRead(sessions, lastRead, lastInputOf, now)) return;
+      if (!needsProcessRead(sessions, lastRead, lastInputOf, now, appHidden())) return;
       const newestInput = Math.max(0, ...sessions.map((s) => lastInputOf(s.id) ?? 0));
       const maxAgeMs = sharedReadAge(newestInput, now);
       const args: Record<string, string> = {};
       const rows = await readProcessTable({ maxAgeMs });
-      lastRead = { at: now - maxAgeMs, ids: new Set(sessions.map((s) => s.id)) };
+      lastRead = { at: now - maxAgeMs, steps: new Map(sessions.map((s) => [s.id, s.currentStep])) };
       const found = matchShellClis(sessions, rows, providerCommands(), args);
       const shells = sessions.filter((s) => s.cliType === "shell" && !found[s.id]);
       reportShellCommands(db, shells, foregroundCommands(shells, rows));

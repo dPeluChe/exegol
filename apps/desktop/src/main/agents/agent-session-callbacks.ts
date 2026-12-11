@@ -20,6 +20,7 @@ import { applyAgentSignals, oscDeliveredAgents } from "./agent-signals";
 import { detectCliSelfUpdate } from "./cli-self-update";
 import { handleLostSession } from "./lost-session-exit";
 import { detachOutputPipeline } from "./output-pipeline";
+import { appendScrollback } from "./scrollback-buffer";
 import { noteSessionActivity } from "./session-activity";
 import type { SessionMaps } from "./session-maps";
 import { SKIP_PARSING } from "./skip-parsing";
@@ -49,21 +50,6 @@ const statusLogLimit = createLogLimiter(10_000);
 /** T181: what the session last said, kept with the row. A score with no output
  *  is a number nobody can check, and the ring buffer dies with the process. */
 const FINAL_OUTPUT_TAIL_CHARS = 16_000;
-
-/** Keep the LAST maxScrollbackBytes: attention tails, final output and scoring read the end */
-export function appendScrollback(
-  maps: SessionMaps,
-  agentId: string,
-  data: string,
-  maxScrollbackBytes: number,
-): void {
-  const chunks = maps.scrollbackBuffers.get(agentId);
-  if (!chunks) return;
-  chunks.push(data);
-  let size = (maps.scrollbackSizes.get(agentId) ?? 0) + data.length;
-  while (size > maxScrollbackBytes && chunks.length > 1) size -= chunks.shift()?.length ?? 0;
-  maps.scrollbackSizes.set(agentId, size);
-}
 
 export function createSpawnCallbacks(
   db: Database.Database,

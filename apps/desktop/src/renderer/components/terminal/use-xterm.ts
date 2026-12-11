@@ -454,8 +454,10 @@ export function useXterm({
     const handleRefit = () => {
       const terminal = terminalRef.current;
       const container = containerRef.current;
-      if (container) setShown(isShown(container));
-      if (!terminal) return;
+      const visible = !container || isShown(container);
+      if (container) setShown(visible);
+      // A view just hidden is refit by the `shown` effect when it comes back
+      if (!terminal || !visible) return;
       try {
         handleResize();
         terminal.refresh(0, terminal.rows - 1);

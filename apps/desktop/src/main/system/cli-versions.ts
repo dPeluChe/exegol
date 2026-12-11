@@ -22,7 +22,7 @@ import {
   updateCommandFor,
 } from "../agents/cli-install-method";
 import { getProviderRegistry } from "../agents/registry";
-import { _getFullPath, commandOnPath, findAllOnPath } from "../agents/shell-path";
+import { _getFullPath, commandOnPath, findAllOnPath, shellPathReady } from "../agents/shell-path";
 import { logger } from "../lib/logger";
 
 const shellEnv = () => ({ ...process.env, PATH: _getFullPath() });
@@ -87,14 +87,14 @@ async function fetchLatest(
   return version;
 }
 
-/** Providers whose binary is on PATH: the same stat-per-dir check spawn uses, so the launcher and
- *  a launch never disagree, and cheap enough to run on every listing (no process, no cache) */
-export function installedProviderIds(): Set<string> {
+/** Providers whose binary is on PATH: the same check spawn uses, so the launcher and a launch
+ *  never disagree */
+export function installedProviderIds(): ReadonlySet<string> {
+  const providers = getProviderRegistry()
+    .list()
+    .filter((p) => p.id !== "shell");
   return new Set(
-    getProviderRegistry()
-      .list()
-      .filter((p) => p.id !== "shell" && providerBinaries(p.command).some(commandOnPath))
-      .map((p) => p.id),
+    providers.filter((p) => providerBinaries(p.command).some(commandOnPath)).map((p) => p.id),
   );
 }
 
@@ -136,6 +136,7 @@ export async function cliInstalls(cliType: string, fresh = false): Promise<CliIn
 
 /** The copies of every installed built-in CLI (Settings > CLIs, the launcher badge) */
 export async function allCliInstalls(): Promise<CliInstallInfo[]> {
+  await shellPathReady();
   const ids = [...installedProviderIds()].filter((id) => getProviderRegistry().get(id)?.isBuiltin);
   const infos = await Promise.all(
     ids.map(async (cliType) => ({ cliType, copies: await cliInstalls(cliType) })),

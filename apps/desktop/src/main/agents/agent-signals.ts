@@ -18,6 +18,7 @@ import { followCliName } from "./cli-name";
 import { noteHookCwd, noteHookSession } from "./hook-cwd";
 import { clearHookTool, noteHookTool } from "./hook-tool";
 import { SESSION_ID_RE } from "./provider-session-id";
+import { scrollbackStripTail } from "./scrollback-buffer";
 import { noteChatBoundary } from "./session-chat";
 import type { SessionMaps } from "./session-maps";
 import { type AgentContext, broadcastAgentStatus, deriveStatusFromSignal } from "./spawn-env";
@@ -29,6 +30,8 @@ import { endTurn, startTurn } from "./turn-snapshots";
 
 /** Tail length (chars) of scrollback used as the attention notification body. */
 const ATTENTION_TAIL_CHARS = 240;
+/** Raw output read for that tail: escape sequences and redraws hide the text inside it */
+const ATTENTION_SCAN_CHARS = 64 * 1024;
 
 /** Agents that have received ≥1 OSC-777 signal through the PTY. When the OSC
  *  path is alive for an agent it owns signal delivery — file-based hook events
@@ -107,7 +110,10 @@ export function applyAgentSignals(
       // stripOscSequences first: the attention moment coincides with our
       // own OSC-777 emission at the very end of the buffer, and stripAnsi
       // alone leaves the OSC payload as literal protocol text.
-      const scrollback = maps.scrollbackBuffers.get(agent.id)?.join("") ?? "";
+      const scrollback = scrollbackStripTail(
+        maps.scrollbackBuffers.get(agent.id),
+        ATTENTION_SCAN_CHARS,
+      );
       const tail = stripAnsi(stripOscSequences(scrollback)).trim().slice(-ATTENTION_TAIL_CHARS);
       getNotificationBus().emit({
         type: "agent:attention",

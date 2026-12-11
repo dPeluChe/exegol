@@ -1,7 +1,7 @@
 import type { DeskFacts, DoneSession } from "@exegol/shared";
 import { ScrollArea } from "@exegol/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { type ImperativePanelHandle, Panel, PanelGroup } from "react-resizable-panels";
 import { useCliUpdates } from "../../../hooks/use-cli-updates";
 import { useCompanyKeys } from "../../../hooks/use-company-keys";
@@ -59,10 +59,11 @@ export function CompanySection({
   const wide = useWindowWide(THREE_COLUMNS_PX);
   const [sideTab, setSideTab] = useState<SideTab>("commander");
   // On a narrow window a picked desk takes the shared column from the Commander
-  const pickHere = (id: string) => {
+  // Stable: every memo(Desk) takes it, so a new one each push redrew every desk
+  const pickHere = useCallback((id: string) => {
     pickDesk(id);
     setSideTab("session");
-  };
+  }, []);
   const attention = useAgentStore((s) => s.attentionItems);
   const interruption = useNotificationPrefsStore((s) => s.interruption);
   const cliUpdates = useCliUpdates();
