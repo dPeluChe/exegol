@@ -72,6 +72,8 @@ export function getAgentManager(): AgentManager {
 }
 
 const STOP_TIMEOUT_MS = 5_000;
+/** Enough of a failed resume's output to read the CLI's "no session" line */
+const RESUME_TAIL_CHARS = 4096;
 
 /** The renderer relaunches it fresh in the same pane (Re-launch keeps model, YOLO, access mode) */
 function reportMissedResume(agent: Agent): void {
@@ -261,7 +263,7 @@ export class AgentManager {
         exitCode,
         stopRequested: this.stopRequested.has(agent.id),
         cliType: agent.cliType,
-        tail: stripAnsi(scrollbackTail(this.scrollbackBuffers.get(agent.id), 4096)),
+        tail: stripAnsi(scrollbackTail(this.scrollbackBuffers.get(agent.id), RESUME_TAIL_CHARS)),
       });
       onExit(exitCode);
       // The session it ran (or failed to find) changed this folder's list

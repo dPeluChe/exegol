@@ -13,10 +13,9 @@ export function appendScrollback(
 ): void {
   const chunks = maps.scrollbackBuffers.get(agentId);
   if (!chunks) return;
-  const last = chunks.length - 1;
-  const tail = chunks[last];
-  if (tail !== undefined && tail.length + data.length <= SCROLLBACK_CHUNK_CHARS) {
-    chunks[last] = tail + data;
+  const last = chunks.at(-1);
+  if (last !== undefined && last.length + data.length <= SCROLLBACK_CHUNK_CHARS) {
+    chunks[chunks.length - 1] = last + data;
   } else {
     chunks.push(data);
   }
@@ -25,13 +24,17 @@ export function appendScrollback(
   maps.scrollbackSizes.set(agentId, size);
 }
 
-/** The last `maxChars` of the buffer, joining only the chunks that hold them */
-export function scrollbackTail(chunks: readonly string[] | undefined, maxChars: number): string {
-  if (!chunks || maxChars <= 0) return "";
+function tailOf(chunks: readonly string[] | undefined, maxChars: number) {
+  if (!chunks || maxChars <= 0) return { text: "", cut: false };
   let start = chunks.length;
   let size = 0;
   while (start > 0 && size < maxChars) size += chunks[--start]?.length ?? 0;
-  return chunks.slice(start).join("").slice(-maxChars);
+  return { text: chunks.slice(start).join("").slice(-maxChars), cut: start > 0 || size > maxChars };
+}
+
+/** The last `maxChars` of the buffer, joining only the chunks that hold them */
+export function scrollbackTail(chunks: readonly string[] | undefined, maxChars: number): string {
+  return tailOf(chunks, maxChars).text;
 }
 
 /** scrollbackTail for escape stripping. A cut can land inside an OSC/DCS payload whose
@@ -41,12 +44,11 @@ export function scrollbackStripTail(
   chunks: readonly string[] | undefined,
   maxChars: number,
 ): string {
-  const raw = scrollbackTail(chunks, maxChars);
-  const whole = (chunks ?? []).reduce((n, c) => n + c.length, 0);
-  return raw.length < whole ? fromCleanState(raw) : raw;
+  const { text, cut } = tailOf(chunks, maxChars);
+  return cut ? fromCleanState(text) : text;
 }
 
-export function fromCleanState(cut: string): string {
+function fromCleanState(cut: string): string {
   const esc = cut.indexOf("\x1b");
   const bel = cut.indexOf("\x07");
   if (bel !== -1 && (esc === -1 || bel < esc)) return cut.slice(bel + 1);
