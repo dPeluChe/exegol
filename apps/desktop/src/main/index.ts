@@ -225,7 +225,10 @@ app.whenReady().then(async () => {
   startPrWatch();
   getPipelineExecutor().recoverOnStartup(getDb());
   // electron-updater caches by app name, not userData: a side instance would share it
-  if (OWNS_USER_CONFIG) initAutoUpdater(); // Deferred: check for updates after window shows
+  // Deferred: check for updates after window shows
+  if (OWNS_USER_CONFIG) {
+    initAutoUpdater().catch((err) => logger.warn("[AutoUpdater] Failed to load:", err));
+  }
   if (OWNS_USER_CONFIG) integrateAppImage(); // Linux AppImage: a menu entry so it can be found again
 
   // Dock click: a floating or settings window left open used to count as "a

@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import { readFile, statfs } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import * as os from "node:os";
 import type { MetricsSnapshot } from "@exegol/shared";
 import { app, BrowserWindow } from "electron";
@@ -8,8 +7,12 @@ import { execFileAsync } from "../lib/exec-file";
 import { trackTask } from "../lib/main-stalls";
 import { getNotificationBus } from "../notifications/bus";
 import { getPtyHost } from "../terminal/pty-host";
-import { readPidFile } from "../terminal/pty-sidecar-discovery";
-import type { SessionMemoryResult } from "../terminal/pty-sidecar-protocol";
+import {
+  parsePidFile,
+  type SessionMemoryResult,
+  SIDECAR_PID_PATH,
+} from "../terminal/pty-sidecar-protocol";
+import { getDiskMetrics } from "./disk-usage";
 import { readProcessTable, readProcessUsage } from "./process-table";
 import { childrenByParent } from "./shell-clis";
 import { duBytes } from "./storage";
@@ -168,11 +171,21 @@ function anyWindowVisible(): boolean {
 
 let paused = false;
 let windowsWatched = false;
+// A slow ps or sidecar answer must not stack a second collection on the next tick
+let collecting: Promise<void> | null = null;
+let ticking = false;
+
+function collectOnce(): Promise<void> {
+  collecting ??= collectMetrics().finally(() => {
+    collecting = null;
+  });
+  return collecting;
+}
 
 async function tick(): Promise<void> {
   if (anyWindowVisible()) {
     paused = false;
-    await collectMetrics();
+    await collectOnce();
     return;
   }
   paused = true;
@@ -185,7 +198,7 @@ async function tick(): Promise<void> {
 function resumeIfPaused(): void {
   if (!paused || !collectorTimer || !anyWindowVisible()) return;
   paused = false;
-  collectMetrics().catch(() => {});
+  collectOnce().catch(() => {});
 }
 
 function watchWindow(w: BrowserWindow): void {
@@ -201,10 +214,16 @@ export function startMetricsCollector(): void {
   if (collectorTimer) return;
 
   // First collection immediately
-  collectMetrics().catch(() => {});
+  collectOnce().catch(() => {});
 
   collectorTimer = setInterval(() => {
-    trackTask("resource metrics", tick).catch(() => {});
+    if (ticking) return;
+    ticking = true;
+    trackTask("resource metrics", tick)
+      .catch(() => {})
+      .finally(() => {
+        ticking = false;
+      });
   }, COLLECT_INTERVAL);
   if (windowsWatched) return;
   windowsWatched = true;
@@ -336,7 +355,8 @@ async function getProcessUsage(cores: number): Promise<ProcessUsage> {
     exegolCpu += m.cpu.percentCPUUsage;
     exegolMemory += m.memory.workingSetSize * 1024;
   }
-  const sidecarPid = readPidFile()?.pid ?? 0;
+  const raw = await readFile(SIDECAR_PID_PATH, "utf-8").catch(() => null);
+  const sidecarPid = parsePidFile(raw)?.pid ?? 0;
   const rows =
     process.platform === "win32"
       ? await readProcessTable({ maxAgeMs: WIN_TABLE_AGE_MS }).catch(() => [])
@@ -368,44 +388,6 @@ async function getProcessUsage(cores: number): Promise<ProcessUsage> {
     agentsMemory,
     agentProcesses,
   };
-}
-
-/** Where the user's data lives. macOS: `/` is the sealed system snapshot (a few %), data is on the
- *  Data volume. Linux: home can be its own partition, so measure that */
-const DATA_VOLUME = existsSync("/System/Volumes/Data")
-  ? "/System/Volumes/Data"
-  : process.platform === "linux"
-    ? os.homedir()
-    : "/";
-
-async function getDiskMetrics() {
-  try {
-    if (process.platform === "win32") {
-      const fsInfo = await statfs(DATA_VOLUME);
-      const total = fsInfo.blocks * fsInfo.bsize;
-      const free = fsInfo.bavail * fsInfo.bsize;
-      const used = total - free;
-      return {
-        total,
-        used,
-        free,
-        usagePercent: total > 0 ? Math.round((used / total) * 1000) / 10 : 0,
-      };
-    }
-    const { stdout } = await execFileAsync("df", ["-k", DATA_VOLUME], { timeout: 5_000 });
-    const line = stdout.trim().split("\n")[1];
-    if (!line) return { total: 0, used: 0, free: 0, usagePercent: 0 };
-    const parts = line.split(/\s+/);
-    const total = parseInt(parts[1] ?? "0", 10) * 1024;
-    const used = parseInt(parts[2] ?? "0", 10) * 1024;
-    const free = parseInt(parts[3] ?? "0", 10) * 1024;
-    // APFS volumes share one container: "used" of one volume undercounts; total - free does not
-    const taken = total - free;
-    const usagePercent = total > 0 ? Math.round((taken / total) * 1000) / 10 : 0;
-    return { total, used: Math.max(used, taken), free, usagePercent };
-  } catch {
-    return { total: 0, used: 0, free: 0, usagePercent: 0 };
-  }
 }
 
 // ─── Project Metrics ────────────────────────────────────────────────────────────

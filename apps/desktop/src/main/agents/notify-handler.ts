@@ -1,6 +1,7 @@
 // Agent lifecycle event system — watches ~/.exegol/events/ for hook-generated events.
 
-import { type FSWatcher, readFileSync, unlinkSync, watch } from "node:fs";
+import { type FSWatcher, watch } from "node:fs";
+import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type Database from "libsql";
 import { logger } from "../lib/logger";
@@ -45,6 +46,23 @@ export function cleanupOldEvents(db: Database.Database): number {
 
 let watcher: FSWatcher | null = null;
 let callback: EventCallback | null = null;
+// One chain: events apply in the order the watcher saw them, as the sync reads did
+let chain: Promise<void> = Promise.resolve();
+const queued = new Set<string>();
+
+async function consumeEvent(filePath: string): Promise<void> {
+  try {
+    const event = JSON.parse(await readFile(filePath, "utf-8")) as AgentEvent;
+    if (event.type && event.agentId) callback?.(event);
+  } catch {
+    // Gone already, or not whole yet (an older notify.sh wrote in place): its next change
+    // event reads it again, and the startup sweep takes what is left
+    return;
+  }
+  await unlink(filePath).catch(() => {
+    /* already deleted or locked */
+  });
+}
 
 /** Start watching for agent lifecycle events from hook scripts */
 export function startNotifyHandler(onEvent: EventCallback): void {
@@ -55,19 +73,13 @@ export function startNotifyHandler(onEvent: EventCallback): void {
     watcher = watch(dir, (_eventType, filename) => {
       if (!filename?.endsWith(".json")) return;
       const filePath = join(dir, filename);
-      try {
-        const event = JSON.parse(readFileSync(filePath, "utf-8")) as AgentEvent;
-        if (event.type && event.agentId) callback?.(event);
-      } catch {
-        // Gone already, or not whole yet (an older notify.sh wrote in place): its next change
-        // event reads it again, and the startup sweep takes what is left
-        return;
-      }
-      try {
-        unlinkSync(filePath);
-      } catch {
-        /* already deleted or locked */
-      }
+      // fs.watch fires several times per file: one queued read covers them all
+      if (queued.has(filePath)) return;
+      queued.add(filePath);
+      chain = chain.then(() => {
+        queued.delete(filePath);
+        return consumeEvent(filePath);
+      });
     });
     logger.info("[NotifyHandler] Watching for agent lifecycle events");
   } catch (err) {
