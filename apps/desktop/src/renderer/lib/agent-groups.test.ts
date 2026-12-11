@@ -1,7 +1,7 @@
 import type { AgentActivityLevel, AgentStatus } from "@exegol/shared";
 import { describe, expect, it } from "vitest";
 import type { AttentionItem } from "../stores/agents";
-import { groupAgents } from "./agent-groups";
+import { groupAgents, needsYou } from "./agent-groups";
 
 const agent = (
   id: string,
@@ -95,5 +95,15 @@ describe("groupAgents", () => {
     expect(groups.needYou.map((a) => a.id)).toEqual(["q"]);
     expect(groups.working.map((a) => a.id)).toEqual(["w2", "w1"]);
     expect(groups.waiting.map((a) => a.id)).toEqual(["i"]);
+  });
+});
+
+describe("needsYou", () => {
+  const question = { level: "action_needed", read: false } as const;
+  it("a question nobody answered needs you", () => {
+    expect(needsYou({ status: "waiting_input" }, question)).toBe(true);
+  });
+  it("a suspended session never does: nothing is on screen to answer", () => {
+    expect(needsYou({ status: "stopped", suspended: true }, question)).toBe(false);
   });
 });

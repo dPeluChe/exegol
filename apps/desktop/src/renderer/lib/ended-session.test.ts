@@ -7,6 +7,7 @@ import {
   endedKeysLive,
   folderLabel,
   statusChipText,
+  suspendedNote,
 } from "./ended-session";
 
 const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({
@@ -107,7 +108,17 @@ describe("statusChipText", () => {
   it("adds the exit code when known", () => {
     expect(statusChipText("completed", 0)).toBe("completed · exit 0");
     expect(statusChipText("crashed")).toBe("crashed");
-    expect(statusChipText("stopped", 130, true)).toBe("suspended · exit 130");
+    expect(statusChipText("stopped", 130, true)).toBe("suspended");
+  });
+});
+
+describe("suspendedNote", () => {
+  it("says when and that the conversation is kept", () => {
+    const at = new Date(2026, 11, 10, 22, 59).getTime() / 1000;
+    expect(suspendedNote(at)).toBe(
+      "Suspended on Dec 10, 22:59 to save resources: the conversation is kept and Resume continues it",
+    );
+    expect(suspendedNote(null)).toMatch(/^Suspended to save resources/);
   });
 });
 

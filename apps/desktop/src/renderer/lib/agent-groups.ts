@@ -12,9 +12,11 @@ type Grouped = Pick<
 
 /** An unread question, or a dialog still open (its action_needed item lives until the agent runs again) */
 export function needsYou(
-  a: Pick<AgentState, "status">,
+  a: Pick<AgentState, "status" | "suspended">,
   item: Pick<AttentionItem, "level" | "read"> | undefined,
 ): boolean {
+  // Suspended: nothing on screen to answer until it is resumed
+  if (a.suspended) return false;
   return item?.level === "action_needed" && (!item.read || a.status === "waiting_input");
 }
 

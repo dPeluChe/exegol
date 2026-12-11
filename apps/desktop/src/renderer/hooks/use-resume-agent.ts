@@ -1,4 +1,5 @@
 import type { Agent, AgentCreate, AgentProvider } from "@exegol/shared";
+import { RESUME_FAILED_STEP } from "@exegol/shared";
 import { useCallback, useMemo } from "react";
 import { create } from "zustand";
 import {
@@ -130,6 +131,13 @@ export async function fetchResumableCliTypes(): Promise<Set<string>> {
 
 /** Resume (`canResume`) or re-launch `agent` as a new row that takes its place, in `paneId` or
  *  the pane that shows it. Resolves to the new row's id */
+/** "Could not start again: <the spawn's first error line>" */
+export function resumeFailedStep(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const line = (message.split("\n")[0] ?? "").replace(/^Failed to spawn agent: /, "");
+  return `${RESUME_FAILED_STEP}${line.slice(0, 160)}`;
+}
+
 export function resumeSessionInto(
   agent: ResumeSource,
   canResume: boolean,
@@ -156,6 +164,11 @@ export function resumeSessionInto(
       resumeSession: canResume,
       // Always the source: a re-launch (no resume) still inherits its YOLO choice
       resumeFromAgentId: agent.id,
+    }).catch((err: unknown) => {
+      // Main wrote the same on the row: the pane says why it is still ended
+      useAgentStore.getState().updateAgent(agent.id, { currentStep: resumeFailedStep(err) });
+      void queryClient.invalidateQueries({ queryKey: ["agent", agent.id] });
+      throw err;
     });
     if (!newAgent?.id) return null;
 

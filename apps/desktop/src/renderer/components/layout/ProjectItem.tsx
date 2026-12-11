@@ -198,7 +198,8 @@ export function ProjectItem({
     setEditing(false);
   }, [editName, project.id, project.name, onRename]);
 
-  const counts = <ProjectSessionCounts live={live} />;
+  const suspended = agents.filter((a) => a.suspended && !live.includes(a));
+  const counts = <ProjectSessionCounts live={live} suspended={suspended} />;
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: draggable project item

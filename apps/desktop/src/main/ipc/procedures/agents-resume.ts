@@ -1,8 +1,14 @@
 // agents router, spawn and resume part: spawn, resume after a lost sidecar, shell folders, Watching pins.
 import { isAbsolute } from "node:path";
 import type { ResumableSession, SpawnPreview } from "@exegol/shared";
-import { agentCliTypeSchema, agentCreateSchema } from "@exegol/shared";
+import {
+  agentCliTypeSchema,
+  agentCreateSchema,
+  LIVE_STATUSES,
+  RESUME_FAILED_STEP,
+} from "@exegol/shared";
 import { TRPCError } from "@trpc/server";
+import type Database from "libsql";
 import { z } from "zod";
 import { continueLastPart } from "../../agents/agent-spawn-flow";
 import {
@@ -75,6 +81,14 @@ function retireResumedSource(db: Parameters<typeof getAgent>[0], id: string): vo
 }
 
 /** One line of why a resume failed, without paths (the log goes into public bug reports) */
+/** The session a resume came from, ended and in the same project: why it did not come back. The
+ *  renderer sets the same step on its own copy, so no status push repeats its end */
+function noteResumeFailed(db: Database.Database, id: string, projectId: string, why: string): void {
+  const source = getAgent(db, id);
+  if (!source || source.projectId !== projectId || LIVE_STATUSES.has(source.status)) return;
+  updateAgentStatus(db, id, source.status, `${RESUME_FAILED_STEP}${why}`);
+}
+
 function resumeFailure(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   return redact(message.split("\n")[0] ?? "").slice(0, 160);
@@ -342,10 +356,15 @@ export const agentSpawnProcedures = {
         retireResumedSource(ctx.db, resumedFrom);
       }
     } catch (err) {
-      if (resumedFrom) {
-        logger.warn(`[Resume] ${resumedFrom} -> ${agent.id} failed ${resumeFailure(err)}${fresh}`);
-      }
       updateAgentStatus(ctx.db, agent.id, "failed", String(err));
+      if (resumedFrom) {
+        const why = resumeFailure(err);
+        logger.warn(`[Resume] ${resumedFrom} -> ${agent.id} failed ${why}${fresh}`);
+        // The new row never reached a pane: kept in history, and the reason goes on the session
+        // that stays (a restart to update otherwise left it "suspended" with no word why)
+        archiveAgent(ctx.db, agent.id);
+        noteResumeFailed(ctx.db, resumedFrom, input.projectId, why);
+      }
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
         message: `Failed to spawn agent: ${err instanceof Error ? err.message : String(err)}`,
