@@ -5,6 +5,7 @@ import type Database from "libsql";
 import { MODEL_SETTINGS_DIR } from "../agents/launch-model";
 import { WORKTREE_ROOTS } from "../agents/worktrees";
 import { HOOKS_DIR } from "../agents/wrappers";
+import { optimizeDatabase } from "../db/client";
 import { listLiveAgentFolders } from "../db/queries/agent-live";
 import { getAppSettings, getJsonSetting, setJsonSetting } from "../db/queries/settings";
 import { sweepRecordings } from "../dictation/recordings";
@@ -153,6 +154,7 @@ export function scheduleHousekeeping(db: Database.Database): void {
     );
     const last = getJsonSetting<HousekeepingResult | null>(db, HOUSEKEEPING_KEY, null);
     if (last && Date.now() - last.at < DAY_MS) return;
+    optimizeDatabase(db);
     const result = await sweepOrphanAgentFiles(
       [...agentFileTargets(), mcpTokenTarget(() => listLiveAgentFolders(db))],
       () => agentIds(db),

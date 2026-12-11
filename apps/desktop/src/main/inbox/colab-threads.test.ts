@@ -248,3 +248,26 @@ describe("colab threads", () => {
     expect(await sessionLine(db, "out", "none")).toBe("");
   });
 });
+
+describe("listThreads", () => {
+  it("pages the threads a project reaches, by last activity, after the filters", () => {
+    const target = { scope: "colab", colabId: colab, toProject: "irma" } as const;
+    const [hero, footer, nav] = ["Fix the hero", "Fix the footer", "Fix the nav"].map(
+      (title) => openThread(db, blue, target, { ...fields, title }).thread.id,
+    ) as [string, string, string];
+    const keys = [hero, footer, nav];
+    openThread(db, outsider, { scope: "project", projectId: "out" }, fields);
+    replyTo(db, blue, hero, "still broken");
+    const touch = db.prepare("UPDATE inbox_threads SET last_activity_at = ? WHERE id = ?");
+    for (const [i, key] of keys.entries()) touch.run([30, 10, 20][i], Number(key.slice(4)));
+    const page = (filter: Partial<Parameters<typeof listThreads>[1]>) =>
+      listThreads(db, { projectId: "irma", state: "all", limit: 2, ...filter });
+
+    expect(page({}).map((t) => [t.id, t.lastSeq, t.agentTurns])).toEqual([
+      [hero, 2, 2],
+      [nav, 1, 1],
+    ]);
+    expect(page({ oldestFirst: true }).map((t) => t.id)).toEqual([footer, nav]);
+    expect(page({ query: "footer" }).map((t) => t.id)).toEqual([footer]);
+  });
+});

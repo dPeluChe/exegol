@@ -293,4 +293,15 @@ export const wave3Migrations: Migration[] = [
         WHERE suspended_at IS NOT NULL AND current_step = 'Suspended (no pane to resume in)';
     `,
   },
+  {
+    // Indexes for queries that scanned: the scheduler's queued/running pick, a chat's reading
+    // notes, Done since you left. (status, status_changed_at) serves every status lookup too
+    id: "w3_052_query_indexes",
+    sql: `
+      CREATE INDEX IF NOT EXISTS idx_scheduled_runs_state ON scheduled_runs (state, queued_at);
+      CREATE INDEX IF NOT EXISTS idx_speech_feedback_agent ON speech_feedback (agent_id, at);
+      CREATE INDEX IF NOT EXISTS idx_agents_status_changed ON agents (status, status_changed_at);
+      DROP INDEX IF EXISTS idx_agents_status;
+    `,
+  },
 ];
