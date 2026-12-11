@@ -22,19 +22,27 @@ export function readPtyMax(): number | null {
   }
 }
 
-/** System-wide ptys in use: macOS has one /dev/ttysNNN per allocated pty */
-export function countPtys(): number {
-  return readdirSync("/dev").filter((n) => /^ttys\d+$/.test(n)).length;
+/** System-wide ptys in use: macOS has one /dev/ttysNNN per allocated pty; null when unread (EMFILE) */
+export function countPtys(): number | null {
+  try {
+    return readdirSync("/dev").filter((n) => /^ttys\d+$/.test(n)).length;
+  } catch {
+    return null;
+  }
 }
 
 /** Logs the count once, then a warning per level crossed; call after each spawn */
-export function createPtyWatch(log: (line: string, important?: boolean) => void) {
-  const max = readPtyMax();
+export function createPtyWatch(
+  log: (line: string, important?: boolean) => void,
+  read = { max: readPtyMax, count: countPtys },
+) {
+  const max = read.max();
   let warned = 0;
   return {
     check(when: "start" | "spawn"): void {
       if (max === null) return;
-      const inUse = countPtys();
+      const inUse = read.count();
+      if (inUse === null) return;
       if (when === "start") log(`ptys in use: ${inUse} of ${max}`, true);
       const level = ptyWarnLevel(inUse, max, warned);
       if (level === null) return;
