@@ -17,7 +17,7 @@
 > (exegolreviewer). No release until blocks A and B are in.
 
 **A. Quick fixes**
-1. T232 question watch holding messages to an idle Codex
+1. T232 question watch holding messages to an idle Codex: done
 2. T212 find widget in the terminal file window
 3. T213 fixes: the Skills switch and budgets (delete, `hardStop`): done
 4. T211 browser cache with no cap: done
@@ -530,17 +530,6 @@ of the Priority Order until 2026-12-01. Its live checks are under Verify live.
 - Clear a project's partition (cookies, storage) when the project is deleted.
 - Follower views of the floating Sizes compare are not registered (only the leading one).
 
-### T232: Question watch sees a question on an idle Codex `added: 2026-12-01`
-**Priority**: P1 | **Effort**: S | **Source**: live, 2026-12-01. A Codex session with an empty chat
-logged `[QuestionWatch] ... codex question on screen` 7 s after it started. The hold it caused and the
-extra Enter after the delivery are fixed (#627, `TASK_COMPLETED/2612.md`). Left:
-- [ ] Why the watch read a picker on an empty Codex. The alert now logs the dialog's shape (picker or
-  list, option count, a question or not) and `question left the screen`: read them on the next case.
-  Suspect: rows left by a menu Codex draws at start (update prompt), `PICKED` takes `›`, Codex's
-  own prompt glyph. Reproduce on a fresh Codex start
-
----
-
 ### T229: Remote workers in sandboxes (analysis first) `added: 2026-11-20`
 **Priority**: P3 | **Effort**: analysis, then to size | **Source**: `RESEARCH/REMOTE_WORKERS_SANDBOXES_2026_11.md`
 
@@ -576,11 +565,16 @@ A reboot brought back 65 sessions in two minutes: no errors, but the main proces
 
 ### T247 — Performance review phase 2 `added: 2026-12-09`
 **Priority**: P3 | **Effort**: M per item | **Source**: exegolneondev's performance review (phase 1 shipped in #673)
-- Take `SerializeAddon.serialize()` off the synchronous 5 s tick
-- git2 worktree and oplog calls through `async_task` (a move needs per-repo serialization and revalidation after each await: restore/revert/Undo Turn check then force a checkout, oplog commits pick a parent, the pipeline registers its agent after the snapshot)
-- git2 worktree and oplog calls through `async_task`
+- `SerializeAddon.serialize()` still runs on main (25-40 ms a session): #688 spreads it one session per macrotask; off the main thread is still open
+- git2 worktree and oplog calls through `async_task` (a move needs per-repo serialization and revalidation after each await: restore/revert/Undo Turn check then force a checkout, oplog commits pick a parent, the pipeline registers its agent after the snapshot; tried and reverted in #691)
 - `indexer/search.ts`: full load and the `Buffer.byteOffset` bug
 - Views canvas and list virtualization (`@tanstack/react-virtual`); an `agentId -> paneId` index for Dashboard cards
+- Files preview (`main/files-preview/`): two SQLite queries and a realpath per subresource, a handle `openPinned` can leave open, grants never cleared
+- Pipeline diffs keep binaries up to 16 MiB; the speech `audio-cache` holds up to 48 MB; MCP multiplexer and QoS for third-party servers
+- Ring buffers grow on demand instead of 8 MB up front (sidecar bump)
+- A file over 1 MiB adds no lines to a parallel run's diff stat (`computeDiffStat`): git2 treats it as binary (#691)
+- One keyed serial queue in `lib/`: `notes/files.ts` `withLock` and the indexer's per-project chain are copies
+- Sync callers that still read the fallback PATH during the warm-up (app menu hint, kilocode history `resolveCommand`)
 - From the architecture deep dive, measure first: renderer-acked flow control and binary framing (sidecar bump), streaming Markdown by blocks, persisting a stopped terminal from main's `HeadlessEmulator` instead of the renderer's serialize. Not recommended now: a native VT engine, `WebContentsView` hibernation, SIGSTOP of idle agents
 
 ### T226 — Ollama and project search have no caller left `added: 2026-11-07`
