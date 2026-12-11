@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A terminal running a long job (a dev server) no longer makes Exegol read the process list every 3 seconds for as long as it runs, and the first launch no longer stalls up to 5 seconds when a CLI check arrives before the login shell's PATH is read
 - Less redraw work on every session update: Company desks, tab bar tabs, Views cards and the always-mounted command palette no longer re-render for status changes that do not concern them, terminals in hidden tabs no longer refit until shown, and tabs without a browser pane no longer watch their layout for one
 - Command Palette: the arrow keys keep the selection in a long list: scrolling the highlighted row into view under a still mouse pointer moved the selection back to the row under it, so only a click worked. The pointer selects again once it really moves
 - macOS: the terminal host no longer keeps an open handle for every session that ended (node-pty's exit watcher), and its log warns when the system's terminals near their limit (80% and 95%), before new ones fail. Terminal host 1.7.4, compatible: it loads on the first launch with no live terminals, or with Restart terminals

@@ -48,7 +48,7 @@ import {
 import { liveSessionIds, recoverLostSessionId } from "./recover-lost-session";
 import { getProviderRegistry } from "./registry";
 import type { SessionMaps } from "./session-maps";
-import { resolveCommand } from "./shell-path";
+import { resolveCommand, shellPathReady } from "./shell-path";
 import { startShellPromotion } from "./shell-promotion";
 import {
   type AgentContext,
@@ -130,6 +130,7 @@ export class AgentManager {
     if (!cliConfig) {
       throw new Error(`No CLI configuration found for agent type: ${agent.cliType}`);
     }
+    await shellPathReady();
     // A CLI that renamed its binary (kilocode → kilo): launch whichever this machine has
     cliConfig.command = resolveCommand(cliConfig.command);
 
@@ -365,8 +366,8 @@ export class AgentManager {
   }
 
   /** A CLI typed in a plain terminal promotes that session to the agent (shell-promotion.ts) */
-  startShellPromotion(db: Database.Database): () => void {
-    return startShellPromotion(db, this.getSessionMaps());
+  startShellPromotion(db: Database.Database, appHidden?: () => boolean): () => void {
+    return startShellPromotion(db, this.getSessionMaps(), appHidden);
   }
 
   listRunning(): string[] {

@@ -160,7 +160,7 @@ async function collectMetrics(): Promise<void> {
 }
 
 /** Nobody sees metrics while every window is hidden or minimized */
-function anyWindowVisible(): boolean {
+export function anyWindowVisible(): boolean {
   return BrowserWindow.getAllWindows().some(
     (w) => !w.isDestroyed() && w.isVisible() && !w.isMinimized(),
   );
