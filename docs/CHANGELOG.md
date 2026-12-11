@@ -35,6 +35,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - A suspended session says why under its pane, with the date: for inactivity, to restart (on a newer CLI or because you asked), by you, or left suspended by a terminal restart (idle 3+ days, or no pane to reopen in).
+- OpenCode updates are detected again: 2.x is published only as GitHub releases, and Exegol still compared it with the npm package, which stopped at 1.x, so no update ever showed.
 - Suspended sessions show in the sidebar (the pause count only ever counted live ones) and never as "Needs you"; their pane says when they were suspended and that Resume continues the conversation, and the chip no longer shows the stop's exit code
 - A restart (to update a CLI, or Resume) that cannot start the session again says why on the session that stays ("Could not start again: …"), and the row that failed is archived instead of left behind
 - macOS: terminals no longer use up the system's ptys. node-pty 1.1.0 kept two ptys open for every session it ever started, so after days of use (511 is the macOS limit) new terminals, restarts and updates failed with `posix_spawnp failed`. Patched (`patches/node-pty@1.1.0.patch`); run Restart terminals once after updating

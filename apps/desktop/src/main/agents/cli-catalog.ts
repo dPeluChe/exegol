@@ -14,7 +14,9 @@ interface CliEntry {
   deprecated?: string;
   /** Its newest release, when the registry numbers match its `--version` (agy, devin, droid,
    *  kiro, goose, grok and cursor have none we can read: they only get "restart to update") */
-  latest?: { npm: string } | { pypi: string };
+  latest?: LatestSource;
+  /** Its npm package when `latest` is elsewhere: names a Windows npm shim's copy */
+  npmPackage?: string;
   /** Newer names of its binary (the provider's command is the first): Kilo Code 1.0 ships `kilo` */
   binaryAliases?: string[];
   /** The key that interrupts a turn and returns to the prompt (Steer) */
@@ -96,7 +98,9 @@ export const CLI_CATALOG: Partial<Record<string, CliEntry>> = {
     install: { unix: CURL("https://opencode.ai/install"), win: "scoop install opencode" },
     update: "opencode upgrade",
     docs: "https://opencode.ai/docs/",
-    latest: { npm: "opencode-ai" },
+    // 2.x ships only as GitHub releases: npm `opencode-ai` stopped at 1.x
+    latest: { github: "anomalyco/opencode" },
+    npmPackage: "opencode-ai",
     standalone: [".opencode/"],
   },
   // Windows only through WSL
@@ -193,6 +197,8 @@ export function cliSetupFor(cliType: string, platform: NodeJS.Platform = process
 export const interruptKeyOf = (cliType: string) => CLI_CATALOG[cliType]?.interrupt ?? null;
 
 /** Where a CLI's newest release is published, if anywhere we can read */
+export type LatestSource = { npm: string } | { pypi: string } | { github: string };
+
 export const latestSourceOf = (cliType: string) => CLI_CATALOG[cliType]?.latest;
 
 /** Binary name → its newer names, for the commands spawn resolves (`kilocode` → `kilo`). The
@@ -206,4 +212,17 @@ export const COMMAND_ALIASES: Record<string, string[]> = Object.fromEntries(
 /** A provider's binary and the names it moved to, in lookup order */
 export function providerBinaries(command: string): string[] {
   return [command, ...(COMMAND_ALIASES[command] ?? [])];
+}
+
+/** Unauthenticated (no token leaves the app): the 6 h cache keeps it far under GitHub's 60/h */
+export function latestUrl(source: LatestSource): string {
+  if ("npm" in source) return `https://registry.npmjs.org/${source.npm}/latest`;
+  if ("pypi" in source) return `https://pypi.org/pypi/${source.pypi}/json`;
+  return `https://api.github.com/repos/${source.github}/releases/latest`;
+}
+
+export function latestVersionOf(source: LatestSource, body: unknown): string | null {
+  const b = (body ?? {}) as { version?: unknown; info?: { version?: unknown }; tag_name?: unknown };
+  const v = "npm" in source ? b.version : "pypi" in source ? b.info?.version : b.tag_name;
+  return typeof v === "string" ? v.replace(/^v/, "") : null;
 }

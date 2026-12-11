@@ -100,6 +100,12 @@ describe("classifyInstall", () => {
       "C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd",
       { method: "npm", pkg: "@openai/codex" },
     ],
+    [
+      "opencode",
+      "C:\\Users\\me\\AppData\\Roaming\\npm\\opencode.cmd",
+      "C:\\Users\\me\\AppData\\Roaming\\npm\\opencode.cmd",
+      { method: "npm", pkg: "opencode-ai" },
+    ],
     ["devin", "/usr/local/bin/devin", "/usr/local/bin/devin", { method: "unknown", pkg: null }],
   ])("%s at %s", (cliType, path, real, expected) => {
     expect(classifyInstall(cliType, path, real, HOME)).toEqual(expected);
