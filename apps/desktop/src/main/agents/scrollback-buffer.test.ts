@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { appendScrollback, SCROLLBACK_CHUNK_CHARS, scrollbackTail } from "./scrollback-buffer";
+import {
+  appendScrollback,
+  SCROLLBACK_CHUNK_CHARS,
+  scrollbackStripTail,
+  scrollbackTail,
+} from "./scrollback-buffer";
 import type { SessionMaps } from "./session-maps";
+import { stripAnsi, stripOscSequences } from "./status-parser";
 
 function mapsWith(id: string): SessionMaps {
   return {
@@ -46,5 +52,23 @@ describe("scrollbackTail", () => {
   it("is empty with no buffer or no room", () => {
     expect(scrollbackTail(undefined, 10)).toBe("");
     expect(scrollbackTail(["abc"], 0)).toBe("");
+  });
+});
+
+describe("scrollbackStripTail", () => {
+  const clean = (text: string) => stripAnsi(stripOscSequences(text)).trim();
+  const payload = "p".repeat(500);
+
+  it("drops an OSC payload whose introducer fell before the cut", () => {
+    const chunks = ["old \x1b]1337;", payload, "\x07Allow edit?"];
+    expect(clean(scrollbackStripTail(chunks, 300))).toBe("Allow edit?");
+    expect(clean(scrollbackStripTail(["\x1b]8;;", payload, "\x1b\\Proceed?"], 300))).toBe(
+      "Proceed?",
+    );
+  });
+
+  it("keeps text before the first sequence when nothing was cut", () => {
+    const chunks = ["Ready\x1b]0;title\x07 now"];
+    expect(clean(scrollbackStripTail(chunks, 1000))).toBe("Ready now");
   });
 });

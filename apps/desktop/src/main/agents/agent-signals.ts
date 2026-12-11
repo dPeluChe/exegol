@@ -18,7 +18,7 @@ import { followCliName } from "./cli-name";
 import { noteHookCwd, noteHookSession } from "./hook-cwd";
 import { clearHookTool, noteHookTool } from "./hook-tool";
 import { SESSION_ID_RE } from "./provider-session-id";
-import { scrollbackTail } from "./scrollback-buffer";
+import { scrollbackStripTail } from "./scrollback-buffer";
 import { noteChatBoundary } from "./session-chat";
 import type { SessionMaps } from "./session-maps";
 import { type AgentContext, broadcastAgentStatus, deriveStatusFromSignal } from "./spawn-env";
@@ -110,7 +110,10 @@ export function applyAgentSignals(
       // stripOscSequences first: the attention moment coincides with our
       // own OSC-777 emission at the very end of the buffer, and stripAnsi
       // alone leaves the OSC payload as literal protocol text.
-      const scrollback = scrollbackTail(maps.scrollbackBuffers.get(agent.id), ATTENTION_SCAN_CHARS);
+      const scrollback = scrollbackStripTail(
+        maps.scrollbackBuffers.get(agent.id),
+        ATTENTION_SCAN_CHARS,
+      );
       const tail = stripAnsi(stripOscSequences(scrollback)).trim().slice(-ATTENTION_TAIL_CHARS);
       getNotificationBus().emit({
         type: "agent:attention",
