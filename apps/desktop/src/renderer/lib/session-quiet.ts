@@ -33,6 +33,9 @@ export async function suspendAgent(agentId: string): Promise<void> {
 /** Before the stop lands: out of Needs attention, and its exit makes no noise */
 export function markSuspended(agentId: string, suspended = true): void {
   const store = useAgentStore.getState();
-  store.updateAgent(agentId, { suspended });
+  store.updateAgent(agentId, {
+    suspended,
+    suspendedAt: suspended ? Math.floor(Date.now() / 1000) : null,
+  });
   if (suspended) store.dismissAttention(agentId);
 }

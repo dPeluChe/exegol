@@ -98,8 +98,24 @@ export function statusChipText(
   exitCode?: number | null,
   suspended?: boolean,
 ): string {
-  const label = suspended ? "suspended" : status.replace("_", " ");
+  // A suspend's own stop exits non-zero: that code says nothing about the session
+  if (suspended) return "suspended";
+  const label = status.replace("_", " ");
   return exitCode == null ? label : `${label} · exit ${exitCode}`;
+}
+
+/** Under a suspended session: when, and that nothing was lost */
+export function suspendedNote(suspendedAt: number | null | undefined): string {
+  const kept = "the conversation is kept and Resume continues it";
+  if (suspendedAt == null) return `Suspended to save resources: ${kept}`;
+  const when = new Date(suspendedAt * 1000).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  return `Suspended on ${when} to save resources: ${kept}`;
 }
 
 /** Typing that was meant for the CLI lands here once it exits: keys wait this long after mount */

@@ -28,6 +28,7 @@ import {
   folderLabel,
   PRIMARY_LABEL,
   statusChipText,
+  suspendedNote,
 } from "../../lib/ended-session";
 import {
   browserInPane,
@@ -51,6 +52,7 @@ export type EndedAgent = EndedSource & {
   alias?: string | null;
   currentStep?: string | null;
   suspended?: boolean;
+  suspendedAt?: number | null;
 };
 
 const CHIP_TONE: Partial<Record<AgentStatus, string>> = {
@@ -203,6 +205,9 @@ function LauncherBody({
         <p className="max-w-md rounded border border-border/60 bg-black/20 px-2 py-1 font-mono text-[10px] leading-relaxed text-text-secondary">
           {agent.currentStep}
         </p>
+      )}
+      {agent.suspended && (
+        <p className="text-[11px] text-text-muted">{suspendedNote(agent.suspendedAt)}</p>
       )}
       {note && <p className="text-[11px] text-text-muted">{note}</p>}
 

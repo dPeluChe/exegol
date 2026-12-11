@@ -8,9 +8,16 @@ const COUNT = "flex h-4 shrink-0 items-center gap-0.5 text-[10px]";
 
 /** A project's sessions at a glance: suspended, working (in a turn), working in the background
  *  (at its prompt with a server or job still running) and open */
-export function ProjectSessionCounts({ live }: { live: AgentState[] }) {
+export function ProjectSessionCounts({
+  live,
+  suspended = [],
+}: {
+  live: AgentState[];
+  /** Suspended sessions are stopped, so they are not in `live` */
+  suspended?: AgentState[];
+}) {
   const { data: background } = useBackgroundWork();
-  const paused = live.filter((a) => a.suspended);
+  const paused = [...live.filter((a) => a.suspended), ...suspended];
   const open = live.filter((a) => !a.suspended);
   const agents = open.filter((a) => a.cliType !== "shell");
   const working = agents.filter((a) => a.activityLevel === "busy");

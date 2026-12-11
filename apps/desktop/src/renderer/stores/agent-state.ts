@@ -123,6 +123,7 @@ export function toAgentState(agent: Agent, overrides?: Partial<AgentState>): Age
     muted: agent.muted ?? false,
     prWatch: agent.prWatch ?? false,
     suspended: agent.suspendedAt != null,
+    suspendedAt: agent.suspendedAt ?? null,
     launchedInShell: agent.launchedInShell ?? false,
     cliVersion: agent.cliVersion ?? null,
     model: agent.model ?? null,
@@ -163,6 +164,8 @@ export interface AgentState {
   prWatch?: boolean;
   /** Stopped on purpose to resume later; quiet like muted */
   suspended?: boolean;
+  /** When it was suspended, unix seconds */
+  suspendedAt?: number | null;
   /** Typed in a plain terminal: its CLI can exit back to the shell prompt (Continue) */
   launchedInShell?: boolean;
   /** The CLI version the session started with (a newer install means restart to update) */
