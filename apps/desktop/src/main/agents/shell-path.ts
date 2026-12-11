@@ -152,8 +152,10 @@ export const hookShell = () =>
 
 /** The binary to launch for a provider command: itself, or the new name it moved to (kilo) */
 export function resolveCommand(command: string): string {
-  if (commandOnPath(command)) return command;
-  return COMMAND_ALIASES[command]?.find(commandOnPath) ?? command;
+  // Fresh stats, not the listing memo: an update can swap a command for its alias in between
+  const onPath = (c: string) => findOnPath(c) !== null;
+  if (onPath(command)) return command;
+  return COMMAND_ALIASES[command]?.find(onPath) ?? command;
 }
 
 // Adopted into process.env: main's own execs (gh, git, lsof) otherwise get launchd's PATH from Finder.
