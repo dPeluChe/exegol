@@ -47,6 +47,7 @@ import {
 } from "./reattach-sidecar-agents";
 import { liveSessionIds, recoverLostSessionId } from "./recover-lost-session";
 import { getProviderRegistry } from "./registry";
+import { scrollbackTail } from "./scrollback-buffer";
 import type { SessionMaps } from "./session-maps";
 import { resolveCommand } from "./shell-path";
 import { startShellPromotion } from "./shell-promotion";
@@ -260,7 +261,7 @@ export class AgentManager {
         exitCode,
         stopRequested: this.stopRequested.has(agent.id),
         cliType: agent.cliType,
-        tail: stripAnsi(this.scrollbackBuffers.get(agent.id)?.join("").slice(-4096) ?? ""),
+        tail: stripAnsi(scrollbackTail(this.scrollbackBuffers.get(agent.id), 4096)),
       });
       onExit(exitCode);
       // The session it ran (or failed to find) changed this folder's list
