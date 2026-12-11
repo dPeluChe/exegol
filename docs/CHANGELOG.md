@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Faster with big changes and searches: the structured diff (parallel run comparisons) shows a file over 1 MB as too large instead of walking every line, file search reuses its read buffer per thread
 - Many terminals printing at once no longer freeze the app for a moment every 5 seconds: their scrollback is saved one terminal at a time
 - Quitting no longer leaves background checks running against a closed database, and an MCP server that fails to start up properly is stopped instead of left running
 - Usage import: the background import every 30 minutes reads only what was added to each Claude Code, Codex and Aider log since the last one, instead of every active transcript from the start (some reach hundreds of MB), and no longer keeps every parsed record of the last 30 days in memory

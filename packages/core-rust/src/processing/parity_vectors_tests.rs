@@ -108,6 +108,7 @@ fn parity_status_vectors() {
         let mut stream = AgentOutputStream::new(
             case.cli_type.clone(),
             case.resume_pattern.clone().unwrap_or_default(),
+            None,
         );
         let mut status: Option<String> = None;
         let mut step: Option<String> = None;

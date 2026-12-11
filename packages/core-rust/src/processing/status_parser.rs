@@ -45,6 +45,8 @@ pub struct AgentOutputStream {
     /// Prefix substring from provider config used to detect the resume command
     /// in shutdown output. Matched case-insensitively. Empty = no detection.
     resume_command_pattern: String,
+    /// Only the OSC scanners run: the caller drops every scraped field for this CLI.
+    scan_only: bool,
     buffer: String,
     osc_scanner: OscNotifyScanner,
     status_scanner: OscStatusScanner,
@@ -55,11 +57,13 @@ impl AgentOutputStream {
     /// Create a new output stream for an agent.
     /// `resume_command_pattern`: substring prefix from provider config (e.g. "claude --resume ").
     /// Pass empty string when the provider has no resume support.
+    /// `scan_only`: skip ANSI strip and line parsing (full-screen TUIs whose scrape is ignored).
     #[napi(constructor)]
-    pub fn new(cli_type: String, resume_command_pattern: String) -> Self {
+    pub fn new(cli_type: String, resume_command_pattern: String, scan_only: Option<bool>) -> Self {
         Self {
             cli_type,
             resume_command_pattern,
+            scan_only: scan_only.unwrap_or(false),
             buffer: String::with_capacity(1024),
             osc_scanner: OscNotifyScanner::new(),
             status_scanner: OscStatusScanner::new(),
@@ -74,6 +78,16 @@ impl AgentOutputStream {
         // strip_ansi_bytes discards OSC payloads entirely.
         let signals = self.osc_scanner.scan(&raw_data);
         let term_reports = self.status_scanner.scan(&raw_data);
+        if self.scan_only {
+            return Ok(ProcessedOutput {
+                status: None,
+                current_step: None,
+                session_id: None,
+                resume_command: None,
+                signals,
+                term_reports,
+            });
+        }
 
         // Strip ANSI from the raw data
         let clean = strip_ansi_bytes(raw_data.as_bytes());

@@ -576,6 +576,8 @@ A reboot brought back 65 sessions in two minutes: no errors, but the main proces
 
 ### T247 — Performance review phase 2 `added: 2026-12-09`
 **Priority**: P3 | **Effort**: M per item | **Source**: exegolneondev's performance review (phase 1 shipped in #673)
+- Take `SerializeAddon.serialize()` off the synchronous 5 s tick
+- git2 worktree and oplog calls through `async_task` (a move needs per-repo serialization and revalidation after each await: restore/revert/Undo Turn check then force a checkout, oplog commits pick a parent, the pipeline registers its agent after the snapshot)
 - git2 worktree and oplog calls through `async_task`
 - `indexer/search.ts`: full load and the `Buffer.byteOffset` bug
 - Views canvas and list virtualization (`@tanstack/react-virtual`); an `agentId -> paneId` index for Dashboard cards

@@ -76,6 +76,8 @@ pub struct FileDiff {
   pub status: String,
   /// Whether this is a binary file.
   pub binary: bool,
+  /// Over the per-file byte cap: no hunks, like a binary file.
+  pub too_large: bool,
   /// Diff hunks for this file.
   pub hunks: Vec<DiffHunk>,
 }
