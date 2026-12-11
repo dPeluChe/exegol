@@ -210,7 +210,7 @@ function LauncherBody({
       )}
       {agent.suspended && (
         <p className="text-[11px] text-text-muted">
-          {suspendedNote(agent.suspendedAt, agent.suspendReason)}
+          {suspendedNote(agent.suspendedAt, agent.suspendReason, actions[0])}
         </p>
       )}
       {note && <p className="text-[11px] text-text-muted">{note}</p>}

@@ -161,7 +161,12 @@ export const agentRouter = router({
     .query(({ input }) => getPrWatchStatus(input.id)),
   /** Stop quietly and keep the session for Resume (marked before the stop, so its exit is quiet too) */
   suspend: publicProcedure
-    .input(z.object({ id: z.string(), reason: z.enum(["person", "update"]).default("person") }))
+    .input(
+      z.object({
+        id: z.string(),
+        reason: z.enum(["person", "update", "restart"]).default("person"),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       if (!getAgent(ctx.db, input.id)) return null;
       setAgentSuspended(ctx.db, input.id, Math.floor(Date.now() / 1000), input.reason);

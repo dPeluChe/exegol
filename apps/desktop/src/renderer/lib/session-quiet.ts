@@ -28,7 +28,7 @@ export async function setAgentPrWatch(agentId: string, on: boolean): Promise<voi
  */
 export async function suspendAgent(
   agentId: string,
-  reason: "person" | "update" = "person",
+  reason: "person" | "update" | "restart" = "person",
 ): Promise<void> {
   markSuspended(agentId, true, reason);
   await trpcMutate("agents.suspend", { id: agentId, reason });

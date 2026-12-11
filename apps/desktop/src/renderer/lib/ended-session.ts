@@ -105,19 +105,27 @@ export function statusChipText(
 }
 
 const SUSPEND_WHY: Record<SuspendReason, string> = {
-  idle: "after days with no activity",
+  idle: "for inactivity",
   update: "to restart it on a newer CLI version",
+  restart: "to restart it",
   person: "by you",
   kept: "when terminals restarted: idle for 3+ days, so it was not resumed",
   no_pane: "when terminals restarted: it had no pane to reopen in",
 };
 
 /** Under a suspended session: when, why, and that nothing was lost */
+const SUSPEND_NEXT: Partial<Record<EndedAction, string>> = {
+  resume: "The conversation is kept: Resume continues it.",
+  restart: "Restart opens it again in the same place.",
+  reopen: "Reopen starts the shell again in its folder.",
+};
+
 export function suspendedNote(
   suspendedAt: number | null | undefined,
   reason?: SuspendReason | null,
+  next: EndedAction = "resume",
 ): string {
-  const kept = "The conversation is kept: Resume continues it.";
+  const kept = SUSPEND_NEXT[next] ?? SUSPEND_NEXT.resume;
   const why = reason ? SUSPEND_WHY[reason] : "to save resources";
   if (suspendedAt == null) return `Suspended ${why}. ${kept}`;
   const when = new Date(suspendedAt * 1000).toLocaleString("en-US", {

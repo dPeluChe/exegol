@@ -35,9 +35,9 @@ export type AgentStatus = (typeof AGENT_STATUSES)[number];
 export const RUNNING_STATUSES = new Set<AgentStatus>(["running", "waiting_input"]);
 /** The start of the step a session keeps when a resume of it could not start */
 export const RESUME_FAILED_STEP = "Could not start again: ";
-/** Why a session was suspended: idle sweep, a CLI update restart, the person, or left so by a
- *  terminal restart (idle 3+ days, or no pane to reopen in) */
-export const SUSPEND_REASONS = ["idle", "update", "person", "kept", "no_pane"] as const;
+/** Why a session was suspended: idle sweep, a restart onto a newer CLI or one asked for, the
+ *  person, or left so by a terminal restart (idle 3+ days, or no pane to reopen in) */
+export const SUSPEND_REASONS = ["idle", "update", "restart", "person", "kept", "no_pane"] as const;
 export type SuspendReason = (typeof SUSPEND_REASONS)[number];
 export const ACTIVE_STATUSES = new Set<AgentStatus>(["running", "spawning", "waiting_input"]);
 /** Non-terminal statuses — an agent that may still hold a PTY (T156). */

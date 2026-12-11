@@ -118,10 +118,13 @@ describe("suspendedNote", () => {
   it("says when, why and that the conversation is kept", () => {
     const at = new Date(2026, 11, 10, 22, 59).getTime() / 1000;
     expect(suspendedNote(at, "idle")).toBe(
-      "Suspended on Dec 10, 22:59 after days with no activity. The conversation is kept: Resume continues it.",
+      "Suspended on Dec 10, 22:59 for inactivity. The conversation is kept: Resume continues it.",
     );
     expect(suspendedNote(at, "person")).toMatch(/^Suspended on Dec 10, 22:59 by you\./);
     expect(suspendedNote(null, null)).toMatch(/^Suspended to save resources\./);
+    expect(suspendedNote(at, "restart", "restart")).toBe(
+      "Suspended on Dec 10, 22:59 to restart it. Restart opens it again in the same place.",
+    );
   });
 });
 

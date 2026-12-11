@@ -277,7 +277,11 @@ export function useCliRestarts(): void {
             markSuspended(agent.id, false);
             return;
           }
-        } else if (LIVE_STATUSES.has(agent.status)) await suspendAgent(agent.id, "update");
+        } else if (LIVE_STATUSES.has(agent.status))
+          await suspendAgent(
+            agent.id,
+            cliRestartNeeded(agent, statuses.get(agent.cliType)) ? "update" : "restart",
+          );
         await resume(agent, pane);
       })()
         .catch(toastError(`${sessionAndProject(agent)} did not restart`))
