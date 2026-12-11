@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use grep_matcher::Matcher;
-use grep_regex::RegexMatcherBuilder;
+use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::sinks::UTF8;
 use grep_searcher::{BinaryDetection, SearcherBuilder};
 use ignore::{WalkBuilder, WalkState};
@@ -75,6 +75,12 @@ pub fn fs_grep(pattern: String, root: String, opts: GrepOptions) -> Result<Vec<G
     let hits = hits.clone();
     let stop = stop.clone();
     let root_owned = root_owned.clone();
+    // One searcher per worker: its 64 KB read buffer is reused across files
+    let mut searcher = SearcherBuilder::new()
+      .binary_detection(BinaryDetection::quit(b'\x00'))
+      .line_number(true)
+      .build();
+    let mut file_hits: Vec<GrepHit> = Vec::new();
 
     Box::new(move |dent_res| {
       if stop.load(Ordering::Relaxed) {
@@ -104,48 +110,30 @@ pub fn fs_grep(pattern: String, root: String, opts: GrepOptions) -> Result<Vec<G
       }
 
       let abs = path.to_string_lossy().into_owned();
-      let mut searcher = SearcherBuilder::new()
-        .binary_detection(BinaryDetection::quit(b'\x00'))
-        .line_number(true)
-        .build();
-
-      let matcher_for_sink = matcher.clone();
+      file_hits.clear();
       let _ = searcher.search_path(
         &matcher,
         path,
         UTF8(|line_num, text| {
-          let trimmed = text.trim_end_matches('\n');
-          let (byte_start, byte_end) = match matcher_for_sink.find(trimmed.as_bytes()) {
-            Ok(Some(m)) => (m.start() as u32, m.end() as u32),
-            other => {
-              eprintln!(
-                "[fs_grep] matcher.find disagreed with searcher on {abs}:{line_num} (result={other:?}) — pushing hit with byte_start/end = 0"
-              );
-              (0, 0)
-            }
-          };
-          let line = truncate_line(trimmed);
-          let line_number = u32::try_from(line_num).unwrap_or(u32::MAX);
-          let mut guard = match hits.lock() {
-            Ok(g) => g,
-            Err(_) => return Ok(false),
-          };
-          if guard.len() >= max_matches {
-            stop.store(true, Ordering::Relaxed);
+          if file_hits.len() >= max_matches || stop.load(Ordering::Relaxed) {
             return Ok(false);
           }
-          guard.push(GrepHit {
-            path: abs.clone(),
-            relative_path: rel.clone(),
-            line_number,
-            line,
-            byte_start,
-            byte_end,
-          });
+          file_hits.push(make_hit(&matcher, &abs, &rel, line_num, text));
           Ok(true)
         }),
       );
+      if file_hits.is_empty() {
+        return WalkState::Continue;
+      }
 
+      let Ok(mut guard) = hits.lock() else {
+        return WalkState::Quit;
+      };
+      let room = max_matches.saturating_sub(guard.len());
+      if file_hits.len() >= room {
+        stop.store(true, Ordering::Relaxed);
+      }
+      guard.extend(file_hits.drain(..).take(room));
       WalkState::Continue
     })
   });
@@ -163,6 +151,27 @@ pub fn fs_grep(pattern: String, root: String, opts: GrepOptions) -> Result<Vec<G
     out.truncate(max_matches);
   }
   Ok(out)
+}
+
+fn make_hit(matcher: &RegexMatcher, abs: &str, rel: &str, line_num: u64, text: &str) -> GrepHit {
+  let trimmed = text.trim_end_matches('\n');
+  let (byte_start, byte_end) = match matcher.find(trimmed.as_bytes()) {
+    Ok(Some(m)) => (m.start() as u32, m.end() as u32),
+    other => {
+      eprintln!(
+        "[fs_grep] matcher.find disagreed with searcher on {abs}:{line_num} (result={other:?}) — pushing hit with byte_start/end = 0"
+      );
+      (0, 0)
+    }
+  };
+  GrepHit {
+    path: abs.to_string(),
+    relative_path: rel.to_string(),
+    line_number: u32::try_from(line_num).unwrap_or(u32::MAX),
+    line: truncate_line(trimmed),
+    byte_start,
+    byte_end,
+  }
 }
 
 fn build_globset(patterns: &[String]) -> Result<Option<GlobSet>> {

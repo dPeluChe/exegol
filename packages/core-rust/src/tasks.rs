@@ -5,7 +5,11 @@ use napi::bindgen_prelude::AsyncTask;
 use napi::{Env, Result, Task};
 use napi_derive::napi;
 
-use crate::git::{get_diff, get_worktree_diff, worktree_has_changes, FileDiff};
+use crate::git::{
+  commit_turn_snapshot, get_diff, get_worktree_diff, list_oplog_snapshots, prepare_turn_snapshot,
+  restore_oplog_snapshot, revert_to_snapshot, worktree_has_changes, FileDiff, OplogSnapshotInfo,
+  PreparedTurnSnapshot,
+};
 use crate::search::{fs_grep, fs_search, GrepHit, GrepOptions, SearchLimits, SearchResult};
 
 /// `fn name(args) -> Out as Task = compute`: a `Task` holding the args, run by `compute` on the
@@ -61,6 +65,32 @@ async_task! {
 async_task! {
   /// Regex content search under `root`, computed off the JS thread.
   fn fs_grep_async(pattern: String, root: String, opts: GrepOptions) -> Vec<GrepHit> as FsGrepTask = fs_grep
+}
+
+async_task! {
+  /// Snapshot tree of the working directory (index untouched), built off the JS thread.
+  fn prepare_turn_snapshot_async(repo_path: String) -> PreparedTurnSnapshot as PrepareTurnSnapshotTask = prepare_turn_snapshot
+}
+
+async_task! {
+  /// Commit a prepared tree onto the hidden oplog chain, off the JS thread.
+  #[allow(clippy::too_many_arguments)]
+  fn commit_turn_snapshot_async(repo_path: String, tree_sha: String, operation: String, agent_id: String, provider: String, turn_index: i64, description: String) -> OplogSnapshotInfo as CommitTurnSnapshotTask = commit_turn_snapshot
+}
+
+async_task! {
+  /// Turn snapshots on the hidden oplog chain, newest first, read off the JS thread.
+  fn list_oplog_snapshots_async(repo_path: String, limit: u32) -> Vec<OplogSnapshotInfo> as ListOplogSnapshotsTask = list_oplog_snapshots
+}
+
+async_task! {
+  /// Restore a turn snapshot as a new HEAD commit, off the JS thread.
+  fn restore_oplog_snapshot_async(repo_path: String, sha: String) -> String as RestoreOplogSnapshotTask = restore_oplog_snapshot
+}
+
+async_task! {
+  /// Revert to a commit as a new HEAD commit (v1 oplog undo), off the JS thread.
+  fn revert_to_snapshot_async(repo_path: String, target_sha: String, remove_untracked: Option<bool>) -> String as RevertToSnapshotTask = revert_to_snapshot
 }
 
 #[cfg(test)]

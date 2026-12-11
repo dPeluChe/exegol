@@ -45,6 +45,9 @@ pub struct AgentOutputStream {
     /// Prefix substring from provider config used to detect the resume command
     /// in shutdown output. Matched case-insensitively. Empty = no detection.
     resume_command_pattern: String,
+    resume_pattern_lower: String,
+    /// Only the OSC scanners run: the caller drops every scraped field for this CLI.
+    scan_only: bool,
     buffer: String,
     osc_scanner: OscNotifyScanner,
     status_scanner: OscStatusScanner,
@@ -55,11 +58,14 @@ impl AgentOutputStream {
     /// Create a new output stream for an agent.
     /// `resume_command_pattern`: substring prefix from provider config (e.g. "claude --resume ").
     /// Pass empty string when the provider has no resume support.
+    /// `scan_only`: skip ANSI strip and line parsing (full-screen TUIs whose scrape is ignored).
     #[napi(constructor)]
-    pub fn new(cli_type: String, resume_command_pattern: String) -> Self {
+    pub fn new(cli_type: String, resume_command_pattern: String, scan_only: Option<bool>) -> Self {
         Self {
             cli_type,
+            resume_pattern_lower: resume_command_pattern.to_ascii_lowercase(),
             resume_command_pattern,
+            scan_only: scan_only.unwrap_or(false),
             buffer: String::with_capacity(1024),
             osc_scanner: OscNotifyScanner::new(),
             status_scanner: OscStatusScanner::new(),
@@ -74,6 +80,16 @@ impl AgentOutputStream {
         // strip_ansi_bytes discards OSC payloads entirely.
         let signals = self.osc_scanner.scan(&raw_data);
         let term_reports = self.status_scanner.scan(&raw_data);
+        if self.scan_only {
+            return Ok(ProcessedOutput {
+                status: None,
+                current_step: None,
+                session_id: None,
+                resume_command: None,
+                signals,
+                term_reports,
+            });
+        }
 
         // Strip ANSI from the raw data
         let clean = strip_ansi_bytes(raw_data.as_bytes());
@@ -108,10 +124,11 @@ impl AgentOutputStream {
                 if trimmed.is_empty() || trimmed.len() < 3 {
                     continue;
                 }
+                let lower = trimmed.to_ascii_lowercase();
 
                 // Parse session ID from startup (claude-code only, kept for backwards compat)
                 if session_id.is_none() && self.cli_type == "claude-code" {
-                    if let Some(id) = parse_session_id(trimmed) {
+                    if let Some(id) = parse_session_id(trimmed, &lower) {
                         session_id = Some(id);
                     }
                 }
@@ -119,13 +136,13 @@ impl AgentOutputStream {
                 // Parse resume command from shutdown output (T101, all CLIs)
                 // Uses the provider-configured pattern — no CLI-specific code here.
                 if resume_command.is_none() && !self.resume_command_pattern.is_empty() {
-                    if let Some(cmd) = parse_resume_command_pattern(&self.resume_command_pattern, trimmed) {
+                    if let Some(cmd) = parse_resume_command_pattern(&self.resume_command_pattern, &self.resume_pattern_lower, trimmed, &lower) {
                         resume_command = Some(cmd);
                     }
                 }
 
                 // Parse status based on CLI type
-                if let Some((s, step)) = parse_line(&self.cli_type, trimmed) {
+                if let Some((s, step)) = parse_line(&self.cli_type, trimmed, &lower) {
                     status = s;
                     current_step = step;
                 }

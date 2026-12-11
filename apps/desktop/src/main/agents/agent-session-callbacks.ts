@@ -22,6 +22,7 @@ import { handleLostSession } from "./lost-session-exit";
 import { detachOutputPipeline } from "./output-pipeline";
 import { noteSessionActivity } from "./session-activity";
 import type { SessionMaps } from "./session-maps";
+import { SKIP_PARSING } from "./skip-parsing";
 import {
   type AgentContext,
   broadcastAgentStatus,
@@ -44,9 +45,6 @@ import { settleTurns } from "./turn-snapshots";
  *  logs, a repeat once per 10 s with its count */
 const loggedStatus = new Map<string, string>();
 const statusLogLimit = createLogLimiter(10_000);
-
-/** Shells and full-screen TUIs: their escape sequences and status-like text read as "failed"/"waiting_input" */
-const SKIP_PARSING = new Set(["shell", "crush", "opencode", "kiro", "grok"]);
 
 /** T181: what the session last said, kept with the row. A score with no output
  *  is a number nobody can check, and the ring buffer dies with the process. */

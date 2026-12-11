@@ -92,7 +92,7 @@ export async function handleStepComplete(
   const treeSha = deps.pendingSnapshots.get(agentId) ?? null;
   deps.pendingSnapshots.delete(agentId);
   if (success) {
-    commitStepSnapshot(
+    await commitStepSnapshot(
       run.worktreePath,
       treeSha,
       agentId,

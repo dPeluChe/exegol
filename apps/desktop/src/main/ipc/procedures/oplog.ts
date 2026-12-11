@@ -95,7 +95,7 @@ export const oplogRouter = router({
       }
 
       // Perform the revert
-      const newSha = rust.revertToSnapshot(project.path, refBefore);
+      const newSha = await runNative(() => rust.revertToSnapshotAsync(project.path, refBefore));
 
       invalidateProjectDiff(projectId);
 
@@ -124,8 +124,9 @@ export const oplogRouter = router({
   /** List turn snapshots straight off the project's hidden oplog chain. */
   listSnapshots: publicProcedure
     .input(z.object({ projectId: z.string(), limit: z.number().default(200) }))
-    .query(({ ctx, input }) => {
-      if (!coreRust) return [];
+    .query(async ({ ctx, input }) => {
+      const rust = coreRust;
+      if (!rust) return [];
 
       const project = ctx.db
         .prepare("SELECT path FROM projects WHERE id = ?")
@@ -133,7 +134,7 @@ export const oplogRouter = router({
       if (!project) return [];
 
       try {
-        return coreRust.listOplogSnapshots(project.path, input.limit);
+        return await runNative(() => rust.listOplogSnapshotsAsync(project.path, input.limit));
       } catch (err) {
         logger.warn("[Oplog] Failed to list turn snapshots:", err);
         return [];
@@ -144,8 +145,9 @@ export const oplogRouter = router({
    *  (never force-pushes, same semantics as the v1 `undo` mutation above). */
   restoreSnapshot: publicProcedure
     .input(z.object({ projectId: z.string(), sha: z.string() }))
-    .mutation(({ ctx, input }) => {
-      if (!coreRust) {
+    .mutation(async ({ ctx, input }) => {
+      const rust = coreRust;
+      if (!rust) {
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "Rust native module not available — cannot restore snapshot",
@@ -159,7 +161,7 @@ export const oplogRouter = router({
         throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
       }
 
-      const newSha = coreRust.restoreOplogSnapshot(project.path, input.sha);
+      const newSha = await runNative(() => rust.restoreOplogSnapshotAsync(project.path, input.sha));
       invalidateProjectDiff(input.projectId);
       logger.info("[Oplog] Restored turn snapshot:", {
         sha: input.sha.slice(0, 8),

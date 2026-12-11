@@ -2,6 +2,7 @@ import type { AgentCliType } from "@exegol/shared";
 import { logger } from "../lib/logger";
 import type { TermReport } from "./osc-status-scanner";
 import { readableStep } from "./readable-step";
+import { SKIP_PARSING } from "./skip-parsing";
 import { coreRust } from "./spawn-env";
 import { AgentStatusParser } from "./status-parser";
 
@@ -49,10 +50,11 @@ export function createOutputProcessor(
   cliType: AgentCliType,
   resumePattern?: string,
 ): OutputProcessor {
+  const scanOnly = SKIP_PARSING.has(cliType);
   if (useRustProcessor) {
     try {
       // biome-ignore lint/style/noNonNullAssertion: guarded by useRustProcessor check above
-      const stream = new coreRust!.AgentOutputStream(cliType, resumePattern ?? "");
+      const stream = new coreRust!.AgentOutputStream(cliType, resumePattern ?? "", scanOnly);
       return {
         process(data: string) {
           const r = stream.processChunk(data);
@@ -83,6 +85,7 @@ export function createOutputProcessor(
   return {
     process(data: string) {
       const u = parser.parse(data);
+      if (scanOnly) return { signals: u?.signals, termReports: u?.termReports };
       return {
         ...readableScrape(u?.status, u?.currentStep),
         sessionId: u?.sessionId,

@@ -1,5 +1,6 @@
 import type { OplogSnapshotOperation } from "@exegol/shared";
 import { coreRust } from "../agents/spawn-env";
+import { runNative } from "../lib/concurrency";
 import { logger } from "../lib/logger";
 
 /**
@@ -12,10 +13,11 @@ import { logger } from "../lib/logger";
  */
 
 /** Build the in-memory snapshot tree before the step's agent spawns. */
-export function prepareStepSnapshot(worktreePath: string | null): string | null {
-  if (!worktreePath || !coreRust) return null;
+export async function prepareStepSnapshot(worktreePath: string | null): Promise<string | null> {
+  const rust = coreRust;
+  if (!worktreePath || !rust) return null;
   try {
-    return coreRust.prepareTurnSnapshot(worktreePath).treeSha;
+    return (await runNative(() => rust.prepareTurnSnapshotAsync(worktreePath))).treeSha;
   } catch (err) {
     logger.warn("[Oplog] prepare_turn_snapshot failed (continuing without snapshot):", err);
     return null;
@@ -27,7 +29,7 @@ export function prepareStepSnapshot(worktreePath: string | null): string | null 
  * when the step's agent turn succeeded. On failure, the caller should just
  * drop the prepared tree sha; nothing is ever written to the chain.
  */
-export function commitStepSnapshot(
+export async function commitStepSnapshot(
   worktreePath: string | null,
   treeSha: string | null,
   agentId: string,
@@ -35,18 +37,22 @@ export function commitStepSnapshot(
   turnIndex: number,
   description: string,
   operation: OplogSnapshotOperation = "PipelineStep",
-): string | null {
-  if (!worktreePath || !treeSha || !coreRust) return null;
+): Promise<string | null> {
+  const rust = coreRust;
+  if (!worktreePath || !treeSha || !rust) return null;
   try {
-    return coreRust.commitTurnSnapshot(
-      worktreePath,
-      treeSha,
-      operation,
-      agentId,
-      provider,
-      turnIndex,
-      description,
-    ).sha;
+    const info = await runNative(() =>
+      rust.commitTurnSnapshotAsync(
+        worktreePath,
+        treeSha,
+        operation,
+        agentId,
+        provider,
+        turnIndex,
+        description,
+      ),
+    );
+    return info.sha;
   } catch (err) {
     logger.warn("[Oplog] commit_turn_snapshot failed:", err);
     return null;
