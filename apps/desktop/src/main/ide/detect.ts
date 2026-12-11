@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { IdeInfo } from "@exegol/shared";
-import { findOnPath } from "../agents/shell-path";
+import { findOnPath, shellPathReady } from "../agents/shell-path";
 import { mapWithConcurrency } from "../lib/concurrency";
 import { execFileAsync } from "../lib/exec-file";
 import {
@@ -37,6 +37,7 @@ export function detectIdes(fresh = false): Promise<Map<IdeId, IdeLauncher>> {
 }
 
 async function scan(): Promise<Map<IdeId, IdeLauncher>> {
+  await shellPathReady();
   const home = homedir();
   const apps = process.platform === "darwin" ? matchBundles(await macApps(home)) : new Map();
   const desktop =

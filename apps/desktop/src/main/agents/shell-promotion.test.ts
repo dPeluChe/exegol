@@ -6,9 +6,7 @@ vi.mock("./output-pipeline", () => ({
   detachOutputPipeline: vi.fn(),
 }));
 
-const { busyKey, needsProcessRead, planShellTransitions, sharedReadAge } = await import(
-  "./shell-promotion"
-);
+const { needsProcessRead, planShellTransitions, sharedReadAge } = await import("./shell-promotion");
 
 const shell = {
   id: "s1",
@@ -63,7 +61,7 @@ describe("planShellTransitions", () => {
 });
 
 describe("needsProcessRead", () => {
-  const read = { at: 10_000, ids: new Set(["s1"]), busy: new Map<string, string>() };
+  const read = { at: 10_000, ids: new Set(["s1"]), commands: new Map<string, string>() };
   const noInput = () => undefined;
 
   it("skips a shell at its prompt with no input since the last read", () => {
@@ -77,24 +75,24 @@ describe("needsProcessRead", () => {
     expect(needsProcessRead([shell], { ...read, at: 13_000 }, () => 9_999, 16_000)).toBe(false);
   });
 
-  it("reads after input, a new session, or a change in what a session runs", () => {
+  it("reads after input, a new session, or a new foreground command", () => {
     expect(needsProcessRead([shell], read, () => 10_000, 13_000)).toBe(true);
     expect(needsProcessRead([{ ...shell, currentStep: "npm" }], read, noInput, 13_000)).toBe(true);
-    const promoted = { ...shell, cliType: "codex", launchedInShell: true };
-    expect(needsProcessRead([promoted], read, noInput, 13_000)).toBe(true);
     expect(needsProcessRead([{ ...shell, id: "s2" }], read, noInput, 13_000)).toBe(true);
-    const ran = { ...read, busy: new Map([["s1", "cmd:npm"]]) };
+    const ran = { ...read, commands: new Map([["s1", "npm"]]) };
     expect(needsProcessRead([shell], ran, noInput, 13_000)).toBe(true);
   });
 
-  it("leaves a long foreground job or promoted CLI read once to the idle pace", () => {
+  it("leaves a long foreground job read once to the idle pace", () => {
     const dev = { ...shell, currentStep: "pnpm" };
-    const devRead = { ...read, busy: new Map([["s1", busyKey(dev) ?? ""]]) };
+    const devRead = { ...read, commands: new Map([["s1", "pnpm"]]) };
     expect(needsProcessRead([dev], devRead, noInput, 13_000)).toBe(false);
     expect(needsProcessRead([dev], devRead, () => 10_000, 13_000)).toBe(true);
+  });
+
+  it("reads a promoted CLI every poll: its exit stops messages typed at a bare prompt", () => {
     const cli = { ...shell, cliType: "claude-code", launchedInShell: true };
-    const cliRead = { ...read, busy: new Map([["s1", busyKey(cli) ?? ""]]) };
-    expect(needsProcessRead([cli], cliRead, noInput, 13_000)).toBe(false);
+    expect(needsProcessRead([cli], read, noInput, 13_000)).toBe(true);
   });
 
   it("still reads every 30 s, every 60 s with the app hidden", () => {

@@ -8,7 +8,7 @@ import type {
   SkillSource,
 } from "@exegol/shared";
 import { SKILL_CATEGORIES } from "@exegol/shared";
-import { commandOnPath } from "../agents/shell-path";
+import { _getFullPath, commandOnPath } from "../agents/shell-path";
 import { parseFrontmatter } from "../lib/frontmatter";
 import { logger } from "../lib/logger";
 
@@ -24,7 +24,7 @@ function parseCommaSeparated(value: string | undefined): string[] {
 
 // Cached: discovery runs on every spawn, and each execSync blocks the main
 // process up to 3s. Installed binaries don't churn — 5 min TTL is plenty.
-const binCache = new Map<string, { ok: boolean; ts: number }>();
+const binCache = new Map<string, { ok: boolean; ts: number; path: string }>();
 const BIN_CACHE_TTL = 300_000;
 
 function isBinAvailable(bin: string): boolean {
@@ -33,11 +33,13 @@ function isBinAvailable(bin: string): boolean {
     logger.warn(`[Skills] Rejected suspicious binary name: ${bin}`);
     return false;
   }
+  // Keyed on PATH too: an answer from the warm-up's fallback PATH must not outlive it
+  const path = _getFullPath();
   const cached = binCache.get(bin);
-  if (cached && Date.now() - cached.ts < BIN_CACHE_TTL) return cached.ok;
+  if (cached && cached.path === path && Date.now() - cached.ts < BIN_CACHE_TTL) return cached.ok;
 
   const ok = commandOnPath(bin);
-  binCache.set(bin, { ok, ts: Date.now() });
+  binCache.set(bin, { ok, ts: Date.now(), path });
   return ok;
 }
 
