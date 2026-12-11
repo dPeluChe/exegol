@@ -40,6 +40,7 @@ import { DATA_DIR_OVERRIDE, OWNS_USER_CONFIG } from "./lib/data-dir";
 import { broadcast } from "./lib/event-bus";
 import { flushLogSync, logger, markShutdown, startLogFile } from "./lib/logger";
 import { startStallWatch, trackTask } from "./lib/main-stalls";
+import { clearUntilQuit } from "./lib/until-quit";
 import { installAgentCli } from "./mcp/agent-cli-install";
 import {
   ensureExegolMcpServerStarted,
@@ -225,7 +226,10 @@ app.whenReady().then(async () => {
   startPrWatch();
   getPipelineExecutor().recoverOnStartup(getDb());
   // electron-updater caches by app name, not userData: a side instance would share it
-  if (OWNS_USER_CONFIG) initAutoUpdater(); // Deferred: check for updates after window shows
+  // Deferred: check for updates after window shows
+  if (OWNS_USER_CONFIG) {
+    initAutoUpdater().catch((err) => logger.warn("[AutoUpdater] Failed to load:", err));
+  }
   if (OWNS_USER_CONFIG) integrateAppImage(); // Linux AppImage: a menu entry so it can be found again
 
   // Dock click: a floating or settings window left open used to count as "a
@@ -334,6 +338,7 @@ function teardownSteps() {
     { name: "gpuWatch", run: stopGpuWatch },
     { name: "messageSweep", run: stopSweep },
     { name: "prWatch", run: stopPrWatch },
+    { name: "sweeps", run: clearUntilQuit },
     { name: "database", run: closeDatabase },
     // Last: it silences console output, and until now it ran FIRST — hiding
     // every [Shutdown] line in the dev terminal, the one place someone chasing

@@ -7,6 +7,7 @@ import { isAgentQuiet, listActiveAgents } from "../db/queries/agents";
 import { listColabNews, markNoticed } from "../db/queries/inbox-news";
 import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { mayNotice, NOTICE_AGENT_TURNS, noticeTargets, noticeText } from "./notice";
 
 const CHECK_MS = 60_000;
@@ -57,5 +58,5 @@ export function startInboxNotices(db: Database.Database): void {
       logger.warn("[Inbox] notice check failed:", err);
     }
   }, CHECK_MS);
-  timer.unref?.();
+  untilQuit(timer);
 }
