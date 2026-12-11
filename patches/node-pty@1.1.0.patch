@@ -2,7 +2,15 @@ diff --git a/src/unix/pty.cc b/src/unix/pty.cc
 index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..3000510f05fe423cb91ee1d84960e2362caf85b3 100644
 --- a/src/unix/pty.cc
 +++ b/src/unix/pty.cc
-@@ -373,6 +373,7 @@ Napi::Value PtyFork(const Napi::CallbackInfo& info) {
+@@ -167,6 +167,7 @@ Napi::Value PtyFork(const Napi::CallbackInfo& info) {
+         }
+       }
+     }
++    close(kq);
+ #else
+     while (true) {
+       errno = 0;
+@@ -373,6 +374,7 @@ Napi::Value PtyFork(const Napi::CallbackInfo& info) {
      throw Napi::Error::New(napiEnv, "posix_spawnp failed.");
    }
    if (pty_nonblock(master) == -1) {
@@ -10,7 +18,7 @@ index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..3000510f05fe423cb91ee1d84960e236
      throw Napi::Error::New(napiEnv, "Could not set master fd to nonblocking.");
    }
  #else
-@@ -684,6 +685,14 @@ pty_getproc(int fd, char *tty) {
+@@ -684,6 +686,14 @@ pty_getproc(int fd, char *tty) {
  #endif
  
  #if defined(__APPLE__)
@@ -25,7 +33,7 @@ index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..3000510f05fe423cb91ee1d84960e236
  static void
  pty_posix_spawn(char** argv, char** env,
                  const struct termios *termp,
-@@ -691,7 +700,7 @@ pty_posix_spawn(char** argv, char** env,
+@@ -691,7 +701,7 @@ pty_posix_spawn(char** argv, char** env,
                  int* master,
                  pid_t* pid,
                  int* err) {
@@ -34,7 +42,7 @@ index 7b4b9e1f990fbf95b51528bb56dc9717f5b87532..3000510f05fe423cb91ee1d84960e236
    size_t count = 0;
  
    for (; count < 3; count++) {
-@@ -704,83 +713,66 @@ pty_posix_spawn(char** argv, char** env,
+@@ -704,83 +714,66 @@ pty_posix_spawn(char** argv, char** env,
                POSIX_SPAWN_SETSIGDEF |
                POSIX_SPAWN_SETSIGMASK |
                POSIX_SPAWN_SETSID;
