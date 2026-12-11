@@ -144,14 +144,6 @@ export async function indexProject(
       const fileId = existing?.id ?? nanoid();
       const now = Math.floor(Date.now() / 1000);
 
-      // Delete old chunks if re-indexing
-      if (existing) {
-        deleteChunksStmt.run(existing.id);
-      }
-
-      // Upsert file record
-      upsertFileStmt.run(fileId, projectId, filePath, hash, language, chunks.length, now);
-
       // One Ollama request per file, not per chunk
       const embeddings = chunks.length
         ? await generateEmbeddingsBatch(
@@ -159,19 +151,24 @@ export async function indexProject(
             ollamaConfig,
           )
         : [];
-      chunks.forEach((chunk, i) => {
-        const embedding = embeddings[i];
-        const embeddingBlob = embedding ? Buffer.from(new Float32Array(embedding).buffer) : null;
-        insertChunkStmt.run(
-          nanoid(),
-          fileId,
-          chunk.content,
-          embeddingBlob,
-          chunk.startLine,
-          chunk.endLine,
-          chunk.chunkType,
-        );
-      });
+      // One transaction per file, once its embeddings are back: no await inside it
+      db.transaction(() => {
+        if (existing) deleteChunksStmt.run(existing.id);
+        upsertFileStmt.run(fileId, projectId, filePath, hash, language, chunks.length, now);
+        chunks.forEach((chunk, i) => {
+          const embedding = embeddings[i];
+          const embeddingBlob = embedding ? Buffer.from(new Float32Array(embedding).buffer) : null;
+          insertChunkStmt.run(
+            nanoid(),
+            fileId,
+            chunk.content,
+            embeddingBlob,
+            chunk.startLine,
+            chunk.endLine,
+            chunk.chunkType,
+          );
+        });
+      })();
 
       progress.indexedFiles++;
       // Report progress every 10 files
@@ -189,13 +186,15 @@ export async function indexProject(
       .all(projectId) as Array<{ id: string; path: string }>;
 
     const diskFiles = new Set(files);
-    for (const indexed of indexedFiles) {
-      if (!diskFiles.has(indexed.path)) {
+    const gone = indexedFiles.filter((f) => !diskFiles.has(f.path));
+    const deleteFileStmt = db.prepare("DELETE FROM file_index WHERE id = ?");
+    db.transaction(() => {
+      for (const indexed of gone) {
         deleteChunksStmt.run(indexed.id);
-        db.prepare("DELETE FROM file_index WHERE id = ?").run(indexed.id);
-        logger.info(`[Indexer] Removed deleted file from index: ${indexed.path}`);
+        deleteFileStmt.run(indexed.id);
       }
-    }
+    })();
+    if (gone.length > 0) logger.info(`[Indexer] Removed ${gone.length} deleted file(s) from index`);
 
     progress.status = "done";
     onProgress?.(progress);

@@ -286,14 +286,20 @@ export const STATE_SQL = {
 };
 
 export function listThreads(db: Database.Database, filter: ThreadFilter): InboxThread[] {
+  const order = filter.oldestFirst
+    ? "t.last_activity_at, t.id"
+    : "t.last_activity_at DESC, t.id DESC";
+  // The page is picked first: THREAD_SELECT's subqueries then run for its rows only, not for
+  // every thread the sort has to see
   const rows = db
     .prepare(
       `${THREAD_SELECT}
-       WHERE ${REACH_SQL} ${STATE_SQL[filter.state]}
-       AND (@like IS NULL OR t.title LIKE @like OR t.resolution LIKE @like)
-       AND (@colabId IS NULL OR (t.scope = 'colab' AND t.scope_id = @colabId))
-       ORDER BY ${filter.oldestFirst ? "t.last_activity_at, t.id" : "t.last_activity_at DESC, t.id DESC"}
-       LIMIT @limit`,
+       WHERE t.id IN (SELECT t.id FROM inbox_threads t
+         WHERE ${REACH_SQL} ${STATE_SQL[filter.state]}
+         AND (@like IS NULL OR t.title LIKE @like OR t.resolution LIKE @like)
+         AND (@colabId IS NULL OR (t.scope = 'colab' AND t.scope_id = @colabId))
+         ORDER BY ${order} LIMIT @limit)
+       ORDER BY ${order}`,
     )
     .all({
       projectId: filter.projectId,
