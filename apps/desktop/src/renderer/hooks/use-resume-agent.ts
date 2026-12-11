@@ -167,6 +167,7 @@ export function resumeSessionInto(
     }).catch((err: unknown) => {
       // Main wrote the same on the row: the pane says why it is still ended
       useAgentStore.getState().updateAgent(agent.id, { currentStep: resumeFailedStep(err) });
+      void queryClient.invalidateQueries({ queryKey: ["agent", agent.id] });
       throw err;
     });
     if (!newAgent?.id) return null;

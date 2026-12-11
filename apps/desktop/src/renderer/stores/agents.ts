@@ -1,4 +1,9 @@
-import { type AgentCliType, type AgentStatus, classifyActivity } from "@exegol/shared";
+import {
+  type AgentCliType,
+  type AgentStatus,
+  classifyActivity,
+  RESUME_FAILED_STEP,
+} from "@exegol/shared";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
@@ -196,7 +201,10 @@ export const useAgentStore = create<AgentStore>()(
                 branchName: dbAgent.branchName ?? existing.branchName ?? null,
                 alias: dbAgent.alias ?? existing.alias ?? null,
                 cliName: dbAgent.cliName ?? existing.cliName ?? null,
-                currentStep: existing.currentStep ?? dbAgent.currentStep ?? null,
+                // A failed resume's reason, written by main, beats an older step held here
+                currentStep: dbAgent.currentStep?.startsWith(RESUME_FAILED_STEP)
+                  ? dbAgent.currentStep
+                  : (existing.currentStep ?? dbAgent.currentStep ?? null),
                 muted: dbAgent.muted ?? existing.muted ?? false,
                 prWatch: dbAgent.prWatch ?? existing.prWatch ?? false,
                 suspended: dbAgent.suspendedAt != null,
