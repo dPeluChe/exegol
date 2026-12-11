@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { logger } from "../lib/logger";
 import { SCROLLBACK_THROTTLE_MS, type Session } from "./pty-session-types";
@@ -23,6 +23,7 @@ function dirtySnapshot(
  *  a reattach) no longer serialize back to back in one tick, blocking main for all of them */
 const due = new Set<Session>();
 let draining = false;
+let tmpSeq = 0;
 
 function drainOne(): void {
   const next = due.values().next();
@@ -53,11 +54,20 @@ export function scheduleScrollbackFlush(session: Session): void {
 async function flushScrollbackAsync(session: Session): Promise<void> {
   const dirty = dirtySnapshot(session);
   if (!dirty) return;
+  const tmp = `${dirty.path}.${process.pid}.${++tmpSeq}.tmp`;
   try {
     await mkdir(dirname(dirty.path), { recursive: true });
-    await writeFile(dirty.path, dirty.snapshot, "utf-8");
+    await writeFile(tmp, dirty.snapshot, "utf-8");
+    // Check and rename in one synchronous step: a newer save (the final one at exit) that landed
+    // while this write was in flight must never be overwritten by this older snapshot
+    if ((flushedRevision.get(session) ?? -1) >= dirty.revision) {
+      await unlink(tmp).catch(() => {});
+      return;
+    }
+    renameSync(tmp, dirty.path);
     flushedRevision.set(session, dirty.revision);
   } catch (err) {
+    await unlink(tmp).catch(() => {});
     logger.error(`[PtyHost] Scrollback write failed for ${session.id}:`, err);
   }
 }

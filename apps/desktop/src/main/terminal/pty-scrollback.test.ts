@@ -1,7 +1,21 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Holds the periodic (async) write open so a test can land the final save in the middle of it
+const gate = vi.hoisted(() => ({ wait: null as Promise<void> | null }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    writeFile: async (...args: Parameters<typeof real.writeFile>) => {
+      await real.writeFile(...args);
+      if (gate.wait) await gate.wait;
+    },
+  };
+});
+
 import { HeadlessEmulator } from "./headless-emulator";
 import { flushScrollbackSync, queueScrollbackFlush } from "./pty-scrollback";
 import type { Session } from "./pty-session-types";
@@ -79,5 +93,32 @@ describe("scrollback flush dirty check", () => {
     expect(readFileSync(sb.scrollbackPath as string, "utf-8")).toBe(b.snapshot());
     a.dispose();
     b.dispose();
+  });
+
+  it("a slow periodic write never overwrites the final save made while it was in flight", async () => {
+    const emulator = new HeadlessEmulator(80, 24);
+    const s = session(emulator, "c1");
+    emulator.write("periodic");
+    await settle();
+    let release = () => {};
+    gate.wait = new Promise<void>((r) => {
+      release = r;
+    });
+
+    queueScrollbackFlush(s);
+    await nextMacrotask();
+    await settle();
+    emulator.write(" final");
+    await settle();
+    flushScrollbackSync(s);
+    const final = readFileSync(s.scrollbackPath as string, "utf-8");
+    expect(final).toContain("periodic final");
+
+    gate.wait = null;
+    release();
+    await settle();
+    expect(readFileSync(s.scrollbackPath as string, "utf-8")).toBe(final);
+    expect(readdirSync(join(s.scrollbackPath as string, ".."))).toEqual(["c1.ansi"]);
+    emulator.dispose();
   });
 });
