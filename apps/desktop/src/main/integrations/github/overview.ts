@@ -327,10 +327,9 @@ export function ciTask(
   const head = `${heading("CI is failing on PR", pr, where)}
 ${githubData(data.join("\n"))}
 Check out the branch with \`gh pr checkout ${pr.number} ${flag}\`, fix the cause and push.`;
-  if (run.log) return head;
-  return run.id
-    ? `${head}\nRead the log with \`gh run view ${run.id} ${flag} --log-failed\`.`
-    : head;
+  const readLog =
+    !run.log && run.id ? `\nRead the log with \`gh run view ${run.id} ${flag} --log-failed\`.` : "";
+  return head + readLog;
 }
 
 const itemSchema = z.object({

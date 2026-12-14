@@ -70,7 +70,7 @@ const author = z.object({ login: z.string() }).nullish();
 // Anyone can comment on a public repo. A role on it (a bot holding one too) is the bar, not
 // write access: an org MEMBER may only read. CONTRIBUTOR (a past merged PR) stays out
 const TRUSTED_ROLES = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-const trusted = (role: string | null | undefined) => !!role && TRUSTED_ROLES.has(role);
+const trusted = (role: string | null | undefined) => TRUSTED_ROLES.has(role ?? "");
 const prViewSchema = z.object({
   number: z.number(),
   url: z.string(),
@@ -127,7 +127,8 @@ export function parsePrSnapshot(viewJson: string): PrSnapshot | null {
     const body = r.body?.trim() ?? "";
     const changes = r.state === "CHANGES_REQUESTED";
     // An approval or an empty COMMENTED review (the inline comments carry it) is not news
-    if (!trusted(r.authorAssociation) || (!changes && (r.state !== "COMMENTED" || !body))) continue;
+    if (!trusted(r.authorAssociation)) continue;
+    if (!changes && (r.state !== "COMMENTED" || !body)) continue;
     feedback.push({
       id: `review:${r.id}`,
       author: r.author?.login ?? "unknown",
@@ -159,20 +160,20 @@ export function parsePrSnapshot(viewJson: string): PrSnapshot | null {
 
 /** Line comments: `gh pr view` leaves them out, they come from the REST API */
 export function parseInlineFeedback(json: string): PrFeedback[] {
-  const comments = (parseJson(json, inlineCommentsSchema) ?? []).filter((c) =>
-    trusted(c.author_association),
-  );
-  return comments.map((c): PrFeedback => {
-    const line = c.line ?? c.original_line;
-    return {
-      id: `inline:${c.id}`,
-      author: c.user?.login ?? "unknown",
-      at: ts(c.created_at),
-      kind: "inline",
-      body: c.body.trim(),
-      location: line ? `${c.path}:${line}` : c.path,
-    };
-  });
+  const all = parseJson(json, inlineCommentsSchema) ?? [];
+  return all
+    .filter((c) => trusted(c.author_association))
+    .map((c): PrFeedback => {
+      const line = c.line ?? c.original_line;
+      return {
+        id: `inline:${c.id}`,
+        author: c.user?.login ?? "unknown",
+        at: ts(c.created_at),
+        kind: "inline",
+        body: c.body.trim(),
+        location: line ? `${c.path}:${line}` : c.path,
+      };
+    });
 }
 
 // ─── snapshot → reactions ──────────────────────────────────────────────────
