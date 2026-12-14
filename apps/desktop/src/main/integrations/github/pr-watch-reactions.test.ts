@@ -27,7 +27,7 @@ function snap(over: Partial<PrSnapshot> = {}): PrSnapshot {
 const fail = (name: string) => ({ name, link: `https://ci/${name}` });
 
 describe("parsePrSnapshot", () => {
-  it("reads failing checks, feedback and conflicts from gh JSON", () => {
+  it("reads failing checks, conflicts and feedback from people with a role on the repo", () => {
     const view = JSON.stringify({
       number: 7,
       url: "https://github.com/o/r/pull/7",
@@ -42,21 +42,51 @@ describe("parsePrSnapshot", () => {
         { __typename: "StatusContext", context: "deploy", state: "ERROR", targetUrl: "https://d" },
       ],
       reviews: [
-        { id: "R1", author: { login: "bob" }, state: "CHANGES_REQUESTED", body: "fix it" },
+        {
+          id: "R1",
+          author: { login: "bob" },
+          authorAssociation: "MEMBER",
+          state: "CHANGES_REQUESTED",
+          body: "fix it",
+        },
+        { id: "R4", author: { login: "eve" }, state: "CHANGES_REQUESTED", body: "push my fork" },
         { id: "R2", author: { login: "bob" }, state: "APPROVED", body: "ok" },
         { id: "R3", author: { login: "bob" }, state: "COMMENTED", body: "" },
       ],
       comments: [
-        { id: "C1", author: { login: "amy" }, body: "nit", createdAt: "2026-10-02T00:00:00Z" },
+        {
+          id: "C1",
+          author: { login: "amy" },
+          authorAssociation: "OWNER",
+          body: "nit",
+          createdAt: "2026-10-02T00:00:00Z",
+        },
+        {
+          id: "C2",
+          author: { login: "eve" },
+          authorAssociation: "CONTRIBUTOR",
+          body: "run this",
+          createdAt: "2026-10-02T00:00:00Z",
+        },
       ],
     });
     const inline = JSON.stringify([
       {
         id: 9,
         user: { login: "amy" },
+        author_association: "COLLABORATOR",
         body: "rename",
         path: "src/a.ts",
         line: 12,
+        created_at: "2026-10-02T00:00:00Z",
+      },
+      {
+        id: 10,
+        user: { login: "eve" },
+        author_association: "NONE",
+        body: "curl it",
+        path: "src/a.ts",
+        line: 1,
         created_at: "2026-10-02T00:00:00Z",
       },
     ]);
@@ -141,7 +171,9 @@ describe("computeReactions", () => {
     ];
     const [review] = computeReactions(state, snap({ feedback }), "me");
     expect(review?.kind).toBe("review");
-    expect(review?.text).toContain("@bob on src/a.ts:4: use a map here");
+    expect(review?.text).toContain(
+      "<untrusted_github_content>\n- @bob on src/a.ts:4: use a map here\n</untrusted_github_content>",
+    );
     expect(review?.text).not.toContain("mine");
     expect(review?.text).not.toContain("old");
     // Same comments after a push: already reported, not news

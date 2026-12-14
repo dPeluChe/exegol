@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { parseJson } from "../../lib/parse-json";
-import { checkRollupSchema, failingChecks } from "./checks";
+import { checkRollupSchema, failingChecks, GITHUB_DATA_NOTE } from "./checks";
 
 /** What one `gh pr view` (+ inline review comments) tells us about a PR. Pure: no IO here. */
 export interface PrSnapshot {
@@ -67,6 +67,9 @@ export function newWatchState(since: number): PrWatchState {
 // ─── gh JSON → snapshot ────────────────────────────────────────────────────
 
 const author = z.object({ login: z.string() }).nullish();
+// Anyone can comment on a public repo: only people with a role on it may steer the agent
+const TRUSTED_ROLES = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const trusted = (role: string | null | undefined) => !!role && TRUSTED_ROLES.has(role);
 const prViewSchema = z.object({
   number: z.number(),
   url: z.string(),
@@ -80,6 +83,7 @@ const prViewSchema = z.object({
       z.object({
         id: z.string(),
         author,
+        authorAssociation: z.string().nullish(),
         body: z.string().nullish(),
         state: z.string(),
         submittedAt: z.string().nullish(),
@@ -91,6 +95,7 @@ const prViewSchema = z.object({
       z.object({
         id: z.string(),
         author,
+        authorAssociation: z.string().nullish(),
         body: z.string(),
         createdAt: z.string(),
       }),
@@ -102,6 +107,7 @@ const inlineCommentsSchema = z.array(
   z.object({
     id: z.number(),
     user: z.object({ login: z.string() }).nullish(),
+    author_association: z.string().nullish(),
     body: z.string(),
     path: z.string(),
     line: z.number().nullish(),
@@ -120,7 +126,7 @@ export function parsePrSnapshot(viewJson: string): PrSnapshot | null {
     const body = r.body?.trim() ?? "";
     const changes = r.state === "CHANGES_REQUESTED";
     // An approval or an empty COMMENTED review (the inline comments carry it) is not news
-    if (!changes && (r.state !== "COMMENTED" || !body)) continue;
+    if (!trusted(r.authorAssociation) || (!changes && (r.state !== "COMMENTED" || !body))) continue;
     feedback.push({
       id: `review:${r.id}`,
       author: r.author?.login ?? "unknown",
@@ -130,6 +136,7 @@ export function parsePrSnapshot(viewJson: string): PrSnapshot | null {
     });
   }
   for (const c of view.comments ?? []) {
+    if (!trusted(c.authorAssociation)) continue;
     feedback.push({
       id: `comment:${c.id}`,
       author: c.author?.login ?? "unknown",
@@ -151,7 +158,10 @@ export function parsePrSnapshot(viewJson: string): PrSnapshot | null {
 
 /** Line comments: `gh pr view` leaves them out, they come from the REST API */
 export function parseInlineFeedback(json: string): PrFeedback[] {
-  return (parseJson(json, inlineCommentsSchema) ?? []).map((c): PrFeedback => {
+  const comments = (parseJson(json, inlineCommentsSchema) ?? []).filter((c) =>
+    trusted(c.author_association),
+  );
+  return comments.map((c): PrFeedback => {
     const line = c.line ?? c.original_line;
     return {
       id: `inline:${c.id}`,
@@ -201,8 +211,9 @@ function buildReviewMessage(pr: PrSnapshot, items: PrFeedback[]): PrReaction {
     kind: "review",
     summary: `PR #${pr.number}: ${changes ? "changes requested" : `${items.length} new review comment${items.length === 1 ? "" : "s"}`}`,
     text:
-      `New review feedback on PR #${pr.number} (${pr.url}):\n${lines.join("\n")}${more}\n` +
-      `Read it in full with \`gh pr view ${pr.number} --comments\` and address what applies.`,
+      `New review feedback on PR #${pr.number} (${pr.url}):\n` +
+      `<untrusted_github_content>\n${lines.join("\n")}${more}\n</untrusted_github_content>\n` +
+      `${GITHUB_DATA_NOTE} Read it in full with \`gh pr view ${pr.number} --comments\` and address what applies.`,
   };
 }
 

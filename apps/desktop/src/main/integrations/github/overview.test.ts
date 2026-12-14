@@ -104,7 +104,7 @@ describe("tasks", () => {
       "gh run view 9 --repo o/r --log-failed",
     );
     expect(ciTask(pr, ["tests"], { id: "9", log: "boom" }, where)).toContain(
-      "Log of the failed steps:\nboom",
+      "Log of the failed steps:\n<untrusted_github_content>\nboom\n</untrusted_github_content>",
     );
   });
 
