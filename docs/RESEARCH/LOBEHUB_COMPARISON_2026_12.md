@@ -42,7 +42,7 @@ Not worth copying: the credit billing, the 40 model providers (Exegol uses each 
 
 | Item | State |
 |---|---|
-| PR watch: only trusted authors, bodies as untrusted data | Not on the board |
+| PR watch: only trusted authors, bodies as untrusted data | Done |
 | Acceptance per task with evidence | Not on the board |
 | Merge closes the thread | Not on the board |
 | Corrections as lessons | Not on the board |
