@@ -33,6 +33,7 @@
 | [RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md](./RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md) | What each session starts for MCP, measured after a 65 session restart, and the options (T227) |
 | [RESEARCH/COLABS_INBOX_NOTES_DESIGN_2026_11.md](./RESEARCH/COLABS_INBOX_NOTES_DESIGN_2026_11.md) | Design for T217: colabs, inbox and notes, with usage numbers and outside evidence |
 | [RESEARCH/HIDE_COMPARISON_2026_11.md](./RESEARCH/HIDE_COMPARISON_2026_11.md) | Hide compared with Exegol and what came of it |
+| [RESEARCH/LOBEHUB_COMPARISON_2026_12.md](./RESEARCH/LOBEHUB_COMPARISON_2026_12.md) | LobeHub read against Exegol: coding CLIs from a chat workspace, acceptance with evidence, PR merge as acceptance, trusted review feedback |
 | [RESEARCH/ROMA_ANALYSIS_2026_11.md](./RESEARCH/ROMA_ANALYSIS_2026_11.md) | Roma (a to-do list for agents over MCP) compared with Exegol: elements to weigh for the Commander |
 | [RESEARCH/WEBGPU_RENDERER_2026_10.md](./RESEARCH/WEBGPU_RENDERER_2026_10.md) | WebGPU vs WebGL terminal rendering (wraithterm), benchmark and the atlas churn guard |
 | [RESEARCH/PERF_AUDIT_2026_10.md](./RESEARCH/PERF_AUDIT_2026_10.md) | Performance audit: renders, bundle, requests, DB, assets and packaging, with ids to pick from |
