@@ -175,6 +175,8 @@ describe("computeReactions", () => {
       "<untrusted_github_content>\n- @bob on src/a.ts:4: use a map here\n</untrusted_github_content>",
     );
     expect(review?.text).not.toContain("mine");
+    // The comments it skipped stay unread: no command that lists every comment
+    expect(review?.text).not.toContain("gh pr view");
     expect(review?.text).not.toContain("old");
     // Same comments after a push: already reported, not news
     expect(computeReactions(state, snap({ headSha: "new", feedback }), "me")).toEqual([]);

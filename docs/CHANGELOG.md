@@ -11,7 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Watch PR only passes on review feedback from people with a role on the repo (owner, member, collaborator), and marks it, like a failed CI log in Fix CI, as data rather than instructions: on a public repo anyone could comment on a watched PR
+- Watch PR only passes on review feedback from people with a role on the repo (owner, member, collaborator), and marks it, like titles, check names and the failed CI log in GitHub tasks, as data rather than instructions: on a public repo anyone could comment on a watched PR
 - The inbox list, Done since you left and scheduled runs read their rows through indexes instead of scanning, and the database keeps a larger cache and refreshes its query statistics daily and on quit
 - Faster with big changes and searches: the structured diff (parallel run comparisons) shows a file over 1 MB as too large instead of walking every line, file search reuses its read buffer per thread
 - Many terminals printing at once no longer freeze the app for a moment every 5 seconds: their scrollback is saved one terminal at a time
