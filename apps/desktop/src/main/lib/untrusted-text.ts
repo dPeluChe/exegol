@@ -11,7 +11,7 @@ export function sanitizeAgentMessage(text: string): string {
   return text.replace(CONTROL_CHARS_RE, "");
 }
 
-export type UntrustedKind = "github" | "inbox" | "page";
+type UntrustedKind = "github" | "inbox" | "page";
 
 // Bounded tail: the match stays linear on hostile text, and a start alone is no tag anyway
 const ANY_TAG_START = /<[\s/]*untrusted_[a-z]+_content(?:[^<>]{0,40}>)?/gi;

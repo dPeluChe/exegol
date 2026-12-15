@@ -15,29 +15,32 @@ import { handOver, InboxError, openThreadOrThrow, PERSON, take } from "./threads
 // Room for the lines around the bodies
 const MAX_PASTED_CHARS = FOLLOW_UP_MAX_CHARS - 2_000;
 
-const refLine = (ref: InboxThread) =>
-  `See also ${ref.id} (${ref.status}${isInboxClosed(ref.status) ? ", closed, read only" : ", reopened by the person"}).`;
+function refLine(ref: InboxThread): string {
+  const state = isInboxClosed(ref.status) ? "closed, read only" : "reopened by the person";
+  return `See also ${ref.id} (${ref.status}, ${state}).`;
+}
 
 /** The thread as JSON whose values are already inert, so the block wrapping it changes
  *  nothing and its cap never cuts: messages go newest first, whole, while they fit */
 function threadData(thread: InboxThread, refs: InboxThread[], messages: InboxMessage[]): string {
-  const frame = JSON.stringify({
+  const head = {
     title: inertText(thread.title),
     refs: refs.map((r) => ({
       thread: r.id,
       resolution: r.resolution ? inertText(r.resolution) : null,
     })),
-    messages: [],
-  });
-  let room = MAX_PASTED_CHARS - frame.length;
-  const kept: string[] = [];
-  for (const m of [...messages].reverse()) {
-    const entry = JSON.stringify({ seq: m.seq, author: m.authorKind, body: inertText(m.body) });
-    room -= entry.length + (kept.length > 0 ? 1 : 0);
+  };
+  // JSON.stringify adds no spaces: the whole is the frame, each entry and its comma
+  let room = MAX_PASTED_CHARS - JSON.stringify({ ...head, messages: [] }).length;
+  const kept: Array<{ seq: number; author: string; body: string }> = [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as InboxMessage;
+    const entry = { seq: m.seq, author: m.authorKind, body: inertText(m.body) };
+    room -= JSON.stringify(entry).length + (kept.length > 0 ? 1 : 0);
     if (room < 0) break;
     kept.unshift(entry);
   }
-  return `${frame.slice(0, -2)}${kept.join(",")}]}`;
+  return JSON.stringify({ ...head, messages: kept });
 }
 
 /** Bodies always go along: a session whose tool list predates the inbox, or whose shim is

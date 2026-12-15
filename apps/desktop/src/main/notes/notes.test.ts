@@ -147,7 +147,7 @@ describe("notes tools", () => {
     expect(await readFile(join(blueFolder()!.dir, INDEX_FILE), "utf8")).not.toContain("Gotcha");
   });
 
-  it("reach a colab's notes from members only, its bodies marked as data", async () => {
+  it("reach a colab's notes from members only, their text marked as data", async () => {
     const { id } = await call("note_write", {
       scope: "colab",
       colab: "Landings",
@@ -155,8 +155,9 @@ describe("notes tools", () => {
       body: "B",
     });
     const read = await call("note_read", { scope: "colab", colab: "landings", id }, "a-irma");
-    expect(read.untrusted_note_content).toBe("B");
+    expect(read).toMatchObject({ untrusted_note_content: "B", untrusted_title: "T" });
     expect(read.content).toBeUndefined();
+    expect(read.title).toBeUndefined();
     await expect(call("note_list", { scope: "colab", colab: "Landings" }, "a-out")).rejects.toThrow(
       "No colab named",
     );

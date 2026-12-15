@@ -52,6 +52,13 @@ const missing = (id: string) => new NotesError(`No note ${id} here. note_list sh
 
 const listed = ({ id, title, group, cli, date }: NoteMeta) => ({ id, title, group, cli, date });
 
+/** Another project's title and group are its text too: data, like the body */
+function marked<T extends { title: string; group: string }>(folder: NotesFolder | null, meta: T) {
+  if (folder?.scope !== "colab") return meta;
+  const { title, group, ...rest } = meta;
+  return { ...rest, untrusted_title: title, untrusted_group: group };
+}
+
 /** Another project's text: it must never read as this project's memory */
 const bodyOf = (folder: NotesFolder, note: Note) =>
   folder.scope === "colab" ? { untrusted_note_content: note.body } : { content: note.body };
@@ -72,7 +79,7 @@ const HANDLERS: Record<NotesToolName, Handler> = {
       index: INDEX_FILE,
       count: notes.length,
       limit: NOTES_PER_FOLDER,
-      notes: notes.map((n) => listed(metaOf(n))),
+      notes: notes.map((n) => marked(folder, listed(metaOf(n)))),
     };
   },
 
@@ -81,7 +88,7 @@ const HANDLERS: Record<NotesToolName, Handler> = {
     const folder = folderOf(db, args, context);
     const note = folder && (await readNote(folder, id));
     if (!folder || !note) throw missing(id);
-    return { ...metaOf(note), ...bodyOf(folder, note) };
+    return { ...marked(folder, metaOf(note)), ...bodyOf(folder, note) };
   },
 
   note_write: async (db, args, context) => {
@@ -106,7 +113,12 @@ const HANDLERS: Record<NotesToolName, Handler> = {
     if (!folder) return { notes: [] };
     const found = await searchNotes(folder.dir, text(args.query));
     const key = folder.scope === "colab" ? "untrusted_note_content" : "snippet";
-    return { notes: found.map(({ snippet, ...meta }) => ({ ...listed(meta), [key]: snippet })) };
+    return {
+      notes: found.map(({ snippet, ...meta }) => ({
+        ...marked(folder, listed(meta)),
+        [key]: snippet,
+      })),
+    };
   },
 
   note_retire: async (db, args, context) => {
