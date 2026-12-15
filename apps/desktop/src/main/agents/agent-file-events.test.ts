@@ -1,7 +1,7 @@
 import Database from "libsql";
 import { beforeEach, describe, expect, it } from "vitest";
 import { startsTurn } from "./agent-session-callbacks";
-import { dispatchAgentFileEvent, oscDeliveredAgents } from "./agent-signals";
+import { dispatchAgentFileEvent, oscDeliveredAgents, oscTurnStartAgents } from "./agent-signals";
 import { hookCwdOf } from "./hook-cwd";
 import type { SessionMaps } from "./session-maps";
 
@@ -72,7 +72,7 @@ describe("dispatchAgentFileEvent", () => {
     expect(status(db, "a2")).toBe("waiting_input");
   });
 
-  it("starts a turn from the prompt hook once OSC carries the rest, which has no OSC twin", () => {
+  it("starts a turn from the prompt file when an older hooks file sends no OSC turn start", () => {
     insertAgent(db, "o1", "claude-code", "waiting_input");
     oscDeliveredAgents.add("o1");
     try {
@@ -83,6 +83,20 @@ describe("dispatchAgentFileEvent", () => {
       expect(status(db, "o1")).toBe("running");
     } finally {
       oscDeliveredAgents.delete("o1");
+    }
+  });
+
+  it("ignores a late file turn start once OSC carries the turn start in order with Stop", () => {
+    insertAgent(db, "o2", "claude-code", "waiting_input");
+    oscDeliveredAgents.add("o2");
+    oscTurnStartAgents.add("o2");
+    try {
+      // A short reply: its OSC Stop already closed the turn before the file got read
+      dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o2" });
+      expect(status(db, "o2")).toBe("waiting_input");
+    } finally {
+      oscDeliveredAgents.delete("o2");
+      oscTurnStartAgents.delete("o2");
     }
   });
 

@@ -37,6 +37,8 @@ const ATTENTION_SCAN_CHARS = 64 * 1024;
  *  path is alive for an agent it owns signal delivery — file-based hook events
  *  are skipped so the same lifecycle signal is never applied twice. */
 export const oscDeliveredAgents = new Set<string>();
+/** Sessions whose hooks also send the turn start over OSC (hooks files from T251 on) */
+export const oscTurnStartAgents = new Set<string>();
 
 export function applyAgentSignals(
   db: Database.Database,
@@ -192,10 +194,6 @@ const FILE_EVENT_SIGNALS: Record<string, string> = {
   session_ready: "idle",
 };
 
-/** The turn start drops only a file event (spawn-env.ts): no OSC twin stands in for it. Not
- *  tool_use: one that lands after the OSC Stop would mark a finished turn running */
-const FILE_ONLY_EVENTS = new Set(["prompt_submit"]);
-
 const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "crashed"]);
 
 /**
@@ -229,7 +227,9 @@ export function dispatchAgentFileEvent(
   }
   noteHookCwd(event.agentId, event.cwd);
   if (event.type === "tool_use") noteHookTool(event.agentId, event.tool);
-  if (oscDeliveredAgents.has(event.agentId) && !FILE_ONLY_EVENTS.has(event.type)) return;
+  // A hooks file from before T251 sends the turn start only as a file, so it still counts there
+  const fileOnlyStart = event.type === "prompt_submit" && !oscTurnStartAgents.has(event.agentId);
+  if (oscDeliveredAgents.has(event.agentId) && !fileOnlyStart) return;
   const sigType = FILE_EVENT_SIGNALS[event.type];
   if (!sigType) return;
   const row = db

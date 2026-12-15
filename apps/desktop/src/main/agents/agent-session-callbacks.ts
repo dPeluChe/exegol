@@ -16,7 +16,7 @@ import { noteTurnStarted } from "./agent-message-injection";
 import { noteAgentOutput } from "./agent-message-sweep";
 import { clearAgentLinks, clearAgentMessageQueue, isEchoingInjection } from "./agent-messaging";
 import { handleParallelAgentExit } from "./agent-parallel-orchestration";
-import { applyAgentSignals, oscDeliveredAgents } from "./agent-signals";
+import { applyAgentSignals, oscDeliveredAgents, oscTurnStartAgents } from "./agent-signals";
 import { detectCliSelfUpdate } from "./cli-self-update";
 import { handleLostSession } from "./lost-session-exit";
 import { detachOutputPipeline } from "./output-pipeline";
@@ -102,6 +102,8 @@ export function createSpawnCallbacks(
       // T123: deterministic hook/OSC-777 signals take priority over scraped status.
       if (result.signals?.length) {
         oscDeliveredAgents.add(agent.id);
+        if (result.signals.some((s) => s.event === "turn_started"))
+          oscTurnStartAgents.add(agent.id);
         applyAgentSignals(db, agent, maps, result.signals, result.currentStep ?? null);
       }
       if (result.termReports?.length) {

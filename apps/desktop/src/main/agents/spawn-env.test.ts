@@ -152,6 +152,12 @@ describe("buildClaudeCodeHooksFile", () => {
     expect(fileEvent(hooks.SessionStart?.[0])).toBe("session_ready");
     expect(fileEvent(hooks.PostToolUse?.[0])).toBe("tool_use");
     expect(fileEvent(hooks.UserPromptSubmit?.[0])).toBe("prompt_submit");
+    // Its stdout would join the prompt: the OSC turn start has no stdout fallback
+    const promptOsc = (
+      hooks.UserPromptSubmit?.[0]?.hooks as { command?: string }[] | undefined
+    )?.[0];
+    expect(promptOsc?.command).toContain(";turn_started\\007");
+    expect(promptOsc?.command).not.toContain("|| printf");
     expect(JSON.stringify(hooks)).not.toContain("EXEGOL_HOOKS_FILE");
   });
 

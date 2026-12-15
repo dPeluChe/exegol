@@ -282,7 +282,9 @@ export function buildClaudeCodeHooksFile(
         ],
         Stop: [hookEntry("finished", true, "stop")],
         PostToolUse: [{ matcher: "*", hooks: [fileEvent("tool_use")] }],
-        UserPromptSubmit: [{ hooks: [fileEvent("prompt_submit")] }],
+        // Over OSC too, in the PTY stream with Stop: a late file event would reopen a closed turn.
+        // No stdout fallback: this hook's stdout joins the prompt
+        UserPromptSubmit: [hookEntry("turn_started", false, "prompt_submit")],
       },
     };
     writeFileSync(path, JSON.stringify(settings, null, 2), "utf-8");
