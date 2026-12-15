@@ -76,6 +76,8 @@ export function noteHookSignal(agentId: string): void {
   hooked.add(agentId);
 }
 
+export const hooksSpeakFor = (agentId: string): boolean => hooked.has(agentId);
+
 /** How long a session that starts at its prompt gets to begin a turn (a prompt given at launch) */
 export const START_IDLE_MS = 5_000;
 

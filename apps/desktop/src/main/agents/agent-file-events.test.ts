@@ -1,5 +1,6 @@
 import Database from "libsql";
 import { beforeEach, describe, expect, it } from "vitest";
+import { startsTurn } from "./agent-session-callbacks";
 import { dispatchAgentFileEvent } from "./agent-signals";
 import { hookCwdOf } from "./hook-cwd";
 import type { SessionMaps } from "./session-maps";
@@ -69,6 +70,16 @@ describe("dispatchAgentFileEvent", () => {
     insertAgent(db, "a2", "claude-code", "running");
     dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "a2" });
     expect(status(db, "a2")).toBe("waiting_input");
+  });
+
+  it("lets a scraped step start a turn only where no hook speaks for the session", () => {
+    insertAgent(db, "h1", "claude-code", "running");
+    insertAgent(db, "p1", "aider", "waiting_input");
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "h1" });
+    expect(startsTurn(db, "h1")).toBe(false);
+    expect(startsTurn(db, "p1")).toBe(true);
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "tool_use", agentId: "h1" });
+    expect(startsTurn(db, "h1")).toBe(true);
   });
 
   it("maps permission_needed to attention → waiting_input status", () => {

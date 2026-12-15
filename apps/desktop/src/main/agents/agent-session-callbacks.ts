@@ -35,12 +35,23 @@ import { stripAnsi, stripOscSequences } from "./status-parser";
 import { writeAgentStatus } from "./status-writes";
 import {
   forgetTermStatus,
+  hooksSpeakFor,
   PROGRAM_STATUS_REPLY,
   restsAtPrompt,
   START_IDLE_MS,
   takeTermStatus,
 } from "./term-status";
 import { settleTurns } from "./turn-snapshots";
+
+/** A scraped step is a turn only for a session whose hooks are silent: on a hooked one it is a
+ *  redraw or a background subagent, and moving it to running held its messages (T251) */
+export function startsTurn(db: Database.Database, agentId: string): boolean {
+  if (!hooksSpeakFor(agentId)) return true;
+  const row = db.prepare("SELECT status FROM agents WHERE id = ?").get(agentId) as
+    | { status: string }
+    | undefined;
+  return row?.status === "running";
+}
 
 /** The parser re-reports the same status on every redraw (agy: each keystroke): a change always
  *  logs, a repeat once per 10 s with its count */
@@ -199,7 +210,7 @@ export function createSpawnCallbacks(
             cliType: agent.cliType,
             timestamp: Date.now(),
           });
-        } else if (result.currentStep) {
+        } else if (result.currentStep && startsTurn(db, agent.id)) {
           writeAgentStatus(db, agent.id, "running", result.currentStep);
           broadcastAgentStatus({
             agentId: agent.id,
