@@ -180,10 +180,13 @@ export function resolveContext(
   ]);
   if (byPid) {
     const ownBinding = live.some((e) => e.agentId === byPid.agentId);
-    // Pinned connections returned above: this is the connection's first answer
     if (conn) {
       conn.pinnedAgentId = byPid.agentId;
-      noteTokenUse(db, byPid.agentId, ownBinding);
+      // A sibling's token never keeps its pin: the mark, not the pin, says it was logged
+      if (conn.tokenUseLogged !== byPid.agentId) {
+        conn.tokenUseLogged = byPid.agentId;
+        noteTokenUse(db, byPid.agentId, ownBinding);
+      }
     }
     if (!ownBinding) {
       // `ppid` comes from the caller: identity follows the tree, but access is capped at what its

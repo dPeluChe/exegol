@@ -39,8 +39,11 @@ describe("resolveContext token use", () => {
     const own = resolveContext(db, tokenA, undefined, conn([101]));
     expect(own.ok && own.context.agentId).toBe("own-a");
     // The shared config held a's token, but b's process tree made the call
-    const sibling = resolveContext(db, tokenA, undefined, conn([202]));
+    const siblingConn = conn([202]);
+    const sibling = resolveContext(db, tokenA, undefined, siblingConn);
     expect(sibling.ok && sibling.context.agentId).toBe("own-b");
+    // Its pin does not hold (b is no binding of a's token): the next call resolves again, unlogged
+    resolveContext(db, tokenA, undefined, siblingConn);
 
     const lines = info.mock.calls
       .map((c) => String(c[0]))
