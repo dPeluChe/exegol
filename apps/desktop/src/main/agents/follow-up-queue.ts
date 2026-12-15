@@ -2,8 +2,9 @@ import { type Agent, acceptsFollowUps, STEER_TIMEOUT_MS } from "@exegol/shared";
 import type Database from "libsql";
 import { getAgent } from "../db/queries/agents";
 import { logger } from "../lib/logger";
+import { sanitizeAgentMessage } from "../lib/untrusted-text";
 import { getPtyHost } from "../terminal/pty-host";
-import { injectNow, isEchoingInjection, sanitizeAgentMessage } from "./agent-message-injection";
+import { injectNow, isEchoingInjection } from "./agent-message-injection";
 import {
   holdsDelivery,
   listFollowUps,

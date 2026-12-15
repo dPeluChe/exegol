@@ -11,6 +11,7 @@ import type Database from "libsql";
 import { getAgent } from "../db/queries/agents";
 import { getMessage, listUnreadReceived, markMessageRead } from "../db/queries/messages";
 import { logger } from "../lib/logger";
+import { sanitizeAgentMessage } from "../lib/untrusted-text";
 import { getPtyHost } from "../terminal/pty-host";
 import { holdReason } from "./agent-message-queue";
 import { noteInjected, type PendingMessage, setOutcome } from "./agent-message-state";
@@ -133,19 +134,6 @@ export function checkAgentMessages(
     });
   }
   return { messages };
-}
-
-/**
- * Bracketed paste is an in-band delimiter, NOT a sandbox: a message containing
- * ESC or a literal paste-end would close the block early and everything after
- * it would be typed as live keystrokes into the target's terminal. Strip C0 and C1
- * controls (keep \n and \t) before the text can reach a PTY.
- */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping them is the point
-const CONTROL_CHARS_RE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
-
-export function sanitizeAgentMessage(text: string): string {
-  return text.replace(CONTROL_CHARS_RE, "");
 }
 
 // Our injected text is echoed back by the TUI and re-enters the output

@@ -243,7 +243,8 @@ apps/desktop/src/
     notes/          T217 notes: folders (named on first write), files (frontmatter, index, limits, retire)
     notifications/  bus + channels/desktop (T124)
     lifecycle/      loader (T91: .exegol/lifecycle.yaml parser + runner)
-    lib/            logger, errors (T80: ExegolError hierarchy + withRetry), parse-json
+    lib/            logger, errors (T80: ExegolError hierarchy + withRetry), untrusted-text (`untrustedBlock`,
+                    `sanitizeAgentMessage`: outside text pasted to an agent), parse-json
                     (`parseJson(text, schema)`), concurrency (`mapWithConcurrency`)
     skills/         loader, discovery, defaults (5 personas)
     scheduler/      engine (cron + dependency-aware)

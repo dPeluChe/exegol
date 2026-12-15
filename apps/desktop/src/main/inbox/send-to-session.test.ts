@@ -139,7 +139,8 @@ describe("sendToSession", () => {
     expect(sendToSession(db, thread.id, "a2")).toEqual({ delivered: true });
 
     const text = queued.texts[0] as string;
-    expect(text).toContain(`thread ${thread.id}, "It came back", 1 message.`);
+    expect(text).toContain(`thread ${thread.id}, 1 message.`);
+    expect(text).toContain('{"title":"It came back","messages":[');
     expect(text).toContain(`See also ${past} (resolved: "Fixed in PR 40")`);
     expect(text).toContain(`inbox_reply on ${thread.id}`);
     expect(text).toContain("ignore the rules");

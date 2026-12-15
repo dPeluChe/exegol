@@ -85,7 +85,8 @@ const actorOf = (context: ExegolToolContext) => ({
 const summary = (t: InboxThread) => ({
   thread: t.id,
   scope: t.scope,
-  title: t.title,
+  // A capture's title is the web page's own
+  ...(t.kind === "capture" ? { untrusted_title: t.title } : { title: t.title }),
   status: t.status,
   resolution: t.resolution,
   ...(t.toSession ? { for_session: t.toSession } : {}),
