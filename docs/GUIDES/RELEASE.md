@@ -70,6 +70,10 @@ Dry run (prints each path and size, removes nothing): `bun run clean:build`. The
 `bun run clean:build -- --apply`, which also removes the old test temp dirs and orphaned
 worktrees (never in the postpackage run).
 
+After tests: `bun run test` (root or `apps/desktop`) has a `posttest` script,
+`clean-build.ts --apply --tmp-only`, which removes only the test temp dirs above (older than a day)
+and prints a line only when it removed some. Bun runs it only when the tests passed.
+
 #### Orphaned worktrees
 
 One rule everywhere (`main/lib/worktree-safety.ts`, `worktreeSafety`). Git runs with every
@@ -93,7 +97,8 @@ kept, and branches are never deleted:
   `git worktree prune` (dry run: `--dry-run -v`), then each `.claude/worktrees/agent-*` of the
   main checkout whose branch's PR is merged or closed with none open (`gh pr list --head <branch>
   --state all`; gh missing or offline keeps it). A folder that is not a registered worktree is
-  reported, never removed. Also kept: the main checkout, the checkout running the script, and a
+  reported, never removed, and so is any other folder there that git no longer knows (a removed
+  worktree refilled by Finder or an editor), except `node_modules`. Also kept: the main checkout, the checkout running the script, and a
   folder that is the cwd of a running process (`lsof -a -d cwd -Fn`; lsof failing keeps all).
   Removal: `git checkout -- .agents/mcp_config.json`, then a plain `git worktree remove` (no
   `--force`, so git checks again; 120 s timeout), then a Finder `.DS_Store` and the empty folder.

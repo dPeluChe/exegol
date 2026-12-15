@@ -3,6 +3,7 @@
 //   bun run clean:build                    report what would go
 //   bun run clean:build -- --apply         remove it (repo targets, old test temp dirs, worktrees)
 //   --repo-only  build outputs only (the postpackage run): no test temp dirs, no worktrees
+//   --tmp-only   old test temp dirs only (the posttest run)
 //   --keep N  release folders kept (2)     --days N  age (14)
 //   --root DIR   another checkout of this repo (default: the one holding this script)
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -23,6 +24,7 @@ import { worktreeSection } from "./clean-worktrees";
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");
 const repoOnly = args.includes("--repo-only");
+const tmpOnly = args.includes("--tmp-only");
 const keep = numberArg("--keep", 2);
 const cutoff = Date.now() - numberArg("--days", 14) * DAY_MS;
 
@@ -136,6 +138,21 @@ function testTmpGroup(): Group {
   return { title: "test temp dirs in $TMPDIR (older than a day)", paths, skipped: [] };
 }
 
+// After a test run: quiet unless it removed something
+function sweepTestTmp(): void {
+  let count = 0;
+  for (const path of testTmpGroup().paths) {
+    try {
+      if (!apply) continue;
+      rmSync(path, { recursive: true, force: true });
+      count++;
+    } catch {
+      /* one busy dir never stops the sweep */
+    }
+  }
+  if (count > 0) console.log(`clean:build: removed ${count} old test temp dir(s)`);
+}
+
 function show(path: string): string {
   if (path.startsWith(`${ROOT}/`)) return relative(ROOT, path);
   if (path.startsWith(tmpdir())) return `$TMPDIR/${relative(tmpdir(), path)}`;
@@ -152,6 +169,10 @@ function currentVersion(): string | null {
 }
 
 async function main(): Promise<void> {
+  if (tmpOnly) {
+    sweepTestTmp();
+    return;
+  }
   const current = existsSync(join(DESKTOP, "electron-builder.ts")) ? currentVersion() : null;
   if (!current) {
     console.log(`clean:build: no Exegol repo with a valid version at ${ROOT}, nothing removed`);

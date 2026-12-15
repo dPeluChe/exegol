@@ -21,6 +21,7 @@
     "kill:sidecar": "pkill -f pty-sidecar-entry.js || true",
     "typecheck": "turbo run typecheck",
     "test": "cd apps/desktop && vitest run",
+    "posttest": "cd apps/desktop && bun scripts/clean-build.ts --apply --tmp-only",
     "test:shared": "cd packages/shared && vitest run",
     "test:watch": "cd apps/desktop && vitest",
     "test:coverage": "cd apps/desktop && vitest run --coverage",
