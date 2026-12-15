@@ -14,6 +14,7 @@ function setupDb(): Database.Database {
   );
   add.run("own-a", "devin", 101);
   add.run("own-b", "agy", 202);
+  add.run("own-c", "gemini", 303);
   return db;
 }
 
@@ -26,12 +27,16 @@ describe("resolveContext token use", () => {
     vi.restoreAllMocks();
   });
 
-  it("says once per session whether it called with its own token or a sibling's", () => {
+  it("says once per session, from its process tree, whether it called with its own token", () => {
     const db = setupDb();
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
     const tokenA = registerAgentMcpToken("own-a", "p1");
     registerAgentMcpToken("own-b", "p1");
 
+    // A lone binding with no process tree is the only answer, not proof the CLI forwarded it
+    const tokenC = registerAgentMcpToken("own-c", "p1");
+    const lone = resolveContext(db, tokenC, undefined, conn([]));
+    expect(lone.ok && lone.context.agentId).toBe("own-c");
     const own = resolveContext(db, tokenA, undefined, conn([101]));
     expect(own.ok && own.context.agentId).toBe("own-a");
     resolveContext(db, tokenA, undefined, conn([101]));
