@@ -45,11 +45,19 @@ import { settleTurns } from "./turn-snapshots";
 
 /** A scraped step is a turn only for a session whose hooks are silent: on a hooked one it is a
  *  redraw or a background subagent, and moving it to running held its messages (T251) */
+const statusQueries = new WeakMap<Database.Database, Database.Statement>();
+function statusQuery(db: Database.Database): Database.Statement {
+  let stmt = statusQueries.get(db);
+  if (!stmt) {
+    stmt = db.prepare("SELECT status FROM agents WHERE id = ?");
+    statusQueries.set(db, stmt);
+  }
+  return stmt;
+}
+
 export function startsTurn(db: Database.Database, agentId: string): boolean {
   if (!hooksSpeakFor(agentId)) return true;
-  const row = db.prepare("SELECT status FROM agents WHERE id = ?").get(agentId) as
-    | { status: string }
-    | undefined;
+  const row = statusQuery(db).get(agentId) as { status: string } | undefined;
   return row?.status === "running";
 }
 

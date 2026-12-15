@@ -1,7 +1,7 @@
 import Database from "libsql";
 import { beforeEach, describe, expect, it } from "vitest";
 import { startsTurn } from "./agent-session-callbacks";
-import { dispatchAgentFileEvent } from "./agent-signals";
+import { dispatchAgentFileEvent, oscDeliveredAgents } from "./agent-signals";
 import { hookCwdOf } from "./hook-cwd";
 import type { SessionMaps } from "./session-maps";
 
@@ -70,6 +70,20 @@ describe("dispatchAgentFileEvent", () => {
     insertAgent(db, "a2", "claude-code", "running");
     dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "a2" });
     expect(status(db, "a2")).toBe("waiting_input");
+  });
+
+  it("starts a turn from the prompt hook once OSC carries the rest, which has no OSC twin", () => {
+    insertAgent(db, "o1", "claude-code", "waiting_input");
+    oscDeliveredAgents.add("o1");
+    try {
+      dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o1" });
+      expect(status(db, "o1")).toBe("running");
+      // Stop has an OSC twin: its file copy stays ignored
+      dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "o1" });
+      expect(status(db, "o1")).toBe("running");
+    } finally {
+      oscDeliveredAgents.delete("o1");
+    }
   });
 
   it("lets a scraped step start a turn only where no hook speaks for the session", () => {

@@ -192,6 +192,10 @@ const FILE_EVENT_SIGNALS: Record<string, string> = {
   session_ready: "idle",
 };
 
+/** The turn start drops only a file event (spawn-env.ts): no OSC twin stands in for it. Not
+ *  tool_use: one that lands after the OSC Stop would mark a finished turn running */
+const FILE_ONLY_EVENTS = new Set(["prompt_submit"]);
+
 const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "crashed"]);
 
 /**
@@ -225,7 +229,7 @@ export function dispatchAgentFileEvent(
   }
   noteHookCwd(event.agentId, event.cwd);
   if (event.type === "tool_use") noteHookTool(event.agentId, event.tool);
-  if (oscDeliveredAgents.has(event.agentId)) return;
+  if (oscDeliveredAgents.has(event.agentId) && !FILE_ONLY_EVENTS.has(event.type)) return;
   const sigType = FILE_EVENT_SIGNALS[event.type];
   if (!sigType) return;
   const row = db
