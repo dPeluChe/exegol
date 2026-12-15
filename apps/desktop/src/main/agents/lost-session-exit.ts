@@ -7,6 +7,7 @@ import { forgetTerminalLogs } from "../terminal/mount-log";
 import { forgetTerminalViewers } from "../terminal/pty-visibility";
 import { lastActiveOf } from "./auto-resume";
 import { addLost } from "./lost-sessions";
+import { forgetOscState } from "./osc-delivery";
 import { detachOutputPipeline } from "./output-pipeline";
 import type { SessionMaps } from "./session-maps";
 import { type AgentContext, broadcastAgentStatus, forgetBroadcastStatus } from "./spawn-env";
@@ -23,6 +24,7 @@ export function handleLostSession(
   persist: boolean,
 ): void {
   detachOutputPipeline(maps, agent.id);
+  forgetOscState(agent.id);
   maps.sessionIdsCaptured.delete(agent.id);
   maps.dataCallbacks.delete(agent.id);
   maps.contexts.delete(agent.id);

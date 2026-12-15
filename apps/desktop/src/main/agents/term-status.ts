@@ -76,12 +76,14 @@ export function noteHookSignal(agentId: string): void {
   hooked.add(agentId);
 }
 
+export const hooksSpeakFor = (agentId: string): boolean => hooked.has(agentId);
+
 /** How long a session that starts at its prompt gets to begin a turn (a prompt given at launch) */
 export const START_IDLE_MS = 5_000;
 
 /** Asked again after `START_IDLE_MS`: a turn, a hook or an exit since then all answer no */
 export function restsAtPrompt(agentId: string): boolean {
-  return sessions.get(agentId)?.phase === "idle" && !hooked.has(agentId);
+  return sessions.get(agentId)?.phase === "idle" && !hooksSpeakFor(agentId);
 }
 
 /** The signals a chunk's reports mean for this agent, whether it asked for the 7501 reply,
@@ -114,11 +116,11 @@ export function takeTermStatus(
   }
   if (state !== prev) sessions.set(agentId, state);
   return {
-    signals: hooked.has(agentId) ? [] : signals,
+    signals: hooksSpeakFor(agentId) ? [] : signals,
     reply,
     everyTurn: state.reportsStatus,
-    startedIdle: prev.phase === "none" && state.phase === "idle" && !hooked.has(agentId),
-    withheldTurnStart: hooked.has(agentId) && signals.includes("turn_started"),
+    startedIdle: prev.phase === "none" && state.phase === "idle" && !hooksSpeakFor(agentId),
+    withheldTurnStart: hooksSpeakFor(agentId) && signals.includes("turn_started"),
   };
 }
 

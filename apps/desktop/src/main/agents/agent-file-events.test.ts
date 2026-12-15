@@ -1,7 +1,10 @@
 import Database from "libsql";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { scrapedStepMayRun } from "./agent-session-callbacks";
 import { dispatchAgentFileEvent } from "./agent-signals";
 import { hookCwdOf } from "./hook-cwd";
+import { forgetOscState, oscDeliveredAgents, oscTurnStartAgents } from "./osc-delivery";
+import { detachOutputPipeline } from "./output-pipeline";
 import type { SessionMaps } from "./session-maps";
 
 function setupDb(): Database.Database {
@@ -15,7 +18,8 @@ function setupDb(): Database.Database {
     current_step TEXT,
     claude_session_id TEXT,
     muted INTEGER NOT NULL DEFAULT 0,
-    suspended_at INTEGER
+    suspended_at INTEGER,
+    launched_in_shell INTEGER
   )`);
   return db;
 }
@@ -52,6 +56,9 @@ describe("dispatchAgentFileEvent", () => {
   beforeEach(() => {
     db = setupDb();
   });
+  afterEach(() => {
+    for (const id of ["o1", "o2", "o3"]) forgetOscState(id);
+  });
 
   it("records the folder a hook reports, even for an event with no signal", () => {
     insertAgent(db, "cwd1", "claude-code", "running");
@@ -69,6 +76,52 @@ describe("dispatchAgentFileEvent", () => {
     insertAgent(db, "a2", "claude-code", "running");
     dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "a2" });
     expect(status(db, "a2")).toBe("waiting_input");
+  });
+
+  it("starts a turn from the prompt file when an older hooks file sends no OSC turn start", () => {
+    insertAgent(db, "o1", "claude-code", "waiting_input");
+    oscDeliveredAgents.add("o1");
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o1" });
+    expect(status(db, "o1")).toBe("running");
+    // Stop has an OSC twin: its file copy stays ignored
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "o1" });
+    expect(status(db, "o1")).toBe("running");
+  });
+
+  it("keeps a late Stop filtered after a CLI typed in a shell exits back to its prompt", () => {
+    insertAgent(db, "o3", "claude-code", "idle");
+    oscDeliveredAgents.add("o3");
+    // Shell promotion detaches the CLI's pipeline while the shell lives on
+    detachOutputPipeline(emptyMaps(), "o3");
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "o3" });
+    expect(status(db, "o3")).toBe("idle");
+  });
+
+  it("ignores any late hook event once a CLI typed in a shell is back at the shell's prompt", () => {
+    insertAgent(db, "o4", "claude-code", "idle");
+    db.prepare("UPDATE agents SET launched_in_shell = 1 WHERE id = 'o4'").run();
+    // An older hooks file, file events only: its turn start would otherwise still count
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o4" });
+    expect(status(db, "o4")).toBe("idle");
+  });
+
+  it("ignores a late file turn start once OSC carries the turn start in order with Stop", () => {
+    insertAgent(db, "o2", "claude-code", "waiting_input");
+    oscDeliveredAgents.add("o2");
+    oscTurnStartAgents.add("o2");
+    // A short reply: its OSC Stop already closed the turn before the file got read
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o2" });
+    expect(status(db, "o2")).toBe("waiting_input");
+  });
+
+  it("lets a scraped step start a turn only where no hook speaks for the session", () => {
+    insertAgent(db, "h1", "claude-code", "running");
+    insertAgent(db, "p1", "aider", "waiting_input");
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "h1" });
+    expect(scrapedStepMayRun(db, "h1")).toBe(false);
+    expect(scrapedStepMayRun(db, "p1")).toBe(true);
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "tool_use", agentId: "h1" });
+    expect(scrapedStepMayRun(db, "h1")).toBe(true);
   });
 
   it("maps permission_needed to attention → waiting_input status", () => {

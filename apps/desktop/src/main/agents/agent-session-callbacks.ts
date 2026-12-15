@@ -16,9 +16,10 @@ import { noteTurnStarted } from "./agent-message-injection";
 import { noteAgentOutput } from "./agent-message-sweep";
 import { clearAgentLinks, clearAgentMessageQueue, isEchoingInjection } from "./agent-messaging";
 import { handleParallelAgentExit } from "./agent-parallel-orchestration";
-import { applyAgentSignals, oscDeliveredAgents } from "./agent-signals";
+import { applyAgentSignals } from "./agent-signals";
 import { detectCliSelfUpdate } from "./cli-self-update";
 import { handleLostSession } from "./lost-session-exit";
+import { forgetOscState, oscDeliveredAgents, oscTurnStartAgents } from "./osc-delivery";
 import { detachOutputPipeline } from "./output-pipeline";
 import { appendScrollback } from "./scrollback-buffer";
 import { noteSessionActivity } from "./session-activity";
@@ -35,12 +36,31 @@ import { stripAnsi, stripOscSequences } from "./status-parser";
 import { writeAgentStatus } from "./status-writes";
 import {
   forgetTermStatus,
+  hooksSpeakFor,
   PROGRAM_STATUS_REPLY,
   restsAtPrompt,
   START_IDLE_MS,
   takeTermStatus,
 } from "./term-status";
 import { settleTurns } from "./turn-snapshots";
+
+/** A scraped step is a turn only for a session whose hooks are silent: on a hooked one it is a
+ *  redraw or a background subagent, and moving it to running held its messages (T251) */
+const statusQueries = new WeakMap<Database.Database, Database.Statement>();
+function statusQuery(db: Database.Database): Database.Statement {
+  let stmt = statusQueries.get(db);
+  if (!stmt) {
+    stmt = db.prepare("SELECT status FROM agents WHERE id = ?");
+    statusQueries.set(db, stmt);
+  }
+  return stmt;
+}
+
+export function scrapedStepMayRun(db: Database.Database, agentId: string): boolean {
+  if (!hooksSpeakFor(agentId)) return true;
+  const row = statusQuery(db).get(agentId) as { status: string } | undefined;
+  return row?.status === "running";
+}
 
 /** The parser re-reports the same status on every redraw (agy: each keystroke): a change always
  *  logs, a repeat once per 10 s with its count */
@@ -83,6 +103,10 @@ export function createSpawnCallbacks(
       // T123: deterministic hook/OSC-777 signals take priority over scraped status.
       if (result.signals?.length) {
         oscDeliveredAgents.add(agent.id);
+        const ownStart = result.signals.some(
+          (s) => s.agentId === agent.id && s.event === "turn_started",
+        );
+        if (ownStart) oscTurnStartAgents.add(agent.id);
         applyAgentSignals(db, agent, maps, result.signals, result.currentStep ?? null);
       }
       if (result.termReports?.length) {
@@ -199,7 +223,7 @@ export function createSpawnCallbacks(
             cliType: agent.cliType,
             timestamp: Date.now(),
           });
-        } else if (result.currentStep) {
+        } else if (result.currentStep && scrapedStepMayRun(db, agent.id)) {
           writeAgentStatus(db, agent.id, "running", result.currentStep);
           broadcastAgentStatus({
             agentId: agent.id,
@@ -221,6 +245,9 @@ export function createSpawnCallbacks(
         : (maps.scrollbackBuffers.get(agent.id)?.join("") ?? "");
 
       detachOutputPipeline(maps, agent.id);
+      // Only here, not on detach: a CLI leaving its shell keeps the shell, and a late Stop must
+      // stay filtered there
+      forgetOscState(agent.id);
       maps.sessionIdsCaptured.delete(agent.id);
       loggedStatus.delete(agent.id);
       statusLogLimit.forget(agent.id);

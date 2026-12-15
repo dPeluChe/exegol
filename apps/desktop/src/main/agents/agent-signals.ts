@@ -17,6 +17,7 @@ import { noteAgentBoundarySignal } from "./agent-message-sweep";
 import { followCliName } from "./cli-name";
 import { noteHookCwd, noteHookSession } from "./hook-cwd";
 import { clearHookTool, noteHookTool } from "./hook-tool";
+import { oscDeliveredAgents, oscTurnStartAgents } from "./osc-delivery";
 import { SESSION_ID_RE } from "./provider-session-id";
 import { scrollbackStripTail } from "./scrollback-buffer";
 import { noteChatBoundary } from "./session-chat";
@@ -32,11 +33,6 @@ import { endTurn, startTurn } from "./turn-snapshots";
 const ATTENTION_TAIL_CHARS = 240;
 /** Raw output read for that tail: escape sequences and redraws hide the text inside it */
 const ATTENTION_SCAN_CHARS = 64 * 1024;
-
-/** Agents that have received ≥1 OSC-777 signal through the PTY. When the OSC
- *  path is alive for an agent it owns signal delivery — file-based hook events
- *  are skipped so the same lifecycle signal is never applied twice. */
-export const oscDeliveredAgents = new Set<string>();
 
 export function applyAgentSignals(
   db: Database.Database,
@@ -225,16 +221,29 @@ export function dispatchAgentFileEvent(
   }
   noteHookCwd(event.agentId, event.cwd);
   if (event.type === "tool_use") noteHookTool(event.agentId, event.tool);
-  if (oscDeliveredAgents.has(event.agentId)) return;
+  // A hooks file from before T251 sends the turn start only as a file, so it still counts there
+  const fileOnlyStart = event.type === "prompt_submit" && !oscTurnStartAgents.has(event.agentId);
+  if (oscDeliveredAgents.has(event.agentId) && !fileOnlyStart) return;
   const sigType = FILE_EVENT_SIGNALS[event.type];
   if (!sigType) return;
   const row = db
-    .prepare("SELECT cli_type, project_id, task_description, status FROM agents WHERE id = ?")
+    .prepare(
+      "SELECT cli_type, project_id, task_description, status, launched_in_shell FROM agents WHERE id = ?",
+    )
     .get(event.agentId) as
-    | { cli_type: string; project_id: string; task_description: string | null; status: string }
+    | {
+        cli_type: string;
+        project_id: string;
+        task_description: string | null;
+        status: string;
+        launched_in_shell: number | null;
+      }
     | undefined;
   // File events can race the exit finalizer — never resurrect a terminal agent.
   if (!row || row.cli_type === "shell" || TERMINAL_STATUSES.has(row.status)) return;
+  // A CLI typed in a shell that exited back to its prompt: the shell has no pipeline, and a late
+  // event of the CLI's must not move it
+  if (row.launched_in_shell && !maps.outputProcessors.has(event.agentId)) return;
   const agent: AgentContext = {
     id: event.agentId,
     cliType: row.cli_type as AgentContext["cliType"],

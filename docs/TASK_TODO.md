@@ -611,19 +611,6 @@ code reuse.
   tool marks its fields by hand; colab note titles slipped until #696)
 - [ ] `item.url`, `pr.url` and the repo name go outside the GitHub block (from `gh`, low risk)
 
-### T251: A hooked Claude session reads as running after its Stop `added: 2026-12-14`
-**Priority**: P1 | **Effort**: S
-Live 2026-12-15: a message to a Claude session waited 7 minutes "target running" though its
-Stop hook had set waiting_input 3 minutes before; the person saw it idle. The output scrape still
-runs for claude-code: a `currentStep` alone writes `running` without a log line
-(`agents/agent-session-callbacks.ts`, the `else if (result.currentStep)` branch), so any progress
-text on screen (a background subagent, a redraw) flips a session the hooks call idle.
-- [ ] For a session whose hooks report turns, a scraped step never moves it out of
-  waiting_input/idle (the `hooked` set in `agents/term-status.ts` already does this for terminal
-  reports); log the move when it happens
-- [ ] A background subagent of Claude Code: its turn reads as running while it works, idle after;
-  what the hooks send (SubagentStop) decides it, not the screen
-
 ### T226 — Ollama and project search have no caller left `added: 2026-11-07`
 **Priority**: P3 | **Effort**: S | **Source**: simplify pass on the Memory retirement (T217 step 4, part 3)
 
@@ -910,7 +897,7 @@ the first one's env and `OPENCODE_CONFIG_CONTENT`; `--standalone` gave each its 
 drops env names matching TOKEN, KEY, AUTH, SECRET and the like (`sanitizeEnvironment`); read in its
 bundle, not run live (the probe folder was not trusted).
 
-Left:
+Left (2026-12-15, #699: each session now logs `[ExegolMcp] <id> (<cli>) calls with its own token` or another session's, read that after using two sessions of one CLI in one folder):
 1. Devin and Antigravity: not measured (Devin showed nothing in the probe; agy is not run from
    here). Same probe: two sessions in one folder, each with its own token in the env.
 2. Gemini live: two sessions in one trusted folder, each reaches Exegol as itself.
