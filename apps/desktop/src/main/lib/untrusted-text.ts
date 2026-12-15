@@ -21,7 +21,8 @@ const DEFAULT_MAX_CHARS = 9_000;
 /** Normalized, stripped and with no tag start: safe to put inside any block, or to quote in
  *  JSON first, since running it again changes nothing */
 export function inertText(text: string): string {
-  return sanitizeAgentMessage(text.normalize("NFKC")).replace(ANY_TAG_START, "[tag removed]");
+  // Controls go first: removing one after NFKC could join a letter and a combining mark
+  return sanitizeAgentMessage(text).normalize("NFKC").replace(ANY_TAG_START, "[tag removed]");
 }
 
 /** Outside text in one block it cannot close early, any kind's tag included, the note after.
