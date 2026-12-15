@@ -1,0 +1,50 @@
+import Database from "libsql";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { logger } from "../lib/logger";
+import { resolveContext } from "./exegol-identity";
+import { clearTokens, type McpConnectionState, registerAgentMcpToken } from "./exegol-tokens";
+
+function setupDb(): Database.Database {
+  const db = new Database(":memory:");
+  db.exec(`CREATE TABLE agents (
+    id TEXT PRIMARY KEY, project_id TEXT, cli_type TEXT, status TEXT, access_mode TEXT, pid INTEGER
+  )`);
+  const add = db.prepare(
+    "INSERT INTO agents (id, project_id, cli_type, status, access_mode, pid) VALUES (?, 'p1', ?, 'running', 'write', ?)",
+  );
+  add.run("own-a", "devin", 101);
+  add.run("own-b", "agy", 202);
+  return db;
+}
+
+const conn = (ancestors: number[]): McpConnectionState =>
+  ({ id: 1, ancestors }) as unknown as McpConnectionState;
+
+describe("resolveContext token use", () => {
+  afterEach(() => {
+    clearTokens();
+    vi.restoreAllMocks();
+  });
+
+  it("says once per session whether it called with its own token or a sibling's", () => {
+    const db = setupDb();
+    const info = vi.spyOn(logger, "info").mockImplementation(() => {});
+    const tokenA = registerAgentMcpToken("own-a", "p1");
+    registerAgentMcpToken("own-b", "p1");
+
+    const own = resolveContext(db, tokenA, undefined, conn([101]));
+    expect(own.ok && own.context.agentId).toBe("own-a");
+    resolveContext(db, tokenA, undefined, conn([101]));
+    // The shared config held a's token, but b's process tree made the call
+    const sibling = resolveContext(db, tokenA, undefined, conn([202]));
+    expect(sibling.ok && sibling.context.agentId).toBe("own-b");
+
+    const lines = info.mock.calls
+      .map((c) => String(c[0]))
+      .filter((l) => l.includes(" calls with "));
+    expect(lines).toEqual([
+      "[ExegolMcp] own-a (devin) calls with its own token",
+      "[ExegolMcp] own-b (agy) calls with another session's token (shared config, identity from its process tree)",
+    ]);
+  });
+});

@@ -33,6 +33,10 @@ function bindToken(token: string, entry: TokenEntry): void {
   tokensByAgent.set(entry.agentId, token);
 }
 
+/** The secret minted for this agent: a call that brings another one read a shared config */
+export const isOwnToken = (agentId: string, token: string): boolean =>
+  tokensByAgent.get(agentId) === token;
+
 /** Mint (or reuse) the MCP token for an agent at spawn time. */
 export function registerAgentMcpToken(agentId: string, projectId: string): string {
   const existing = tokensByAgent.get(agentId);

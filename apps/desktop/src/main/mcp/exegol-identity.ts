@@ -4,7 +4,7 @@ import type Database from "libsql";
 import { logger } from "../lib/logger";
 import { readProcessTable } from "../system/process-table";
 import type { ExegolAccessMode, ExegolToolContext } from "./exegol-protocol";
-import { boundAgents, type McpConnectionState, type TokenEntry } from "./exegol-tokens";
+import { boundAgents, isOwnToken, type McpConnectionState, type TokenEntry } from "./exegol-tokens";
 
 /** One `ps` hop; some CLIs interpose a wrapper. Short timeout: this blocks the main process */
 function parentOf(pid: number): number | null {
@@ -113,7 +113,33 @@ type Resolution =
   | { ok: true; context: ExegolToolContext }
   | { ok: false; code: number; message: string };
 
+// T173: whether each CLI forwards the session's own token, read from real sessions, once each
+const tokenUseLogged = new Set<string>();
+
+function noteTokenUse(db: Database.Database, agentId: string, token: string): void {
+  if (tokenUseLogged.has(agentId)) return;
+  tokenUseLogged.add(agentId);
+  const row = db.prepare("SELECT cli_type FROM agents WHERE id = ?").get(agentId) as
+    | { cli_type: string }
+    | undefined;
+  const how = isOwnToken(agentId, token)
+    ? "its own token"
+    : "another session's token (shared config, identity from its process tree)";
+  logger.info(`[ExegolMcp] ${agentId} (${row?.cli_type ?? "?"}) calls with ${how}`);
+}
+
 export function resolveContext(
+  db: Database.Database,
+  token: string | undefined,
+  ppid?: number,
+  conn?: McpConnectionState,
+): Resolution {
+  const resolved = resolveIdentity(db, token, ppid, conn);
+  if (resolved.ok && token) noteTokenUse(db, resolved.context.agentId, token);
+  return resolved;
+}
+
+function resolveIdentity(
   db: Database.Database,
   token: string | undefined,
   ppid?: number,
