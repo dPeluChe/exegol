@@ -7,6 +7,8 @@ export interface McpConnectionState {
   pinnedAgentId?: string;
   /** Cached `ps` walk: the shim's ancestry is fixed for the connection */
   ancestors?: number[];
+  /** T173 diagnostic: the session whose token use this connection already logged */
+  tokenUseLogged?: string;
 }
 
 export interface TokenEntry {
