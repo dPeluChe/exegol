@@ -85,16 +85,17 @@ const actorOf = (context: ExegolToolContext) => ({
 const summary = (t: InboxThread) => ({
   thread: t.id,
   scope: t.scope,
-  // A capture's title is the web page's own
-  ...(t.kind === "capture" ? { untrusted_title: t.title } : { title: t.title }),
   status: t.status,
-  resolution: t.resolution,
+  // Written by other sessions, the person or a captured page: data, like the bodies
+  untrusted_title: t.title,
+  untrusted_url: t.url,
+  untrusted_resolution: t.resolution,
   ...(t.toSession ? { for_session: t.toSession } : {}),
-  ...(t.closing ? { closing: t.closing, closing_line: t.closingLine } : {}),
+  ...(t.closing ? { closing: t.closing, untrusted_closing_line: t.closingLine } : {}),
 });
 
 const TO_CONFIRM =
-  "Another project proposes this close (closing, closing_line). Done on your side too: agree " +
+  "Another project proposes this close (closing, untrusted_closing_line). Done on your side too: agree " +
   "with inbox_close, your resolution adding only what yours did. Not done: inbox_reply with " +
   "what is missing, and the thread goes on.";
 const PROPOSED =
@@ -184,7 +185,6 @@ const HANDLERS: Record<InboxToolName, Handler> = {
     return {
       ...summary(thread),
       ...(inboxAwaitsConfirmFrom(thread, context.projectId) ? { next: TO_CONFIRM } : {}),
-      url: thread.url,
       last_seq: thread.lastSeq,
       refs: refs.map(summary),
       untrusted_inbox_content: messages.map((m) => ({

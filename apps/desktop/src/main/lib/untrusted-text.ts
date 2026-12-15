@@ -18,17 +18,23 @@ const ANY_TAG_START = /<[\s/]*untrusted_[a-z]+_content(?:[^<>]{0,40}>)?/gi;
 // Leaves room in a 12,000-character message for the close, the note and the instruction
 const DEFAULT_MAX_CHARS = 9_000;
 
+/** Normalized, stripped and with no tag start: safe to put inside any block, or to quote in
+ *  JSON first, since running it again changes nothing */
+export function inertText(text: string): string {
+  return sanitizeAgentMessage(text.normalize("NFKC")).replace(ANY_TAG_START, "[tag removed]");
+}
+
 /** Outside text in one block it cannot close early, any kind's tag included, the note after.
- *  Normalized and stripped before the cap and the escape, so the strip at delivery cannot
- *  rebuild a tag nor the 12,000-character cut drop the close */
+ *  Cleaned before the cap, so the strip at delivery cannot rebuild a tag nor the
+ *  12,000-character cut drop the close */
 export function untrustedBlock(
   kind: UntrustedKind,
   text: string,
   note: string,
   maxChars = DEFAULT_MAX_CHARS,
 ): string {
-  const plain = sanitizeAgentMessage(text.normalize("NFKC"));
+  const plain = inertText(text);
   const capped = plain.length > maxChars ? `${plain.slice(0, maxChars)}…` : plain;
   const tag = `untrusted_${kind}_content`;
-  return `<${tag}>\n${capped.replace(ANY_TAG_START, "[tag removed]")}\n</${tag}>\n${note}`;
+  return `<${tag}>\n${capped}\n</${tag}>\n${note}`;
 }
