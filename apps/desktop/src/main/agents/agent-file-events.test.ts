@@ -4,6 +4,7 @@ import { scrapedStepMayRun } from "./agent-session-callbacks";
 import { dispatchAgentFileEvent } from "./agent-signals";
 import { hookCwdOf } from "./hook-cwd";
 import { forgetOscState, oscDeliveredAgents, oscTurnStartAgents } from "./osc-delivery";
+import { detachOutputPipeline } from "./output-pipeline";
 import type { SessionMaps } from "./session-maps";
 
 function setupDb(): Database.Database {
@@ -55,7 +56,7 @@ describe("dispatchAgentFileEvent", () => {
     db = setupDb();
   });
   afterEach(() => {
-    for (const id of ["o1", "o2"]) forgetOscState(id);
+    for (const id of ["o1", "o2", "o3"]) forgetOscState(id);
   });
 
   it("records the folder a hook reports, even for an event with no signal", () => {
@@ -84,6 +85,15 @@ describe("dispatchAgentFileEvent", () => {
     // Stop has an OSC twin: its file copy stays ignored
     dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "o1" });
     expect(status(db, "o1")).toBe("running");
+  });
+
+  it("keeps a late Stop filtered after a CLI typed in a shell exits back to its prompt", () => {
+    insertAgent(db, "o3", "claude-code", "idle");
+    oscDeliveredAgents.add("o3");
+    // Shell promotion detaches the CLI's pipeline while the shell lives on
+    detachOutputPipeline(emptyMaps(), "o3");
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "o3" });
+    expect(status(db, "o3")).toBe("idle");
   });
 
   it("ignores a late file turn start once OSC carries the turn start in order with Stop", () => {

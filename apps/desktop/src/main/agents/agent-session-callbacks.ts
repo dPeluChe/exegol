@@ -19,7 +19,7 @@ import { handleParallelAgentExit } from "./agent-parallel-orchestration";
 import { applyAgentSignals } from "./agent-signals";
 import { detectCliSelfUpdate } from "./cli-self-update";
 import { handleLostSession } from "./lost-session-exit";
-import { oscDeliveredAgents, oscTurnStartAgents } from "./osc-delivery";
+import { forgetOscState, oscDeliveredAgents, oscTurnStartAgents } from "./osc-delivery";
 import { detachOutputPipeline } from "./output-pipeline";
 import { appendScrollback } from "./scrollback-buffer";
 import { noteSessionActivity } from "./session-activity";
@@ -245,6 +245,9 @@ export function createSpawnCallbacks(
         : (maps.scrollbackBuffers.get(agent.id)?.join("") ?? "");
 
       detachOutputPipeline(maps, agent.id);
+      // Only here, not on detach: a CLI leaving its shell keeps the shell, and a late Stop must
+      // stay filtered there
+      forgetOscState(agent.id);
       maps.sessionIdsCaptured.delete(agent.id);
       loggedStatus.delete(agent.id);
       statusLogLimit.forget(agent.id);

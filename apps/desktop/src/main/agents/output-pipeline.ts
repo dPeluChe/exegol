@@ -1,5 +1,4 @@
 import { createOutputProcessor } from "./agent-output-processor";
-import { forgetOscState } from "./osc-delivery";
 import { getProviderRegistry } from "./registry";
 import type { SessionMaps } from "./session-maps";
 import { type AgentContext, broadcastAgentStatus } from "./spawn-env";
@@ -44,7 +43,6 @@ export function detachOutputPipeline(maps: SessionMaps, agentId: string): void {
   forgetAgentStatusWrites(agentId);
   // The next CLI typed in this shell starts from no phase
   forgetTermStatus(agentId);
-  forgetOscState(agentId);
   maps.outputProcessors.delete(agentId);
   maps.titleTrackers.delete(agentId);
   maps.scrollbackBuffers.delete(agentId);
