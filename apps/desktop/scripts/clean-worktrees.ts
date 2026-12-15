@@ -56,7 +56,8 @@ export async function worktreeSection(root: string, apply: boolean): Promise<num
     console.log(`  ${apply ? "pruned" : "would prune"}: ${line}`);
   }
 
-  const list = parseWorktreeList((await git(["worktree", "list", "--porcelain"], main)) ?? "");
+  const listed = await git(["worktree", "list", "--porcelain"], main);
+  const list = parseWorktreeList(listed ?? "");
   const byPath = new Map(list.map((w) => [real(w.path), w]));
   const base = join(main, ".claude/worktrees");
   let names: string[] = [];
@@ -66,7 +67,8 @@ export async function worktreeSection(root: string, apply: boolean): Promise<num
     /* no agent worktrees */
   }
   if (names.length === 0) console.log("  no agent worktrees");
-  reportStrayFolders(base, byPath);
+  // Without git's list every worktree would look stray
+  if (listed !== null) reportStrayFolders(base, byPath);
   // A shell or agent sitting in a worktree keeps it; no lsof answer keeps them all
   const cwds = run("lsof", ["-a", "-d", "cwd", "-Fn"], [0, 1]);
   let freed = 0;
