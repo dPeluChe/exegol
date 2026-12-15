@@ -227,12 +227,23 @@ export function dispatchAgentFileEvent(
   const sigType = FILE_EVENT_SIGNALS[event.type];
   if (!sigType) return;
   const row = db
-    .prepare("SELECT cli_type, project_id, task_description, status FROM agents WHERE id = ?")
+    .prepare(
+      "SELECT cli_type, project_id, task_description, status, launched_in_shell FROM agents WHERE id = ?",
+    )
     .get(event.agentId) as
-    | { cli_type: string; project_id: string; task_description: string | null; status: string }
+    | {
+        cli_type: string;
+        project_id: string;
+        task_description: string | null;
+        status: string;
+        launched_in_shell: number | null;
+      }
     | undefined;
   // File events can race the exit finalizer — never resurrect a terminal agent.
   if (!row || row.cli_type === "shell" || TERMINAL_STATUSES.has(row.status)) return;
+  // A CLI typed in a shell that exited back to its prompt: the shell has no pipeline, and a late
+  // event of the CLI's must not move it
+  if (row.launched_in_shell && !maps.outputProcessors.has(event.agentId)) return;
   const agent: AgentContext = {
     id: event.agentId,
     cliType: row.cli_type as AgentContext["cliType"],

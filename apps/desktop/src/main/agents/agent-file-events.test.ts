@@ -18,7 +18,8 @@ function setupDb(): Database.Database {
     current_step TEXT,
     claude_session_id TEXT,
     muted INTEGER NOT NULL DEFAULT 0,
-    suspended_at INTEGER
+    suspended_at INTEGER,
+    launched_in_shell INTEGER
   )`);
   return db;
 }
@@ -94,6 +95,14 @@ describe("dispatchAgentFileEvent", () => {
     detachOutputPipeline(emptyMaps(), "o3");
     dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "o3" });
     expect(status(db, "o3")).toBe("idle");
+  });
+
+  it("ignores any late hook event once a CLI typed in a shell is back at the shell's prompt", () => {
+    insertAgent(db, "o4", "claude-code", "idle");
+    db.prepare("UPDATE agents SET launched_in_shell = 1 WHERE id = 'o4'").run();
+    // An older hooks file, file events only: its turn start would otherwise still count
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o4" });
+    expect(status(db, "o4")).toBe("idle");
   });
 
   it("ignores a late file turn start once OSC carries the turn start in order with Stop", () => {
