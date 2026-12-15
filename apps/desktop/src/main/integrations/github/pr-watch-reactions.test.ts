@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeAgentMessage } from "../../agents/agent-message-injection";
+import { sanitizeAgentMessage } from "../../lib/untrusted-text";
 import {
   computeReactions,
   MAX_PER_KIND,

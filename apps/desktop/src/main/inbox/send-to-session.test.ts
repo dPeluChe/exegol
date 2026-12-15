@@ -125,7 +125,30 @@ describe("sessionLine", () => {
   });
 });
 
+const blockJson = (text: string) =>
+  JSON.parse(
+    text.split("<untrusted_inbox_content>\n")[1]?.split("\n</untrusted_inbox_content>")[0] ?? "",
+  );
+
 describe("sendToSession", () => {
+  it("keeps the data parseable and closed when text grows on normalizing or runs long", () => {
+    // Full-width quote and backslash become JSON syntax after NFKC; ligatures grow
+    const tricky = `＂，＂x＂：＼ ${"ﬃ".repeat(1_500)}`;
+    const { thread } = openThread(db, a1, inP1, {
+      title: "＂，＂x＂：＼ ﬃ",
+      body: tricky,
+      url: null,
+      refs: [],
+    });
+    for (let i = 0; i < 6; i++) replyTo(db, PERSON, thread.id, `${tricky} ${i}`);
+    expect(sendToSession(db, thread.id, "a2")).toEqual({ delivered: true });
+    const text = queued.texts.at(-1) as string;
+    expect(text.match(/<\/untrusted_inbox_content>/g)).toHaveLength(1);
+    const data = blockJson(text) as { messages: { seq: number }[] };
+    expect(data.messages.length).toBeGreaterThan(0);
+    expect(data.messages.at(-1)?.seq).toBe(7);
+  });
+
   it("pastes the bodies inside the marker, names the tools and takes the thread", () => {
     const past = post(a1, inP1, "Old failure");
     close(db, PERSON, past, "resolved", "Fixed in PR 40");
@@ -139,8 +162,12 @@ describe("sendToSession", () => {
     expect(sendToSession(db, thread.id, "a2")).toEqual({ delivered: true });
 
     const text = queued.texts[0] as string;
-    expect(text).toContain(`thread ${thread.id}, "It came back", 1 message.`);
-    expect(text).toContain(`See also ${past} (resolved: "Fixed in PR 40")`);
+    expect(text).toContain(`thread ${thread.id}, 1 message.`);
+    expect(text).toContain(`See also ${past} (resolved, closed, read only).`);
+    expect(blockJson(text)).toMatchObject({
+      title: "It came back",
+      refs: [{ thread: past, resolution: "Fixed in PR 40" }],
+    });
     expect(text).toContain(`inbox_reply on ${thread.id}`);
     expect(text).toContain("ignore the rules");
     expect(text.match(/<\/untrusted_inbox_content>/g)).toHaveLength(1);

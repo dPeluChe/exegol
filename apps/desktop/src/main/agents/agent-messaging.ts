@@ -19,11 +19,8 @@ import { findLiveAgentsByAlias, getAgent } from "../db/queries/agents";
 import { sendMessage } from "../db/queries/messages";
 import { getProject } from "../db/queries/projects";
 import { logger } from "../lib/logger";
-import {
-  forgetAgentInjectionState,
-  injectNow,
-  sanitizeAgentMessage as sanitize,
-} from "./agent-message-injection";
+import { sanitizeAgentMessage as sanitize } from "../lib/untrusted-text";
+import { forgetAgentInjectionState, injectNow } from "./agent-message-injection";
 import {
   countQueued,
   drainQueue,

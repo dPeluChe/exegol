@@ -1,7 +1,6 @@
 import { acceptsFollowUps, type GitHubIssue, type GitHubRepoRef } from "@exegol/shared";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { sanitizeAgentMessage } from "../../agents/agent-message-injection";
 import { queueFollowUp } from "../../agents/follow-up-queue";
 import { getAgent } from "../../db/queries";
 import { getProject } from "../../db/queries/projects";
@@ -21,6 +20,7 @@ import {
   projectRepos,
 } from "../../integrations/github/repos";
 import { logger } from "../../lib/logger";
+import { sanitizeAgentMessage } from "../../lib/untrusted-text";
 import { liveSessionsByRepo } from "../../system/session-repos";
 import { publicProcedure, router } from "../trpc";
 
