@@ -17,6 +17,7 @@ import { noteAgentBoundarySignal } from "./agent-message-sweep";
 import { followCliName } from "./cli-name";
 import { noteHookCwd, noteHookSession } from "./hook-cwd";
 import { clearHookTool, noteHookTool } from "./hook-tool";
+import { oscDeliveredAgents, oscTurnStartAgents } from "./osc-delivery";
 import { SESSION_ID_RE } from "./provider-session-id";
 import { scrollbackStripTail } from "./scrollback-buffer";
 import { noteChatBoundary } from "./session-chat";
@@ -32,18 +33,6 @@ import { endTurn, startTurn } from "./turn-snapshots";
 const ATTENTION_TAIL_CHARS = 240;
 /** Raw output read for that tail: escape sequences and redraws hide the text inside it */
 const ATTENTION_SCAN_CHARS = 64 * 1024;
-
-/** Agents that have received ≥1 OSC-777 signal through the PTY. When the OSC
- *  path is alive for an agent it owns signal delivery — file-based hook events
- *  are skipped so the same lifecycle signal is never applied twice. */
-export const oscDeliveredAgents = new Set<string>();
-/** Sessions whose hooks also send the turn start over OSC (hooks files from T251 on). The file
- *  stays the backup per session until the first OSC start, not per turn */
-export const oscTurnStartAgents = new Set<string>();
-
-export function forgetOscTurnStart(agentId: string): void {
-  oscTurnStartAgents.delete(agentId);
-}
 
 export function applyAgentSignals(
   db: Database.Database,

@@ -1,8 +1,9 @@
 import Database from "libsql";
-import { beforeEach, describe, expect, it } from "vitest";
-import { startsTurn } from "./agent-session-callbacks";
-import { dispatchAgentFileEvent, oscDeliveredAgents, oscTurnStartAgents } from "./agent-signals";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { scrapedStepMayRun } from "./agent-session-callbacks";
+import { dispatchAgentFileEvent } from "./agent-signals";
 import { hookCwdOf } from "./hook-cwd";
+import { forgetOscState, oscDeliveredAgents, oscTurnStartAgents } from "./osc-delivery";
 import type { SessionMaps } from "./session-maps";
 
 function setupDb(): Database.Database {
@@ -53,6 +54,9 @@ describe("dispatchAgentFileEvent", () => {
   beforeEach(() => {
     db = setupDb();
   });
+  afterEach(() => {
+    for (const id of ["o1", "o2"]) forgetOscState(id);
+  });
 
   it("records the folder a hook reports, even for an event with no signal", () => {
     insertAgent(db, "cwd1", "claude-code", "running");
@@ -75,39 +79,30 @@ describe("dispatchAgentFileEvent", () => {
   it("starts a turn from the prompt file when an older hooks file sends no OSC turn start", () => {
     insertAgent(db, "o1", "claude-code", "waiting_input");
     oscDeliveredAgents.add("o1");
-    try {
-      dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o1" });
-      expect(status(db, "o1")).toBe("running");
-      // Stop has an OSC twin: its file copy stays ignored
-      dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "o1" });
-      expect(status(db, "o1")).toBe("running");
-    } finally {
-      oscDeliveredAgents.delete("o1");
-    }
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o1" });
+    expect(status(db, "o1")).toBe("running");
+    // Stop has an OSC twin: its file copy stays ignored
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "o1" });
+    expect(status(db, "o1")).toBe("running");
   });
 
   it("ignores a late file turn start once OSC carries the turn start in order with Stop", () => {
     insertAgent(db, "o2", "claude-code", "waiting_input");
     oscDeliveredAgents.add("o2");
     oscTurnStartAgents.add("o2");
-    try {
-      // A short reply: its OSC Stop already closed the turn before the file got read
-      dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o2" });
-      expect(status(db, "o2")).toBe("waiting_input");
-    } finally {
-      oscDeliveredAgents.delete("o2");
-      oscTurnStartAgents.delete("o2");
-    }
+    // A short reply: its OSC Stop already closed the turn before the file got read
+    dispatchAgentFileEvent(db, emptyMaps(), { type: "prompt_submit", agentId: "o2" });
+    expect(status(db, "o2")).toBe("waiting_input");
   });
 
   it("lets a scraped step start a turn only where no hook speaks for the session", () => {
     insertAgent(db, "h1", "claude-code", "running");
     insertAgent(db, "p1", "aider", "waiting_input");
     dispatchAgentFileEvent(db, emptyMaps(), { type: "stop", agentId: "h1" });
-    expect(startsTurn(db, "h1")).toBe(false);
-    expect(startsTurn(db, "p1")).toBe(true);
+    expect(scrapedStepMayRun(db, "h1")).toBe(false);
+    expect(scrapedStepMayRun(db, "p1")).toBe(true);
     dispatchAgentFileEvent(db, emptyMaps(), { type: "tool_use", agentId: "h1" });
-    expect(startsTurn(db, "h1")).toBe(true);
+    expect(scrapedStepMayRun(db, "h1")).toBe(true);
   });
 
   it("maps permission_needed to attention → waiting_input status", () => {

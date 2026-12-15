@@ -16,9 +16,10 @@ import { noteTurnStarted } from "./agent-message-injection";
 import { noteAgentOutput } from "./agent-message-sweep";
 import { clearAgentLinks, clearAgentMessageQueue, isEchoingInjection } from "./agent-messaging";
 import { handleParallelAgentExit } from "./agent-parallel-orchestration";
-import { applyAgentSignals, oscDeliveredAgents, oscTurnStartAgents } from "./agent-signals";
+import { applyAgentSignals } from "./agent-signals";
 import { detectCliSelfUpdate } from "./cli-self-update";
 import { handleLostSession } from "./lost-session-exit";
+import { oscDeliveredAgents, oscTurnStartAgents } from "./osc-delivery";
 import { detachOutputPipeline } from "./output-pipeline";
 import { appendScrollback } from "./scrollback-buffer";
 import { noteSessionActivity } from "./session-activity";
@@ -55,7 +56,7 @@ function statusQuery(db: Database.Database): Database.Statement {
   return stmt;
 }
 
-export function startsTurn(db: Database.Database, agentId: string): boolean {
+export function scrapedStepMayRun(db: Database.Database, agentId: string): boolean {
   if (!hooksSpeakFor(agentId)) return true;
   const row = statusQuery(db).get(agentId) as { status: string } | undefined;
   return row?.status === "running";
@@ -222,7 +223,7 @@ export function createSpawnCallbacks(
             cliType: agent.cliType,
             timestamp: Date.now(),
           });
-        } else if (result.currentStep && startsTurn(db, agent.id)) {
+        } else if (result.currentStep && scrapedStepMayRun(db, agent.id)) {
           writeAgentStatus(db, agent.id, "running", result.currentStep);
           broadcastAgentStatus({
             agentId: agent.id,
