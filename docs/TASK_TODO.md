@@ -204,7 +204,18 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 `LiveLayer`, batched drain, append-only Markdown).
 Measure first with the Render monitor (Command Palette, `[Perf]` lines every 30 s in a test
 DMG): 30+ sessions, 3 projects mounted, Company open and two agents streaming.
-- [ ] Read the `[Perf]` lines from a real session and pick the fixes below by what they show
+- [x] Read the `[Perf]` lines (2026-12-14): 20 windows, 10 min on 0.6.1, a release build, so no
+  region times. Renderer: 1 long frame in 20 windows at most 9 (worst 160 ms, a 2.1M-char terminal
+  burst; a 3.9M-char one had none); pushes peak at 93 statuses per 30 s. Main loop p99 ~25 ms, max
+  133 ms. 233 `[Stall]` lines since 12-11: 129 inside a system sleep (noise, up to 9.9 s), 104 awake
+  (p50 229 ms, p90 383 ms, max 534 ms), most "no tracked code", often waiting on shell promotion
+  (`process table: timed out`). Render is not the bottleneck at this load: batching pushes waits
+- [ ] `[Stall]`: skip a stretch that spans a system suspend (`powerMonitor` suspend/resume), more
+  than half the lines are sleep
+- [ ] The awake 200-500 ms stalls with "no tracked code": a CPU profile of main
+  (`~/.exegol/profile-startup` covers only the first 15 s) or more `trackTask` wraps to name them
+- [ ] Region times need a `package:local` build (`EXEGOL_REACT_PROFILING=1`): one session with 30+
+  sessions and Company open before choosing the items below
 - [ ] Push events into the stores batched per frame (status, activity, signals, chat updates):
   one store commit per batch, with a cap and a yield like their 128-item drain
 - [ ] Company chat: Markdown parsed per block, the growing reply appended instead of reparsed,
@@ -576,6 +587,42 @@ A reboot brought back 65 sessions in two minutes: no errors, but the main proces
 - One keyed serial queue in `lib/`: `notes/files.ts` `withLock` and the indexer's per-project chain are copies
 - Sync callers that still read the fallback PATH during the warm-up (app menu hint, kilocode history `resolveCommand`)
 - From the architecture deep dive, measure first: renderer-acked flow control and binary framing (sidecar bump), streaming Markdown by blocks, persisting a stopped terminal from main's `HeadlessEmulator` instead of the renderer's serialize. Not recommended now: a native VT engine, `WebContentsView` hibernation, SIGSTOP of idle agents
+
+### T249: Ideas from LobeHub `added: 2026-12-14`
+**Priority**: P3 | **Effort**: M each | **Source**: `RESEARCH/LOBEHUB_COMPARISON_2026_12.md`
+(ideas 2 to 4; idea 1 shipped in #695). Read from their docs and site only: their license allows no
+code reuse.
+- [ ] Acceptance per task with evidence: criteria on a pipeline step or a PR, the agent checks each
+  against the running app with the agent browser (`browser_screenshot`, Views), one report per
+  check, accepted or sent back one by one (fits T192's evaluator and T228's Views)
+- [ ] A watched PR that merges closes the inbox thread or task that started it and says so in the
+  thread (`integrations/github/pr-watch.ts` stops today)
+- [ ] Corrections as lessons: a note kind for "the person corrected this" listed first in the
+  session line, with a count of how often it was broken
+- [ ] lobe-tts (MIT): join sentences under ~40 characters to the next in `sentencesOf`
+  (`shared/lib/speech-text.ts`) if the reading notes show Kokoro clipping short ones
+
+### T250: Outside text to agents, what #695 and #696 left `added: 2026-12-14`
+**Priority**: P2 | **Effort**: S-M
+- [ ] `agent_send` bodies between the person's sessions get only the control strip: a `message` kind
+  in `lib/untrusted-text.ts`, which changes the injection header, `isEchoingInjection` and pointer
+  mode (`agents/agent-message-injection.ts`)
+- [ ] One check that every MCP tool returns other authors' text under `untrusted_*` (today each
+  tool marks its fields by hand; colab note titles slipped until #696)
+- [ ] `item.url`, `pr.url` and the repo name go outside the GitHub block (from `gh`, low risk)
+
+### T251: A hooked Claude session reads as running after its Stop `added: 2026-12-14`
+**Priority**: P1 | **Effort**: S
+Live 2026-12-15: a message to a Claude session waited 7 minutes "target running" though its
+Stop hook had set waiting_input 3 minutes before; the person saw it idle. The output scrape still
+runs for claude-code: a `currentStep` alone writes `running` without a log line
+(`agents/agent-session-callbacks.ts`, the `else if (result.currentStep)` branch), so any progress
+text on screen (a background subagent, a redraw) flips a session the hooks call idle.
+- [ ] For a session whose hooks report turns, a scraped step never moves it out of
+  waiting_input/idle (the `hooked` set in `agents/term-status.ts` already does this for terminal
+  reports); log the move when it happens
+- [ ] A background subagent of Claude Code: its turn reads as running while it works, idle after;
+  what the hooks send (SubagentStop) decides it, not the screen
 
 ### T226 — Ollama and project search have no caller left `added: 2026-11-07`
 **Priority**: P3 | **Effort**: S | **Source**: simplify pass on the Memory retirement (T217 step 4, part 3)
