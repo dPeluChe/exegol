@@ -25,6 +25,7 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "vitest run",
+    "posttest": "bun scripts/clean-build.ts --apply --tmp-only",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },

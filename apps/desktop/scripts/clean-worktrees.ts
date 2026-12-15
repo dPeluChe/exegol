@@ -66,6 +66,7 @@ export async function worktreeSection(root: string, apply: boolean): Promise<num
     /* no agent worktrees */
   }
   if (names.length === 0) console.log("  no agent worktrees");
+  reportStrayFolders(base, byPath);
   // A shell or agent sitting in a worktree keeps it; no lsof answer keeps them all
   const cwds = run("lsof", ["-a", "-d", "cwd", "-Fn"], [0, 1]);
   let freed = 0;
@@ -120,4 +121,22 @@ export async function worktreeSection(root: string, apply: boolean): Promise<num
     freed += size;
   }
   return freed;
+}
+
+// A folder git no longer knows (a removal Finder or an editor refilled): shown, never removed
+function reportStrayFolders(base: string, known: Map<string, unknown>): void {
+  let all: string[] = [];
+  try {
+    all = readdirSync(base);
+  } catch {
+    return;
+  }
+  for (const name of all) {
+    if (AGENT_WORKTREE_DIR.test(name) || name === "node_modules") continue;
+    const dir = join(base, name);
+    if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() || known.has(real(dir))) continue;
+    console.log(
+      `  report ${name} ${human(duBytes(dir) ?? 0)} (not a git worktree: left over, remove by hand)`,
+    );
+  }
 }
