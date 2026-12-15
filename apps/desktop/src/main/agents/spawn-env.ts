@@ -382,6 +382,8 @@ function endEvent(agent: AgentContext, status: AgentStatus): AgentStatusEvent {
  * Finalize agent status on process exit: update DB, broadcast, log activity.
  * Returns the final status string, or null if the agent was already terminal.
  */
+const EXIT_CTRL_C = 130;
+
 export function finalizeAgentStatus(
   db: Database.Database,
   agent: AgentContext,
@@ -399,7 +401,9 @@ export function finalizeAgentStatus(
       return null;
     }
 
-    const finalStatus: "completed" | "failed" | "stopped" = stoppedByUser
+    // 130 = 128 + SIGINT: the person quit the CLI with Ctrl+C, which is no failure
+    const quitByPerson = stoppedByUser || exitCode === EXIT_CTRL_C;
+    const finalStatus: "completed" | "failed" | "stopped" = quitByPerson
       ? "stopped"
       : exitCode === 0
         ? "completed"
@@ -407,8 +411,8 @@ export function finalizeAgentStatus(
     logger.info(`[Finalize] ${agent.id} (${agent.cliType}) → ${finalStatus} (exit=${exitCode})`);
     stopAgent(db, agent.id, finalStatus);
     broadcastAgentStatus(endEvent(agent, finalStatus));
-    // The user just pressed Stop: no desktop notification about it
-    if (agent.cliType !== "shell" && !stoppedByUser && !isAgentQuiet(db, agent.id)) {
+    // The user just pressed Stop or Ctrl+C: no desktop notification about it
+    if (agent.cliType !== "shell" && !quitByPerson && !isAgentQuiet(db, agent.id)) {
       getNotificationBus().emit({
         type: finalStatus === "completed" ? "agent:finished" : "agent:failed",
         title: `Agent ${finalStatus}`,

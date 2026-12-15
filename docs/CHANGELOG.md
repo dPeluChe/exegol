@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A CLI quit with Ctrl+C (exit 130) ends as stopped, not failed, and sends no failure notice
 - A Claude session at its prompt no longer reads as working when its screen redraws or a background subagent prints: messages to it are delivered at once instead of waiting for its next turn
 - Text from outside reaches agents marked the same way everywhere: a thread sent to a session carries its title inside the data block, the browser hand-back carries the page address as data, and the inbox tools give titles, links and closing lines written by others as untrusted fields
 - Watch PR only passes on review feedback from people with a role on the repo (owner, member, collaborator), and marks it, like titles, check names and the failed CI log in GitHub tasks, as data rather than instructions: on a public repo anyone could comment on a watched PR
