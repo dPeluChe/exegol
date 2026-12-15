@@ -37,8 +37,13 @@ const ATTENTION_SCAN_CHARS = 64 * 1024;
  *  path is alive for an agent it owns signal delivery — file-based hook events
  *  are skipped so the same lifecycle signal is never applied twice. */
 export const oscDeliveredAgents = new Set<string>();
-/** Sessions whose hooks also send the turn start over OSC (hooks files from T251 on) */
+/** Sessions whose hooks also send the turn start over OSC (hooks files from T251 on). The file
+ *  stays the backup per session until the first OSC start, not per turn */
 export const oscTurnStartAgents = new Set<string>();
+
+export function forgetOscTurnStart(agentId: string): void {
+  oscTurnStartAgents.delete(agentId);
+}
 
 export function applyAgentSignals(
   db: Database.Database,

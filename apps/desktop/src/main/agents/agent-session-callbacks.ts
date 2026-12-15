@@ -102,8 +102,10 @@ export function createSpawnCallbacks(
       // T123: deterministic hook/OSC-777 signals take priority over scraped status.
       if (result.signals?.length) {
         oscDeliveredAgents.add(agent.id);
-        if (result.signals.some((s) => s.event === "turn_started"))
-          oscTurnStartAgents.add(agent.id);
+        const ownStart = result.signals.some(
+          (s) => s.agentId === agent.id && s.event === "turn_started",
+        );
+        if (ownStart) oscTurnStartAgents.add(agent.id);
         applyAgentSignals(db, agent, maps, result.signals, result.currentStep ?? null);
       }
       if (result.termReports?.length) {
