@@ -18,8 +18,7 @@ function setupDb(): Database.Database {
   return db;
 }
 
-const conn = (ancestors: number[]): McpConnectionState =>
-  ({ id: 1, ancestors }) as unknown as McpConnectionState;
+const conn = (ancestors: number[]): McpConnectionState => ({ id: 1, ancestors });
 
 describe("resolveContext token use", () => {
   afterEach(() => {
@@ -27,7 +26,7 @@ describe("resolveContext token use", () => {
     vi.restoreAllMocks();
   });
 
-  it("says once per session, from its process tree, whether it called with its own token", () => {
+  it("says, for a connection its process tree names, whether it called with its own token", () => {
     const db = setupDb();
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
     const tokenA = registerAgentMcpToken("own-a", "p1");
@@ -39,7 +38,6 @@ describe("resolveContext token use", () => {
     expect(lone.ok && lone.context.agentId).toBe("own-c");
     const own = resolveContext(db, tokenA, undefined, conn([101]));
     expect(own.ok && own.context.agentId).toBe("own-a");
-    resolveContext(db, tokenA, undefined, conn([101]));
     // The shared config held a's token, but b's process tree made the call
     const sibling = resolveContext(db, tokenA, undefined, conn([202]));
     expect(sibling.ok && sibling.context.agentId).toBe("own-b");

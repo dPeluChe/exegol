@@ -33,19 +33,6 @@ function bindToken(token: string, entry: TokenEntry): void {
   tokensByAgent.set(entry.agentId, token);
 }
 
-/** The secret minted for this agent: a call that brings another one read a shared config */
-export const isOwnToken = (agentId: string, token: string): boolean =>
-  tokensByAgent.get(agentId) === token;
-
-/** Sessions whose token use was logged: live ones only, dropped with their token */
-const tokenUseLogged = new Set<string>();
-
-export function firstTokenUse(agentId: string): boolean {
-  if (tokenUseLogged.has(agentId) || !tokensByAgent.has(agentId)) return false;
-  tokenUseLogged.add(agentId);
-  return true;
-}
-
 /** Mint (or reuse) the MCP token for an agent at spawn time. */
 export function registerAgentMcpToken(agentId: string, projectId: string): string {
   const existing = tokensByAgent.get(agentId);
@@ -72,7 +59,6 @@ export function revokeToken(agentId: string): void {
     else tokensBySecret.set(token, rest);
   }
   tokensByAgent.delete(agentId);
-  tokenUseLogged.delete(agentId);
   notifyMcpStatus();
 }
 
@@ -117,6 +103,5 @@ export const activeTokenCount = (): number => tokensByAgent.size;
 export function clearTokens(): void {
   tokensBySecret.clear();
   tokensByAgent.clear();
-  tokenUseLogged.clear();
   connectedBy.clear();
 }

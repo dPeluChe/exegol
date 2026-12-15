@@ -4,13 +4,7 @@ import type Database from "libsql";
 import { logger } from "../lib/logger";
 import { readProcessTable } from "../system/process-table";
 import type { ExegolAccessMode, ExegolToolContext } from "./exegol-protocol";
-import {
-  boundAgents,
-  firstTokenUse,
-  isOwnToken,
-  type McpConnectionState,
-  type TokenEntry,
-} from "./exegol-tokens";
+import { boundAgents, type McpConnectionState, type TokenEntry } from "./exegol-tokens";
 
 /** One `ps` hop; some CLIs interpose a wrapper. Short timeout: this blocks the main process */
 function parentOf(pid: number): number | null {
@@ -119,11 +113,10 @@ type Resolution =
   | { ok: true; context: ExegolToolContext }
   | { ok: false; code: number; message: string };
 
-/** T173: whether each CLI forwards the session's own token, once a session's process tree
- *  names it (a lone binding proves nothing: it is the only answer, forwarded or not) */
-function noteTokenUse(db: Database.Database, agentId: string, token: string): void {
-  if (!firstTokenUse(agentId)) return;
-  const how = isOwnToken(agentId, token)
+/** T173: whether each CLI forwards the session's own token, once per connection its process tree
+ *  names (a lone binding proves nothing: it is the only answer, forwarded or not) */
+function noteTokenUse(db: Database.Database, agentId: string, own: boolean): void {
+  const how = own
     ? "its own token"
     : "another session's token (shared config, identity from its process tree)";
   let cli = "?";
@@ -186,9 +179,12 @@ export function resolveContext(
     ...new Set(live.map((e) => e.projectId)),
   ]);
   if (byPid) {
-    if (conn) conn.pinnedAgentId = byPid.agentId;
-    noteTokenUse(db, byPid.agentId, token);
     const ownBinding = live.some((e) => e.agentId === byPid.agentId);
+    // Pinned connections returned above: this is the connection's first answer
+    if (conn) {
+      conn.pinnedAgentId = byPid.agentId;
+      noteTokenUse(db, byPid.agentId, ownBinding);
+    }
     if (!ownBinding) {
       // `ppid` comes from the caller: identity follows the tree, but access is capped at what its
       // own token grants, or a plan-mode agent could name a write-mode pid and inherit write.
