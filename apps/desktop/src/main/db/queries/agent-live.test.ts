@@ -29,7 +29,7 @@ describe("liveSiblingOf", () => {
 });
 
 describe("listSuspendedSessions", () => {
-  it("lists suspended sessions of every project, not live, archived or plainly stopped ones", () => {
+  it("lists suspended sessions of every project, not live, archived, failed, resumed or plainly stopped ones", () => {
     const db = new Database(":memory:");
     runMigrations(db);
     db.prepare(
@@ -44,6 +44,12 @@ describe("listSuspendedSessions", () => {
     add.run("gone", "p1", "stopped", null, 100, 300);
     add.run("live", "p1", "waiting_input", null, 100, null);
     add.run("ended", "p1", "stopped", null, null, null);
+    add.run("failed", "p1", "failed", null, 100, null);
+    add.run("resumed", "p1", "stopped", null, 100, null);
+    db.prepare(
+      `INSERT INTO agents (id, project_id, cli_type, status, task_description, started_at, resumed_from)
+       VALUES ('next', 'p1', 'claude-code', 'waiting_input', 't', unixepoch(), 'resumed')`,
+    ).run();
     expect(listSuspendedSessions(db)).toEqual([
       { id: "s2", projectId: "p2", alias: null, cliType: "claude-code", taskDescription: "t" },
       { id: "s1", projectId: "p1", alias: "basalt", cliType: "claude-code", taskDescription: "t" },

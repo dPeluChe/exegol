@@ -47,8 +47,8 @@ export function ProjectSessionCounts({
           lines={paused.map((a) => sessionName(a))}
           className={`${COUNT_ICON} text-yellow-600`}
         >
-          <Pause className="h-3 w-3" aria-hidden="true" />
           {shownCount(paused.length)}
+          <Pause className="h-3 w-3" aria-hidden="true" />
         </CountTip>
       )}
       {active > 0 && (
@@ -60,8 +60,8 @@ export function ProjectSessionCounts({
           ]}
           className={`${COUNT_ICON} ${working.length > 0 ? "text-success" : "text-success/50"}`}
         >
-          <Activity className="h-3 w-3" aria-hidden="true" />
           {shownCount(active)}
+          <Activity className="h-3 w-3" aria-hidden="true" />
         </CountTip>
       )}
       {open.length > 0 && (
@@ -73,8 +73,8 @@ export function ProjectSessionCounts({
           )}
           className={`${COUNT_ICON} text-text-muted`}
         >
-          <PanelsTopLeft className="h-3 w-3" aria-hidden="true" />
           {shownCount(open.length)}
+          <PanelsTopLeft className="h-3 w-3" aria-hidden="true" />
         </CountTip>
       )}
     </>
