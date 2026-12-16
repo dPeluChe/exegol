@@ -28,9 +28,8 @@ function save(): void {
  *  still crashed and not archived stay (one resumed by hand was archived) */
 export function restoreLost(db: Database.Database): void {
   store = db;
-  const saved = getJsonSetting<LostSession[]>(db, KEY, []);
   const known = new Set(lost.map((s) => s.id));
-  const left = (Array.isArray(saved) ? saved : []).filter((s) => !known.has(s.id));
+  const left = getJsonSetting<LostSession[]>(db, KEY, []).filter((s) => !known.has(s.id));
   const all = [...lost, ...left];
   const crashed = new Set(
     (
@@ -42,9 +41,9 @@ export function restoreLost(db: Database.Database): void {
     ).map((r) => r.id),
   );
   lost = all.filter((s) => crashed.has(s.id));
-  const picked = left.filter((s) => crashed.has(s.id)).length;
-  if (picked > 0)
-    logger.info(`[AutoResume] ${picked} session(s) left by the last launch: offered again`);
+  const back = left.filter((s) => crashed.has(s.id)).length;
+  if (back > 0)
+    logger.info(`[AutoResume] ${back} session(s) left by the last launch: offered again`);
   save();
 }
 
@@ -63,7 +62,6 @@ export async function takeLostOnRestart(): Promise<LostSession[]> {
 export function settleLost(ids: Iterable<string>): void {
   const done = new Set(ids);
   if (done.size === 0) return;
-  const before = lost.length;
   lost = lost.filter((s) => !done.has(s.id));
-  if (lost.length !== before) save();
+  save();
 }

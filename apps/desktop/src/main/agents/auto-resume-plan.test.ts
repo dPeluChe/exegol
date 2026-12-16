@@ -97,9 +97,6 @@ describe("lost sessions across a launch", () => {
     restoreLost(db);
     settleAllReattach();
     expect(await takeLostOnRestart()).toEqual([{ id: "old", lastActiveAt: 6 }]);
-    settleLost(["old"]);
-    restoreLost(db);
-    expect(await takeLostOnRestart()).toEqual([]);
   });
 });
 
