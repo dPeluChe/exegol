@@ -2,8 +2,8 @@ import {
   CLI_IDLE_RESTART_MINUTES,
   type CliIdleRestartMinutes,
   compactDuration,
-  IDLE_SUSPEND_DAYS,
-  type IdleSuspendDays,
+  IDLE_SUSPEND_HOURS,
+  type IdleSuspendHours,
   SESSION_MEMORY_ALERT_GB,
   type SessionMemoryAlertGb,
   type Settings,
@@ -14,9 +14,9 @@ import {
 import { useState } from "react";
 import { SECTION_HEADING, SelectRow } from "./settings-ui";
 
-const OPTIONS: [IdleSuspendDays, string][] = IDLE_SUSPEND_DAYS.map((d) => [
-  d,
-  d === 0 ? "Off" : `${d} day${d === 1 ? "" : "s"}`,
+const OPTIONS: [IdleSuspendHours, string][] = IDLE_SUSPEND_HOURS.map((h) => [
+  h,
+  h === 0 ? "Off" : compactDuration(h * 3_600_000),
 ]);
 
 const RESTART_OPTIONS: [CliIdleRestartMinutes, string][] = CLI_IDLE_RESTART_MINUTES.map((m) => [
@@ -94,7 +94,7 @@ export function SessionsSection({
 }: {
   settings: Pick<
     Settings,
-    "idleSuspendDays" | "stuckTurnAlertMinutes" | "cliIdleRestartMinutes" | "sessionMemoryAlertGb"
+    "idleSuspendHours" | "stuckTurnAlertMinutes" | "cliIdleRestartMinutes" | "sessionMemoryAlertGb"
   >;
   onChange: (updates: Partial<Settings>) => void;
 }) {
@@ -114,9 +114,9 @@ export function SessionsSection({
               </span>
             </>
           }
-          value={settings.idleSuspendDays}
+          value={settings.idleSuspendHours}
           options={OPTIONS}
-          onChange={(idleSuspendDays) => onChange({ idleSuspendDays })}
+          onChange={(idleSuspendHours) => onChange({ idleSuspendHours })}
         />
         <SelectRow
           label={

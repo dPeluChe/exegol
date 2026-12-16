@@ -9,6 +9,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Idle sessions are suspended after 12 hours by default (was 7 days), set in hours in Settings > General (Off, 6 h, 12 h, 1 to 14 days); a value chosen before carries over
+
 ### Added
 
 - Sidebar project rows: suspended sessions show a yellow pause icon, working and background sessions share one activity icon, every icon has a tooltip (the waiting-on-you and interruption icons had none), and a count of 1 shows the icon alone

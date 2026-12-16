@@ -18,8 +18,8 @@ import {
   type CliIdleRestartMinutes,
   DEFAULT_SETTINGS,
   DEFAULT_TERMINAL_FONT,
-  IDLE_SUSPEND_DAYS,
-  type IdleSuspendDays,
+  IDLE_SUSPEND_HOURS,
+  type IdleSuspendHours,
   SESSION_MEMORY_ALERT_GB,
   type SessionMemoryAlertGb,
   STUCK_TURN_MAX,
@@ -100,10 +100,12 @@ export const settingsSchema = z.object({
   worktreeJanitor: z.boolean().default(true),
   worktreeWarnGb: z.number().int().min(0).max(1000).default(DEFAULT_SETTINGS.worktreeWarnGb),
   keepBrowserCache: z.boolean().default(false),
-  idleSuspendDays: z
+  idleSuspendHours: z
     .number()
-    .refine((d): d is IdleSuspendDays => (IDLE_SUSPEND_DAYS as readonly number[]).includes(d))
-    .default(DEFAULT_SETTINGS.idleSuspendDays),
+    .refine((h): h is IdleSuspendHours => (IDLE_SUSPEND_HOURS as readonly number[]).includes(h))
+    .default(DEFAULT_SETTINGS.idleSuspendHours),
+  // Legacy, read only by idleSuspendHoursOf: an old row still parses
+  idleSuspendDays: z.number().optional(),
   cliIdleRestartMinutes: z
     .number()
     .refine((m): m is CliIdleRestartMinutes =>

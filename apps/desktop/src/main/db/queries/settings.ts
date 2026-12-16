@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type Settings } from "@exegol/shared";
+import { DEFAULT_SETTINGS, idleSuspendHoursOf, type Settings } from "@exegol/shared";
 import type Database from "libsql";
 
 export function getAppSettings(db: Database.Database): Settings {
@@ -7,7 +7,9 @@ export function getAppSettings(db: Database.Database): Settings {
       | { value: string }
       | undefined;
     // Merge with defaults so fields added after the row was written are present
-    return row ? { ...DEFAULT_SETTINGS, ...JSON.parse(row.value) } : { ...DEFAULT_SETTINGS };
+    if (!row) return { ...DEFAULT_SETTINGS };
+    const saved = JSON.parse(row.value);
+    return { ...DEFAULT_SETTINGS, ...saved, idleSuspendHours: idleSuspendHoursOf(saved) };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

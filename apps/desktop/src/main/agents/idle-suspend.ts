@@ -7,7 +7,7 @@ import {
 } from "../system/process-tree";
 import { type ProcRow, programTokens } from "../system/shell-clis";
 
-const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 /** Before this, main saw no input or output: a shell's clock never starts earlier */
 const trackingSince = Date.now();
 
@@ -30,7 +30,7 @@ export interface IdleSession {
 export interface IdleContext {
   now: number;
   /** 0 = Off */
-  days: number;
+  hours: number;
   /** Pinned in Watching or with an unread attention item (the renderer reports them) */
   exempt: ReadonlySet<string>;
   awaitingApproval: (id: string) => boolean;
@@ -81,9 +81,9 @@ export type IdleVerdict =
 
 /** null: not idle long enough (or the setting is Off), nothing to say about it */
 export function idleVerdict(s: IdleSession, ctx: IdleContext): IdleVerdict | null {
-  if (ctx.days <= 0) return null;
+  if (ctx.hours <= 0) return null;
   const idleMs = ctx.now - lastActiveAt(s, ctx);
-  if (idleMs < ctx.days * DAY_MS) return null;
+  if (idleMs < ctx.hours * HOUR_MS) return null;
   const skip = (reason: string): IdleVerdict => ({ kind: "skip", idleMs, reason });
   if (ctx.exempt.has(s.id)) return skip("watched or needs attention");
   if (s.prWatch) return skip("pr watch");

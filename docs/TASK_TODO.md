@@ -210,7 +210,7 @@ Exegol starts every agent as `zsh -ic <cli>` (`agents/shell-dialect.ts` `oneShot
 **Priority**: P2 (Antonio, 2026-12-16: analyse before deciding) | **Effort**: S per item | **Source**: measured 2026-12-16 with `footprint` (phys_footprint), 60 live sessions
 
 Measured: suspended, stopped, failed and crashed sessions hold no process (0 PTYs under the sidecar for 70 such rows). The memory sits in live sessions: 13.5 GB under the sidecar, and 17 sessions with no status change for 6 to 24 hours hold 5.3 GB of it. Idle suspend is 7 days by default, so none of them was a candidate. Per process: devin ~390 MB each, opencode ~420 MB, claude ~110 MB, Exegol's MCP bridge ~17 MB. Exegol itself: main ~450 MB, renderer ~230 MB, GPU ~310 MB, sidecar ~290 MB.
-- [ ] Decide the idle suspend default (7 days today): 12 or 24 hours would have freed ~5 GB here; resume keeps the conversation for the CLIs that support it. Perhaps per CLI by weight
+- [x] Idle suspend in hours, default 12 (Antonio, 2026-12-16: 12 hours so sessions left working at night are not all suspended). Left: a schedule (suspend only outside working hours) or a limit per CLI by weight, if 12 hours is not enough
 - [ ] Show it: Monitor > Resources (or Company) lists the live sessions idle for hours with their memory, with Suspend on each and for all
 - [ ] Processes a session leaves behind: a dev server reparented to launchd after its session ended, and opencode's shared `serve --service` (337 MB, Exegol starts opencode `--standalone`, so someone typed it). Detect processes with ppid 1 whose folder is in a project and offer to stop them; never stop by pattern
 - [ ] Watch growth: read each CLI's memory against its session age, to tell a leak from a large conversation

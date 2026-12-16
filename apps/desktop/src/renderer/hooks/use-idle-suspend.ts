@@ -1,3 +1,4 @@
+import { compactDuration } from "@exegol/shared";
 import { markSuspended } from "../lib/session-quiet";
 import { trpcMutate } from "../lib/trpc-client";
 import { jumpToAgent, showProject, useAgentStore } from "../stores/agents";
@@ -17,7 +18,7 @@ export interface IdleSuspendedSession {
 
 export type IdleSuspendEvent =
   | { type: "suspending"; agentId: string }
-  | { type: "done"; days: number; sessions: IdleSuspendedSession[]; failed: string[] };
+  | { type: "done"; hours: number; sessions: IdleSuspendedSession[]; failed: string[] };
 
 const SYNC_DELAY_MS = 1_000;
 const LINKS = 5;
@@ -50,13 +51,13 @@ export const sessionLabel = (s: IdleSuspendedSession) =>
 const go = (s: IdleSuspendedSession) =>
   s.action === "closed" ? showProject(s.projectId) : jumpToAgent(s.agentId, s.projectId);
 
-function showDone({ days, sessions, failed }: Extract<IdleSuspendEvent, { type: "done" }>) {
+function showDone({ hours, sessions, failed }: Extract<IdleSuspendEvent, { type: "done" }>) {
   for (const id of failed) markSuspended(id, false);
   if (sessions.length === 0) return;
   const more = sessions.length - LINKS;
   useToastStore.getState().addToast({
     type: "info",
-    title: `${idleSuspendTitle(sessions)} (${days}+ day${days === 1 ? "" : "s"})`,
+    title: `${idleSuspendTitle(sessions)} (${compactDuration(hours * 3_600_000)}+)`,
     body: more > 0 ? `+${more} more` : undefined,
     durationMs: 30_000,
     links: sessions.slice(0, LINKS).map((s) => ({
