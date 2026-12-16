@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { ALL_THREADS } from "../lib/colab-channels";
+import type { ProjectsFilter } from "../lib/project-filter";
 import type { WorkspaceSection } from "../lib/workspace-sections";
 
 /** "dashboard" is the cross-project view: no project is selected while it shows. */
@@ -93,6 +94,9 @@ interface AppStore {
   /** Sidebar Projects order: by Cmd+n, then live, then name; or the order dragged by hand */
   projectsOrder: "auto" | "manual";
   setProjectsOrder: (order: "auto" | "manual") => void;
+  /** Sidebar Projects filter (lib/project-filter.ts) */
+  projectsFilter: ProjectsFilter;
+  setProjectsFilter: (filter: ProjectsFilter) => void;
 
   /** The sidebar's view: live agents, projects or the Needs attention list */
   sidebarView: SidebarView;
@@ -239,6 +243,8 @@ export const useAppStore = create<AppStore>()(
 
       projectsOrder: "auto",
       setProjectsOrder: (order) => set({ projectsOrder: order }),
+      projectsFilter: "all",
+      setProjectsFilter: (filter) => set({ projectsFilter: filter }),
 
       sidebarView: "agents",
       setSidebarView: (view) => set({ sidebarView: view }),
@@ -319,6 +325,7 @@ export const useAppStore = create<AppStore>()(
         sidebarView: state.sidebarView,
         sidebarActiveOnly: state.sidebarActiveOnly,
         projectsOrder: state.projectsOrder,
+        projectsFilter: state.projectsFilter,
         claudePlanUsage: state.claudePlanUsage,
         companySeenAt: state.companySeenAt,
         dashboardMode: state.dashboardMode,
