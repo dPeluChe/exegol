@@ -30,6 +30,8 @@ interface SpawnAgentModalProps {
   initialAccessMode?: AgentAccessMode;
   /** Start in this branch's worktree (an ended session's place, reused) */
   initialBranch?: string | null;
+  /** Pre-fill the Name field (an ended session's, so the new one keeps it) */
+  initialName?: string | null;
   /** Start in this folder of the project (a launcher's subfolder) */
   folder?: string;
   /** After the new agent took its pane */
@@ -46,6 +48,7 @@ export function SpawnAgentModal({
   initialSession = null,
   initialAccessMode = "write",
   initialBranch,
+  initialName,
   folder,
   onSpawned,
 }: SpawnAgentModalProps) {
@@ -60,6 +63,7 @@ export function SpawnAgentModal({
     initialSession,
     initialAccessMode,
     initialBranch,
+    initialName,
     folder,
   });
   const { spawning, spawn } = useSpawnAgent({ projectId, targetPaneId, onClose, onSpawned });
