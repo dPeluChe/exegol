@@ -53,6 +53,8 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T213 Company: `deskFacts` dirty by event instead of git, lsof and ps every 60 s; transcript parsing
   off the main thread; cap the chat history in the renderer (M-L, profile first)
 - T185.8 replay of visible panes (up to 8 MB, ~285 ms each) or renderer-acked flow control (M-L)
+- T252 Exegol's MCP over HTTP: review again with real memory, try per CLI, then decide (Antonio, 2026-12-16: important)
+- T253 stdio MCP servers through npx: measure the start time, show them, Doctor offers the cheaper form
 - Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
 
 **D. From the gentle-shell-gpui review** (Antonio, 2026-12-07, in this order; `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`)
@@ -193,6 +195,34 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 ---
 
 ## Active Backlog
+
+### T252: Exegol's MCP over Streamable HTTP, review again with real memory `added: 2026-12-16`
+**Priority**: P1 to review (Antonio, 2026-12-16) | **Effort**: review S, build M-L | **Source**: T227 option A, `RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md`
+
+Every session starts its own stdio bridge to Exegol's MCP socket. Measured 2026-12-16 with `footprint`: 52 bridges at about 17 MB each, ~0.9 GB of real memory, plus one process start per session. Serving MCP over Streamable HTTP from main would start nothing per session. T227 advised against it on 2026-11-12 (650 MB of ~16 GB RSS then); real memory now puts the whole fleet near 11 GB, so the share is larger than that note said.
+- [ ] Review the costs T227 option A lists, with today's numbers: a loopback port reachable by local users and web pages (`Origin` and `Host` checks, 127.0.0.1 only, token as the only gate), a fixed port or configs rewritten at each start, Claude Code giving up on a remote server after 5 retries (an app restart or update longer than that leaves sessions without Exegol's tools), no "app not running" answer while Exegol is closed, and a second transport to keep in step with the socket one
+- [ ] Try it live per CLI before deciding: Claude Code (`type: http`, `headers` with `${VAR}`), Codex (`url`, `bearer_token_env_var`), Gemini (`httpUrl`, `headers`), OpenCode (`type: remote`), Devin and agy (not verified). Sessions that share a token per folder need a per-session header to move
+- [ ] Measure: memory and start time saved at 50 sessions, and how long a session takes to get its tools back after an app restart
+- [ ] Decide: HTTP for the CLIs that pass the test with the bridge kept for the rest, a lighter bridge (T227 B, T166 thin pipe) or keep it as is
+
+### T253: Stdio MCP servers started through npx `added: 2026-12-16`
+**Priority**: P2 (Antonio, 2026-12-16: start time and load) | **Effort**: S-M | **Source**: MCP survey 2026-12-16
+
+A server in a CLI's config launched as `npx -y <pkg>@latest` costs every session an extra `npm exec` process (130 to 375 MB measured) beside the server, plus a registry lookup at each start, so a restart of 50 sessions resolves the same package 50 times. On 2026-12-16 one remote endpoint in place of a local context7 removed ~1.7 GB. These are the person's settings: Exegol informs and offers, it never edits them by itself.
+- [ ] Measure: start time of a session with and without an npx server, cold and warm npm cache, and with `@latest` against a pinned version
+- [ ] Monitor > Resources (Processes by session): name the npx-launched servers and their `npm exec` wrapper, with the memory both take across all sessions
+- [ ] Doctor: list the stdio servers each CLI config starts through npx or `@latest`, and the cheaper form when one is known (remote URL, pinned or global install)
+- [ ] A one-click change only with the person's consent and a backup of the file, never for a config Exegol does not own
+
+### T254: Ideas from Kanvas (task board for a person and their agents) `added: 2026-12-16`
+**Priority**: P3 (Antonio, 2026-12-16: low for now) | **Effort**: M per idea | **Source**: github.com/XMihura/Kanvas (MIT, read 2026-12-16; ideas only, its code is Python and plain JS)
+
+Kanvas keeps a board per project where agents propose and start tasks through a CLI and the person approves and reviews them. Exegol already goes further on live status, messaging and spawning; these are the parts it lacks.
+- [ ] Agents propose tasks and the person approves them; finishing takes a summary, which builds a review queue (Tasks, Inbox to review)
+- [ ] A dependency graph for Tasks: blocked derived from unfinished dependencies, cycle checks, a "ready now" set; reuse the Views canvas and camera
+- [ ] Autonomy by chain: "go without asking up to this task", the last task still reviewed, and "stop before this one" (Commander autonomy, pipelines)
+- [ ] Later: a pending question tied to its task, one review inbox across projects, batch review
+- Avoid: a JSON file per repo as the source of truth (keep the database, offer export), a localhost HTTP server with no password, and a task left "doing" by a dead session (tie it to a live session and reclaim it)
 
 ### T244: Pane toolbars in a narrow pane `added: 2026-12-08`
 
@@ -572,7 +602,7 @@ A reboot brought back 65 sessions in two minutes: no errors, but the main proces
 - D3 done (2026-11-12): Edit project > MCP. Left: verify live that a strict session leaves out plugin servers and claude.ai connectors, and whether other CLIs can take a list
 - D4 done (2026-11-12): Processes by session in Monitor > Resources. Left: see it live with real MCP servers named
 - B (parked): a native bridge, shared with the claim guard
-- A (not recommended): Streamable HTTP on loopback in place of the bridge
+- A (not recommended): Streamable HTTP on loopback in place of the bridge; reopened as T252 (2026-12-16)
 
 ### T247 — Performance review phase 2 `added: 2026-12-09`
 **Priority**: P3 | **Effort**: M per item | **Source**: exegolneondev's performance review (phase 1 shipped in #673)
