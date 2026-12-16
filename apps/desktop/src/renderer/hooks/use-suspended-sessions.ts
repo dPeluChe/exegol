@@ -19,12 +19,16 @@ export function useSuspendedSessions(): Map<string, SuspendedSession[]> {
   const { data } = useQuery({
     queryKey: SUSPENDED_SESSIONS_KEY,
     queryFn: () => trpcInvoke<SuspendedSession[]>("agents.listSuspended"),
-    refetchInterval: 30_000,
+    // Fallback only: a stop and a resume invalidate it at once
+    refetchInterval: 120_000,
   });
   return useMemo(() => {
     const byProject = new Map<string, SuspendedSession[]>();
-    for (const s of data ?? [])
-      byProject.set(s.projectId, [...(byProject.get(s.projectId) ?? []), s]);
+    for (const s of data ?? []) {
+      const list = byProject.get(s.projectId);
+      if (list) list.push(s);
+      else byProject.set(s.projectId, [s]);
+    }
     return byProject;
   }, [data]);
 }

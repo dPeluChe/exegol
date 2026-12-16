@@ -21,9 +21,9 @@ import { GROUP_COLORS } from "./GroupIconColorPicker";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { ProjectItem } from "./ProjectItem";
 
-/** Reorder a subset of `all` in-place at their original slots. */
 const NONE: SuspendedSession[] = [];
 
+/** Reorder a subset of `all` in-place at their original slots. */
 function reorderWithinSection(
   all: Project[],
   sectionIds: Set<string>,

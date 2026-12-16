@@ -1,6 +1,7 @@
 import type { AgentCliType, AgentStatus } from "@exegol/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { MCP_STATUS_KEY } from "../hooks/use-mcp-status";
+import { SUSPENDED_SESSIONS_KEY } from "../hooks/use-suspended-sessions";
 import { notePush, perfMonitorOn } from "../lib/perf-monitor";
 import { applyRecoveredCrashes, RECOVERY_KEY } from "../lib/session-recovery";
 import { type AgentState, followUpsKey, guessesQuestion, shellClosesOn } from "./agent-state";
@@ -59,6 +60,9 @@ export function startAgentStatusPush(queryClient: QueryClient): void {
   );
   const stopStatus = window.api.onAgentStatus(
     counted("agent:status", (event) => {
+      // A suspend ends in `stopped` with suspended_at already written: the pause count rereads
+      if (event.status === "stopped")
+        queryClient.invalidateQueries({ queryKey: SUSPENDED_SESSIONS_KEY });
       const store = useAgentStore.getState();
       const existing = store.agents[event.agentId];
       if (existing) {
