@@ -46,7 +46,11 @@ async function pressureLevel(): Promise<number> {
 
 export async function checkSessionMemory(db: Database.Database, now = Date.now()): Promise<void> {
   const limitGb = getAppSettings(db).sessionMemoryAlertGb;
-  if (limitGb <= 0) alerted.clear();
+  if (limitGb <= 0) {
+    alerted.clear();
+    // Nothing could be logged this tick: skip the table read
+    if (process.platform !== "darwin" || !pressureDue(pressureWarnedAt, now)) return;
+  }
   const live = listLiveSessionProcesses(db);
   if (live.length === 0) {
     alerted.clear();
