@@ -171,7 +171,7 @@ function waitForPidFile(token: string, timeoutMs: number): Promise<PidFile> {
   });
 }
 
-/** A fresh spawn after a reboot took 6.6 s (2026-12-16): past 5 s the app ran without the sidecar */
+/** A fresh spawn after a reboot took 6.6 s (2026-12-15): past 5 s the app ran without the sidecar */
 const SIDECAR_SPAWN_TIMEOUT_MS = 20_000;
 
 /** At startup, before discovery: no pid file or a dead pid means the previous sidecar is gone

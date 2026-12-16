@@ -45,6 +45,7 @@ function resolveSubprocessPath(): string {
 export function forceKillSession(session: Session, sidecar: SidecarClient | null): void {
   if (!session.alive) return;
   session.alive = false;
+  session.killedAtQuit = true;
   flushScrollbackSync(session);
 
   if (session.mode === "sidecar") {
@@ -169,8 +170,8 @@ export function doCreateLegacy(
           }
 
           case FRAME_EXIT: {
-            // Killed by destroyAll at quit: the database is closing, the next launch sweeps the row
-            if (!session.alive) break;
+            // The next launch sweeps the row
+            if (session.killedAtQuit) break;
             // A garbled exit frame still means the process is gone
             const { exitCode, signal } = parseJson(payload.toString(), EXIT_FRAME) ?? {
               exitCode: 1,
