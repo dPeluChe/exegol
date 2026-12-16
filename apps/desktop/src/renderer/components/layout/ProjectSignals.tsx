@@ -6,10 +6,8 @@ import { sessionName } from "../../lib/agent-label";
 import { isLiveSession } from "../../lib/sidebar-views";
 import { useAgentStore } from "../../stores/agents";
 import { useNotificationPrefsStore } from "../../stores/notification-prefs";
-import { CountTip, shownCount } from "../common/CountTip";
+import { COUNT_ICON, CountTip, shownCount } from "../common/CountTip";
 import { GitHubCounts } from "../common/GitHubCounts";
-
-const ICON = "flex h-4 shrink-0 items-center gap-0.5 text-[10px]";
 
 export function ProjectSignals({ projectId }: { projectId: string }) {
   const waiting = useAgentStore(
@@ -31,15 +29,14 @@ export function ProjectSignals({ projectId }: { projectId: string }) {
   return (
     <>
       {level === "none" && (
-        <CountTip label="Interruptions off" lines={[]} className={`${ICON} text-text-muted`}>
+        <CountTip label="Interruptions off" className={`${COUNT_ICON} text-text-muted`}>
           <BellOff className="h-2.5 w-2.5" aria-hidden="true" />
         </CountTip>
       )}
       {level === "needs-me" && (
         <CountTip
           label="Interruptions: only what needs me"
-          lines={[]}
-          className={`${ICON} text-text-muted`}
+          className={`${COUNT_ICON} text-text-muted`}
         >
           <BellDot className="h-2.5 w-2.5" aria-hidden="true" />
         </CountTip>
@@ -49,7 +46,7 @@ export function ProjectSignals({ projectId }: { projectId: string }) {
         <CountTip
           label={`${waiting.length} waiting on you`}
           lines={waiting}
-          className={`${ICON} text-orange-400`}
+          className={`${COUNT_ICON} text-orange-400`}
         >
           <MessageCircleQuestion className="h-3 w-3" aria-hidden="true" />
           {shownCount(waiting.length)}

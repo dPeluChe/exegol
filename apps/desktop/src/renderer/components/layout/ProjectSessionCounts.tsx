@@ -1,12 +1,9 @@
 import { Activity, PanelsTopLeft, Pause } from "lucide-react";
 import { useBackgroundWork } from "../../hooks/use-trpc-resources";
 import { sessionName } from "../../lib/agent-label";
+import { plural } from "../../lib/plural";
 import type { AgentState } from "../../stores/agents";
-import { CountTip, shownCount } from "../common/CountTip";
-
-const COUNT = "flex h-4 shrink-0 items-center gap-0.5 text-[10px]";
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+import { COUNT_ICON, CountTip, shownCount } from "../common/CountTip";
 
 /** A project's sessions at a glance: suspended, working (in a turn or with work in the
  *  background: at its prompt with a server or job still running) and open */
@@ -42,7 +39,7 @@ export function ProjectSessionCounts({
         <CountTip
           label={plural(paused.length, "suspended session")}
           lines={paused.map((a) => sessionName(a))}
-          className={`${COUNT} text-yellow-600`}
+          className={`${COUNT_ICON} text-yellow-600`}
         >
           <Pause className="h-3 w-3" aria-hidden="true" />
           {shownCount(paused.length)}
@@ -55,7 +52,7 @@ export function ProjectSessionCounts({
             ...working.map((a) => `${sessionName(a)} (working)`),
             ...behind.map(({ a, programs }) => `${sessionName(a)}: ${programs.join(", ")}`),
           ]}
-          className={`${COUNT} ${working.length > 0 ? "text-success" : "text-success/50"}`}
+          className={`${COUNT_ICON} ${working.length > 0 ? "text-success" : "text-success/50"}`}
         >
           <Activity className="h-3 w-3" aria-hidden="true" />
           {shownCount(active)}
@@ -68,7 +65,7 @@ export function ProjectSessionCounts({
             (a) =>
               `${sessionName(a)}${a.activityLevel === "busy" ? " (working)" : background?.get(a.id)?.length ? " (background)" : ""}`,
           )}
-          className={`${COUNT} text-text-muted`}
+          className={`${COUNT_ICON} text-text-muted`}
         >
           <PanelsTopLeft className="h-3 w-3" aria-hidden="true" />
           {shownCount(open.length)}
