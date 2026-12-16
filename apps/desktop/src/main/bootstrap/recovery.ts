@@ -1,4 +1,4 @@
-import { setLostOnRestart } from "../agents/lost-sessions";
+import { addLost, restoreLost } from "../agents/lost-sessions";
 import { getAgentManager } from "../agents/manager";
 import { getDb } from "../db/client";
 import { recoverStaleAgents } from "../db/queries";
@@ -226,9 +226,10 @@ export async function runStartupRecovery(): Promise<void> {
     logger.info(
       `[Recovery] done in ${Date.now() - recoveryStarted}ms: ${recovery.alive} reattached, ${recovery.crashed} crashed${recovery.crashed > 0 ? ` (${countReasons(recovery.reasons)})` : ""}, ${orphans} orphan session(s) killed (${stages.join(", ")})`,
     );
+    restoreLost(getDb());
     // An empty sidecar lost every session at once (restart): bring them back in their panes
     if (sidecarSessionTotal === 0 && recovery.crashedIds.length > 0) {
-      setLostOnRestart(
+      addLost(
         recovery.crashedIds.map((id) => ({ id, lastActiveAt: recovery.lastActive.get(id) ?? 0 })),
       );
       logger.info(
