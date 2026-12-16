@@ -4,6 +4,8 @@ import {
   compactDuration,
   IDLE_SUSPEND_DAYS,
   type IdleSuspendDays,
+  SESSION_MEMORY_ALERT_GB,
+  type SessionMemoryAlertGb,
   type Settings,
   STUCK_TURN_MAX,
   STUCK_TURN_MIN,
@@ -20,6 +22,11 @@ const OPTIONS: [IdleSuspendDays, string][] = IDLE_SUSPEND_DAYS.map((d) => [
 const RESTART_OPTIONS: [CliIdleRestartMinutes, string][] = CLI_IDLE_RESTART_MINUTES.map((m) => [
   m,
   m === 0 ? "Off" : compactDuration(m * 60_000),
+]);
+
+const MEMORY_OPTIONS: [SessionMemoryAlertGb, string][] = SESSION_MEMORY_ALERT_GB.map((g) => [
+  g,
+  g === 0 ? "Off" : `${g} GB`,
 ]);
 
 const CUSTOM = -1;
@@ -85,7 +92,10 @@ export function SessionsSection({
   settings,
   onChange,
 }: {
-  settings: Pick<Settings, "idleSuspendDays" | "stuckTurnAlertMinutes" | "cliIdleRestartMinutes">;
+  settings: Pick<
+    Settings,
+    "idleSuspendDays" | "stuckTurnAlertMinutes" | "cliIdleRestartMinutes" | "sessionMemoryAlertGb"
+  >;
   onChange: (updates: Partial<Settings>) => void;
 }) {
   return (
@@ -129,6 +139,21 @@ export function SessionsSection({
         <StuckTurnRow
           minutes={settings.stuckTurnAlertMinutes}
           onChange={(stuckTurnAlertMinutes) => onChange({ stuckTurnAlertMinutes })}
+        />
+        <SelectRow
+          label={
+            <>
+              Alert when a session&apos;s processes use more than
+              <span className="block text-[10px] text-text-muted">
+                Everything running in its terminal (the CLI, dev servers, tests) counted together,
+                checked every minute. A desktop notification and an attention item naming the
+                program, again only if it doubles
+              </span>
+            </>
+          }
+          value={settings.sessionMemoryAlertGb}
+          options={MEMORY_OPTIONS}
+          onChange={(sessionMemoryAlertGb) => onChange({ sessionMemoryAlertGb })}
         />
       </div>
     </div>

@@ -9,6 +9,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- An alert when one session's terminal uses too much memory (8 GB by default, Settings > General > Sessions): a desktop notification and an attention item name the session and the program, before macOS runs out of memory
+
 ### Fixed
 
 - Terminals survive a single stray SIGTERM to the session host: macOS's Force Quit panel sent one and ended every session at once. It is logged; a second within 10 s still stops it
