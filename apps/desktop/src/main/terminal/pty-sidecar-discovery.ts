@@ -276,7 +276,8 @@ export async function stopSidecarProcess(client: SidecarClient | null): Promise<
   if (client) await withTimeout(client.shutdown(), 1_000, "Sidecar shutdown").catch(() => {});
   client?.disconnect();
   if (pidFile && isProcessAlive(pidFile.pid) && (await runsSidecar(pidFile.pid))) {
-    process.kill(pidFile.pid, "SIGTERM");
+    // SIGINT: a lone SIGTERM is kept while sessions live (pty-sidecar-signals)
+    process.kill(pidFile.pid, "SIGINT");
     await waitForExit(pidFile.pid);
     if (isProcessAlive(pidFile.pid)) process.kill(pidFile.pid, "SIGKILL");
   }

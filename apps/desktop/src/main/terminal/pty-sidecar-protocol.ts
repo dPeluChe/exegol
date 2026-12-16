@@ -15,7 +15,7 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
 /**
  * BUMP THIS whenever you change code the sidecar bundles (pty-sidecar-entry,
  * pty-sidecar-eviction, pty-sidecar-flusher, pty-sidecar-queries, this file,
- * pty-sidecar-lease, pty-budget, ring-buffer, terminal-modes, sidecar-log, lib/frame-reader,
+ * pty-sidecar-lease, pty-sidecar-signals, pty-budget, ring-buffer, terminal-modes, sidecar-log, lib/frame-reader,
  * lib/ipc-endpoint, lib/data-dir). The
  * sidecar is detached so it outlives both an app restart AND an app update —
  * on a version mismatch, discovery shuts the old one down and spawns a fresh
@@ -48,8 +48,11 @@ export const SIDECAR_LOG_PATH = join(EXEGOL_DIR, "logs", "sidecar.log");
  *        compatible)
  * 1.7.5: session.resize and session.kill answer for a dead or unknown session instead of leaving
  *        main to its timeout, which the health watch read as a stall (2026-12-11; compatible)
+ * 1.7.6: a lone SIGTERM with live sessions is logged and kept (macOS's Force Quit panel sent
+ *        one and ended 80 sessions); a second within 10 s, SIGINT or SIGHUP stop it
+ *        (2026-12-15; compatible: Exegol's stops use the shutdown RPC, then SIGINT)
  */
-export const SIDECAR_VERSION = "1.7.5";
+export const SIDECAR_VERSION = "1.7.6";
 /** RAISE THIS with a bump main cannot talk to (a new RPC or param, a smaller frame or ring) or a
  *  fix that must reach running sessions: any older sidecar is replaced at once, ending its PTYs.
  *  From here up one with live sessions stays until a launch finds none */
