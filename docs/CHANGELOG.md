@@ -15,6 +15,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- zsh terminals use your normal history file again: macOS's /etc/zshrc put it in Exegol's shell-integration folder, so Up arrow in an Exegol terminal never showed what you typed elsewhere. Your zsh files also see their own ZDOTDIR, and a `.zshenv` that moves ZDOTDIR (XDG setups) no longer skips Exegol's integration (no cwd tracking, and a 15 s wait before an interactive CLI started)
 - After a reboot your sessions come back again: the terminal host gets up to 20 s to start (it took 6.6 s on a cold boot, past the old 5 s, and Exegol ran without it), and sessions lost with a host that is gone are offered to auto-resume even when the new one did not come up
 - Quitting Exegol while it ran without its terminal host no longer logs crashes: sessions it stops on the way out leave their rows for the next launch
 - Terminals survive a single stray SIGTERM to the session host: macOS's Force Quit panel sent one and ended every session at once. It is logged; a second within 10 s still stops it

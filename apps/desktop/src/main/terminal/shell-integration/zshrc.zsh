@@ -6,9 +6,17 @@
 # zsh, so we shadow $? into `_exegol_ret`.
 
 {
-  _exegol_user_zdotdir="${EXEGOL_USER_ZDOTDIR:-$HOME}"
-  [ -f "$_exegol_user_zdotdir/.zshrc" ] && source "$_exegol_user_zdotdir/.zshrc"
-  unset _exegol_user_zdotdir
+  _exegol_zdotdir="$ZDOTDIR"
+  ZDOTDIR="${EXEGOL_USER_ZDOTDIR:-$HOME}"
+  # macOS /etc/zshrc sets HISTFILE=${ZDOTDIR:-$HOME}/.zsh_history before this file runs,
+  # while ZDOTDIR is still this folder: the pane would keep a history of its own
+  if [[ "$HISTFILE" == "$_exegol_zdotdir/.zsh_history" ]]; then
+    HISTFILE="$ZDOTDIR/.zsh_history"
+  fi
+  [ -f "$ZDOTDIR/.zshrc" ] && source "$ZDOTDIR/.zshrc"
+  export EXEGOL_USER_ZDOTDIR="$ZDOTDIR"
+  ZDOTDIR="$_exegol_zdotdir"
+  unset _exegol_zdotdir
 }
 
 if [[ -z "$__EXEGOL_HOOKS_LOADED" ]]; then
