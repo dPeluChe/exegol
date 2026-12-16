@@ -159,7 +159,12 @@ export function ProjectsSection() {
   const projects = useMemo(() => {
     if (!ordered || filter === "all") return ordered;
     const live = new Set<string>();
-    const suspended = new Set(suspendedByProject.keys());
+    const suspended = new Set<string>();
+    for (const [projectId, rows] of suspendedByProject) {
+      // A row just resumed is live in the store before the query rereads
+      const status = (id: string) => agents[id]?.status ?? "stopped";
+      if (rows.some((r) => !LIVE_STATUSES.has(status(r.id)))) suspended.add(projectId);
+    }
     for (const a of Object.values(agents)) {
       if (!LIVE_STATUSES.has(a.status)) continue;
       if (a.suspended) suspended.add(a.projectId);
@@ -236,7 +241,7 @@ export function ProjectsSection() {
         {collapseAllButton}
         <ProjectListSection
           list={projects}
-          allProjects={ordered ?? projects}
+          allProjects={ordered ?? []}
           activeProjectId={activeProjectId}
           expandedIds={expandedIds}
           agentsById={agents}
@@ -300,7 +305,7 @@ export function ProjectsSection() {
               <div className="ml-3">
                 <ProjectListSection
                   list={grouped.get(group.id) ?? []}
-                  allProjects={ordered ?? projects}
+                  allProjects={ordered ?? []}
                   activeProjectId={activeProjectId}
                   expandedIds={expandedIds}
                   agentsById={agents}
@@ -334,7 +339,7 @@ export function ProjectsSection() {
         </div>
         <ProjectListSection
           list={ungrouped}
-          allProjects={ordered ?? projects}
+          allProjects={ordered ?? []}
           activeProjectId={activeProjectId}
           expandedIds={expandedIds}
           agentsById={agents}

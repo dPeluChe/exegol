@@ -27,5 +27,7 @@ export function passesFilter(id: string, filter: ProjectsFilter, facts: ProjectF
       return facts.attention.has(id);
     case "quiet":
       return !facts.live.has(id) && !facts.suspended.has(id);
+    default:
+      return true;
   }
 }

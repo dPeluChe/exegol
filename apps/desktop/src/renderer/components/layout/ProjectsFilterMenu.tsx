@@ -1,6 +1,6 @@
 import { cn } from "@exegol/ui";
 import { Check, ListFilter } from "lucide-react";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useDismiss } from "../../hooks/use-dismiss";
 import { PROJECTS_FILTERS } from "../../lib/project-filter";
 import { useAppStore } from "../../stores/app";
@@ -10,7 +10,8 @@ export function ProjectsFilterMenu({ buttonClass }: { buttonClass: string }) {
   const setFilter = useAppStore((s) => s.setProjectsFilter);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  useDismiss(ref, open, () => setOpen(false));
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, open, close);
   const current = PROJECTS_FILTERS.find((f) => f.id === filter) ?? PROJECTS_FILTERS[0];
   const filtered = filter !== "all";
 
@@ -26,7 +27,7 @@ export function ProjectsFilterMenu({ buttonClass }: { buttonClass: string }) {
         className={cn(buttonClass, filtered && "bg-accent/15 text-accent hover:text-accent")}
       >
         <ListFilter className="h-3 w-3" />
-        {filtered && current?.label}
+        {filtered && <span className="max-w-24 truncate">{current?.label}</span>}
       </button>
       {open && (
         <div
