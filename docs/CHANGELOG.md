@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Sidebar project rows: suspended sessions show a yellow pause icon, working and background sessions share one activity icon, every icon has a tooltip (the waiting-on-you and interruption icons had none), and a count of 1 shows the icon alone
 - An alert when one session's terminal uses too much memory (8 GB by default, Settings > General > Sessions): a desktop notification and an attention item name the session and the program, before macOS runs out of memory
 
 ### Fixed

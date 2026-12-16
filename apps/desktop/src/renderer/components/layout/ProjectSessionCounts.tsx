@@ -2,12 +2,14 @@ import { Activity, PanelsTopLeft, Pause } from "lucide-react";
 import { useBackgroundWork } from "../../hooks/use-trpc-resources";
 import { sessionName } from "../../lib/agent-label";
 import type { AgentState } from "../../stores/agents";
-import { CountTip } from "../common/CountTip";
+import { CountTip, shownCount } from "../common/CountTip";
 
 const COUNT = "flex h-4 shrink-0 items-center gap-0.5 text-[10px]";
 
-/** A project's sessions at a glance: suspended, working (in a turn), working in the background
- *  (at its prompt with a server or job still running) and open */
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** A project's sessions at a glance: suspended, working (in a turn or with work in the
+ *  background: at its prompt with a server or job still running) and open */
 export function ProjectSessionCounts({
   live,
   suspended = [],
@@ -26,49 +28,50 @@ export function ProjectSessionCounts({
     const programs = a.activityLevel === "busy" ? undefined : background?.get(a.id);
     return programs?.length ? [{ a, programs }] : [];
   });
+  const active = working.length + behind.length;
+  const activeLabel = [
+    working.length > 0 && `${working.length} working now`,
+    behind.length > 0 && `${behind.length} with work in the background`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <>
       {paused.length > 0 && (
-        <span
-          className="flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-white/5 px-1 text-[10px] text-text-muted"
-          title={`${paused.length} suspended session${paused.length === 1 ? "" : "s"}`}
-        >
-          <Pause className="h-2.5 w-2.5" />
-          {paused.length > 1 && paused.length}
-        </span>
-      )}
-      {working.length > 0 && (
         <CountTip
-          label={`${working.length} working now`}
-          lines={working.map((a) => sessionName(a))}
-          className={`${COUNT} text-success`}
+          label={plural(paused.length, "suspended session")}
+          lines={paused.map((a) => sessionName(a))}
+          className={`${COUNT} text-yellow-600`}
         >
-          <Activity className="h-3 w-3" />
-          {working.length}
+          <Pause className="h-3 w-3" aria-hidden="true" />
+          {shownCount(paused.length)}
         </CountTip>
       )}
-      {behind.length > 0 && (
+      {active > 0 && (
         <CountTip
-          label={`${behind.length} with work in the background`}
-          lines={behind.map(({ a, programs }) => `${sessionName(a)}: ${programs.join(", ")}`)}
-          className={`${COUNT} text-success/50`}
+          label={activeLabel}
+          lines={[
+            ...working.map((a) => `${sessionName(a)} (working)`),
+            ...behind.map(({ a, programs }) => `${sessionName(a)}: ${programs.join(", ")}`),
+          ]}
+          className={`${COUNT} ${working.length > 0 ? "text-success" : "text-success/50"}`}
         >
-          <Activity className="h-3 w-3" />
-          {behind.length}
+          <Activity className="h-3 w-3" aria-hidden="true" />
+          {shownCount(active)}
         </CountTip>
       )}
       {open.length > 0 && (
         <CountTip
-          label={`${open.length} open session${open.length === 1 ? "" : "s"}`}
+          label={plural(open.length, "open session")}
           lines={open.map(
             (a) =>
               `${sessionName(a)}${a.activityLevel === "busy" ? " (working)" : background?.get(a.id)?.length ? " (background)" : ""}`,
           )}
           className={`${COUNT} text-text-muted`}
         >
-          <PanelsTopLeft className="h-3 w-3" />
-          {open.length}
+          <PanelsTopLeft className="h-3 w-3" aria-hidden="true" />
+          {shownCount(open.length)}
         </CountTip>
       )}
     </>

@@ -3,6 +3,11 @@ import type { ReactNode } from "react";
 
 const MAX_LINES = 8;
 
+/** A row icon carries its number only from 2: one item is the icon alone, the tooltip says it */
+export function shownCount(n: number): number | null {
+  return n > 1 ? n : null;
+}
+
 /** A count in a row with what it counts on hover: a heading and one line per item */
 export function CountTip({
   label,
