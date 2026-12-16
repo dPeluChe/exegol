@@ -16,6 +16,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - A Codex session's Exegol token no longer shows in the process list: it travels in the session's environment instead of its command line
+- The Activity panel and the per-session memory alert read real memory on macOS (the footprint Activity Monitor shows): the agents figure summed resident size, which counts shared pages in every process and read about twice the real use
+- No more "High terminal memory usage" / "Terminal memory limit reached" warnings: terminal buffers at their cap are the normal eviction at work
 - Switching the agent in an ended pane, or starting a new session there, keeps the session's name: other agents keep reaching it by the name they know, only the CLI changes (the launch form shows it, and you can still change it)
 - After a reboot your sessions come back again: the terminal host gets up to 20 s to start (it took 6.6 s on a cold boot, past the old 5 s, and Exegol ran without it), and sessions lost with a host that is gone are offered to auto-resume even when the new one did not come up
 - Quitting Exegol while it ran without its terminal host no longer logs crashes: sessions it stops on the way out leave their rows for the next launch

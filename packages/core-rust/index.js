@@ -591,6 +591,7 @@ module.exports.listOplogSnapshots = nativeBinding.listOplogSnapshots
 module.exports.listWorktrees = nativeBinding.listWorktrees
 module.exports.locationAuthorization = nativeBinding.locationAuthorization
 module.exports.nativeVersion = nativeBinding.nativeVersion
+module.exports.physFootprints = nativeBinding.physFootprints
 module.exports.prepareTurnSnapshot = nativeBinding.prepareTurnSnapshot
 module.exports.removeWorktree = nativeBinding.removeWorktree
 module.exports.restoreOplogSnapshot = nativeBinding.restoreOplogSnapshot

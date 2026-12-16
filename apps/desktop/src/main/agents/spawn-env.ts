@@ -12,6 +12,7 @@ import {
 import type Database from "libsql";
 import { getDb } from "../db/client";
 import { createOplogEntry, getAgent, insertActivity, isAgentQuiet, stopAgent } from "../db/queries";
+import { coreRust } from "../lib/core-rust";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { resolveClaimGuardPath } from "../mcp/exegol-mcp-config";
@@ -295,36 +296,7 @@ export function buildClaudeCodeHooksFile(
   }
 }
 
-// ─── Rust native module (git2 worktree ops) ──────────────────────────────
-//
-// Resolution order:
-// 1. Normal require (dev mode + any classic node_modules install).
-// 2. `process.resourcesPath/core-rust` — packaged app via electron-builder's
-//    extraResources. This is where we land in production because
-//    @exegol/core-rust is a bun workspace symlink that lives at the repo
-//    root's node_modules and electron-builder doesn't resolve it through
-//    the usual apps/desktop node_modules collection.
-
-export let coreRust: typeof import("@exegol/core-rust") | null = null;
-try {
-  coreRust = require("@exegol/core-rust");
-} catch {
-  try {
-    const electron = require("electron") as { app?: { isPackaged?: boolean } } | undefined;
-    if (electron?.app?.isPackaged && process.resourcesPath) {
-      const path = require("node:path") as typeof import("node:path");
-      const fallbackPath = path.join(process.resourcesPath, "core-rust");
-      coreRust = require(fallbackPath);
-      logger.info("[AgentManager] Loaded @exegol/core-rust from resourcesPath fallback");
-    } else {
-      throw new Error("not packaged, no fallback");
-    }
-  } catch (err) {
-    logger.warn(
-      `[AgentManager] @exegol/core-rust native module not available — worktrees + Rust git/diff disabled: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-}
+export { coreRust };
 
 // ─── PTY constants ──────────────────────────────────────────────────────
 

@@ -198,6 +198,13 @@ export interface OplogSnapshotInfo {
 }
 
 /**
+ * Physical footprint in bytes of each pid, -1 where it cannot be read (gone, another user's)
+ * or off macOS. What Activity Monitor's Memory column shows: resident size counts shared
+ * framework pages once per process, so a sum over many processes reads twice the real use
+ */
+export declare function physFootprints(pids: Array<number>): Array<number>
+
+/**
  * An in-memory tree built from the current index + worktree, not yet
  * committed. `commit_turn_snapshot` only writes it to the hidden ref chain
  * if the caller's operation actually succeeded (unmaterialized pattern).

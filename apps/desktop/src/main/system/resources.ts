@@ -5,7 +5,6 @@ import { app, BrowserWindow } from "electron";
 import { broadcast } from "../lib/event-bus";
 import { execFileAsync } from "../lib/exec-file";
 import { trackTask } from "../lib/main-stalls";
-import { getNotificationBus } from "../notifications/bus";
 import { getPtyHost } from "../terminal/pty-host";
 import {
   parsePidFile,
@@ -13,7 +12,7 @@ import {
   SIDECAR_PID_PATH,
 } from "../terminal/pty-sidecar-protocol";
 import { getDiskMetrics } from "./disk-usage";
-import { readProcessTable, readProcessUsage } from "./process-table";
+import { readFootprints, readProcessTable, readProcessUsage } from "./process-table";
 import { childrenByParent } from "./shell-clis";
 import { duBytes } from "./storage";
 
@@ -152,14 +151,6 @@ async function collectMetrics(): Promise<void> {
 
   // Push to renderer
   broadcastMetrics(cachedMetrics);
-
-  // T143: check ring buffer memory against the global cap, warn via NotificationBus
-  try {
-    const mem = await getSidecarMemoryMetrics();
-    if (mem) checkResourceThresholds(mem);
-  } catch {
-    // Sidecar unavailable — skip this cycle's check
-  }
 }
 
 /** Nobody sees metrics while every window is hidden or minimized */
@@ -189,9 +180,6 @@ async function tick(): Promise<void> {
     return;
   }
   paused = true;
-  // The ring-buffer warning is a notification: it still matters with no window shown
-  const mem = await getSidecarMemoryMetrics().catch(() => null);
-  if (mem) checkResourceThresholds(mem);
 }
 
 /** A window shown again gets fresh numbers now, not at the next tick */
@@ -351,10 +339,13 @@ async function getMemoryMetrics(): Promise<SystemMetrics["memory"]> {
 async function getProcessUsage(cores: number): Promise<ProcessUsage> {
   let exegolCpu = 0;
   let exegolMemory = 0;
-  for (const m of app.getAppMetrics()) {
+  const metrics = app.getAppMetrics();
+  const own = readFootprints(metrics.map((m) => m.pid));
+  metrics.forEach((m, i) => {
     exegolCpu += m.cpu.percentCPUUsage;
-    exegolMemory += m.memory.workingSetSize * 1024;
-  }
+    const bytes = own[i] ?? -1;
+    exegolMemory += bytes >= 0 ? bytes : m.memory.workingSetSize * 1024;
+  });
   const raw = await readFile(SIDECAR_PID_PATH, "utf-8").catch(() => null);
   const sidecarPid = parsePidFile(raw)?.pid ?? 0;
   const rows =
@@ -426,38 +417,11 @@ async function getWorktreeCount(dirPath: string): Promise<number> {
 }
 
 // ─── Sidecar Ring Buffer Memory (T143) ─────────────────────────────────────
-
-/** Resource-warning thresholds — fraction of the global ring buffer cap. */
-const WARN_THRESHOLD = 0.8;
-const ALERT_THRESHOLD = 1.0;
-let lastWarnedLevel: "none" | "warn" | "alert" = "none";
+// Reaching the global cap is the eviction's design point (sidecar.log records the trims), not a warning
 
 /** Per-session ring buffer memory usage from the sidecar (PTY count included via array length). */
 export async function getSidecarMemoryMetrics(): Promise<SessionMemoryResult | null> {
   return getPtyHost().getSidecarMemoryInfo();
-}
-
-const LEVEL_ORDER = { none: 0, warn: 1, alert: 2 } as const;
-
-function checkResourceThresholds(mem: SessionMemoryResult): void {
-  const ratio = mem.globalCapBytes > 0 ? mem.totalCapacityBytes / mem.globalCapBytes : 0;
-  const level = ratio >= ALERT_THRESHOLD ? "alert" : ratio >= WARN_THRESHOLD ? "warn" : "none";
-  // Notify only on ESCALATION: alert→warn means usage is improving — pinging
-  // the user with "high memory usage" while things get better is noise.
-  const escalated = LEVEL_ORDER[level] > LEVEL_ORDER[lastWarnedLevel];
-  lastWarnedLevel = level;
-  if (!escalated) return;
-  getNotificationBus().emit({
-    type: "resource:warning",
-    title: level === "alert" ? "Terminal memory limit reached" : "High terminal memory usage",
-    body: `${mem.sessions.length} PTY sessions using ${formatMB(mem.totalCapacityBytes)} of the ${formatMB(mem.globalCapBytes)} budget.`,
-    at: Date.now(),
-    meta: { totalCapacityBytes: mem.totalCapacityBytes, globalCapBytes: mem.globalCapBytes },
-  });
-}
-
-function formatMB(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))}MB`;
 }
 
 export async function getProjectMetrics(

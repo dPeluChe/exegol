@@ -1,3 +1,4 @@
+import { coreRust } from "../lib/core-rust";
 import { execFileAsync } from "../lib/exec-file";
 
 export interface ProcRow {
@@ -8,7 +9,8 @@ export interface ProcRow {
   tpgid?: number;
   /** Controlling terminal (`ttys003`), "??" without one. Not on Windows */
   tty?: string;
-  /** Resident memory in KB */
+  /** Memory in KB: the physical footprint on macOS (resident size counts shared framework
+   *  pages in every process, so a sum over a session read about twice the real use), else resident */
   rss?: number;
   /** ps %cpu: per core, so up to 100 x cores. Not on Windows */
   cpu?: number;
@@ -66,7 +68,31 @@ async function readTable(): Promise<ProcRow[]> {
       maxBuffer: 8 * 1024 * 1024,
     },
   );
-  return parsePsTable(stdout);
+  return withFootprints(parsePsTable(stdout));
+}
+
+/** macOS: each row's footprint replaces ps's resident size; a pid it cannot read keeps it */
+export function applyFootprints(rows: ProcRow[], footprints: readonly number[]): ProcRow[] {
+  rows.forEach((row, i) => {
+    const bytes = footprints[i] ?? -1;
+    if (bytes >= 0) row.rss = Math.round(bytes / 1024);
+  });
+  return rows;
+}
+
+/** macOS physical footprint in bytes per pid (-1 unreadable); empty elsewhere or with a native
+ *  module built before this export */
+export function readFootprints(pids: number[]): number[] {
+  if (process.platform !== "darwin" || !coreRust?.physFootprints) return [];
+  try {
+    return coreRust.physFootprints(pids);
+  } catch {
+    return [];
+  }
+}
+
+function withFootprints(rows: ProcRow[]): ProcRow[] {
+  return applyFootprints(rows, readFootprints(rows.map((r) => r.pid)));
 }
 
 /** pid, ppid, rss and %cpu of every process: no `args`, a few KB where the full table is
@@ -75,7 +101,7 @@ export async function readProcessUsage(): Promise<ProcRow[]> {
   const { stdout } = await execFileAsync("ps", ["-A", "-o", "pid=,ppid=,rss=,%cpu="], {
     timeout: 5000,
   });
-  return parsePsUsage(stdout);
+  return withFootprints(parsePsUsage(stdout));
 }
 
 export function parsePsUsage(stdout: string): ProcRow[] {

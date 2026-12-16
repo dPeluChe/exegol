@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  applyFootprints,
   createProcessTableReader,
   parsePsTable,
   parsePsUsage,
@@ -95,6 +96,14 @@ describe("a failed read", () => {
     const error = await reader().catch((err: Error) => err);
     expect(error).toMatchObject({ message: "process table: timed out" });
     expect(error).not.toHaveProperty("stdout");
+  });
+});
+
+describe("applyFootprints", () => {
+  it("a readable footprint replaces the resident size, an unreadable pid keeps it", () => {
+    const rows = parsePsUsage(" 1 0 4096 0.0\n 2 1 8192 1.0\n");
+    applyFootprints(rows, [1024 * 1024, -1]);
+    expect(rows.map((r) => r.rss)).toEqual([1024, 8192]);
   });
 });
 
