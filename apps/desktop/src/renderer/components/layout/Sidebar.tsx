@@ -6,6 +6,7 @@ import { chordBadge } from "../../lib/keymap";
 import { SIDEBAR_VIEW_META, useSidebarCounts } from "../../lib/sidebar-views";
 import { type SidebarView, useAppStore } from "../../stores/app";
 import { SegmentedTabs } from "../common/SegmentedTabs";
+import { ProjectsFilterMenu } from "./ProjectsFilterMenu";
 import { ProjectsSection } from "./ProjectsSection";
 import { SidebarFooter } from "./SidebarFooter";
 import { SidebarHeader } from "./SidebarHeader";
@@ -135,6 +136,7 @@ function ViewToolbar({ view }: { view: SidebarView }) {
       )}
       {view === "projects" && (
         <>
+          <ProjectsFilterMenu buttonClass={toolButton} />
           <button
             type="button"
             onClick={() => setProjectsOrder(projectsOrder === "auto" ? "manual" : "auto")}
