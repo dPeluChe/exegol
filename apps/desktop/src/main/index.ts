@@ -66,6 +66,7 @@ import { captureConsole } from "./system/console-capture";
 import { handleGpuProcessGone, startGpuWatch, stopGpuWatch } from "./system/gpu-watch";
 import { scheduleHousekeeping } from "./system/housekeeping";
 import { trackIpcHandlers } from "./system/ipc-tracking";
+import { startMemoryWatch } from "./system/memory-watch-sweep";
 import { backfillProjectIcons } from "./system/project-icons";
 import { anyWindowVisible, startMetricsCollector, stopMetricsCollector } from "./system/resources";
 import { profileStartupIfAsked } from "./system/startup-profile";
@@ -199,6 +200,7 @@ app.whenReady().then(async () => {
     startIdleSuspend(getDb());
     startCliIdleRestart(getDb());
     startStuckTurnSweep(getDb());
+    startMemoryWatch(getDb());
     startQuestionWatch(getDb());
     startCommanderFeed(getDb());
     startInboxNotices(getDb());

@@ -34,6 +34,9 @@ export type CliIdleRestartMinutes = (typeof CLI_IDLE_RESTART_MINUTES)[number];
 
 /** Settings > General: alert when a turn runs longer than this many minutes; 0 = Off */
 export const STUCK_TURN_PRESETS = [0, 30, 60, 120, 240] as const;
+export const SESSION_MEMORY_ALERT_GB = [0, 4, 8, 16, 32] as const;
+export type SessionMemoryAlertGb = (typeof SESSION_MEMORY_ALERT_GB)[number];
+
 export const STUCK_TURN_MIN = 5;
 export const STUCK_TURN_MAX = 7 * 24 * 60;
 
@@ -65,6 +68,8 @@ export type Settings = {
   cliIdleRestartMinutes: CliIdleRestartMinutes;
   /** T200.10: a turn running longer than this (or silent 10 min) raises an attention item; 0 = Off */
   stuckTurnAlertMinutes: number;
+  /** A session's terminal processes past this many GB resident raise an alert; 0 = Off */
+  sessionMemoryAlertGb: SessionMemoryAlertGb;
   /** T155.7: per-channel notification kill switches (NotificationMuteChannel ids) */
   mutedNotificationChannels: string[];
   /** Per project; a project left out is "all" */
@@ -106,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
   idleSuspendDays: 7,
   cliIdleRestartMinutes: 30,
   stuckTurnAlertMinutes: 0,
+  sessionMemoryAlertGb: 8,
   mutedNotificationChannels: [],
   projectInterruption: {},
   ollamaUrl: "http://localhost:11434",

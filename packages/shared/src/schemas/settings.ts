@@ -20,6 +20,8 @@ import {
   DEFAULT_TERMINAL_FONT,
   IDLE_SUSPEND_DAYS,
   type IdleSuspendDays,
+  SESSION_MEMORY_ALERT_GB,
+  type SessionMemoryAlertGb,
   STUCK_TURN_MAX,
   STUCK_TURN_MIN,
 } from "../types/settings";
@@ -113,6 +115,12 @@ export const settingsSchema = z.object({
     .int()
     .refine((m) => m === 0 || (m >= STUCK_TURN_MIN && m <= STUCK_TURN_MAX))
     .default(DEFAULT_SETTINGS.stuckTurnAlertMinutes),
+  sessionMemoryAlertGb: z
+    .number()
+    .refine((g): g is SessionMemoryAlertGb =>
+      (SESSION_MEMORY_ALERT_GB as readonly number[]).includes(g),
+    )
+    .default(DEFAULT_SETTINGS.sessionMemoryAlertGb),
   mutedNotificationChannels: z.array(z.string()).default([]),
   projectInterruption: z.record(z.string(), z.enum(INTERRUPTION_LEVELS)).default({}),
   ollamaUrl: z.string().default(DEFAULT_SETTINGS.ollamaUrl),
