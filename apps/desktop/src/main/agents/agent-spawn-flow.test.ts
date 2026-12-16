@@ -481,8 +481,8 @@ describe("buildPtyInvocation", () => {
     ).toThrow(/safety guard/);
   });
 
-  // Byte-identical to what every release wrote for codex on macOS and Linux
-  it("passes codex its per-session MCP env in POSIX single quotes", () => {
+  // ps shows argv to every local user: the token rides the env, forwarded by name
+  it("passes codex its per-session MCP env in POSIX single quotes, the token by name only", () => {
     const [agent, config] = makeAgent("codex");
     const inv = buildPtyInvocation(
       db,
@@ -494,8 +494,9 @@ describe("buildPtyInvocation", () => {
       "/tmp/p1",
     );
     expect(inv.stdinCommand).toBe(
-      `exec codex -c 'mcp_servers.exegol.env.ELECTRON_RUN_AS_NODE="1"' -c 'mcp_servers.exegol.env.EXEGOL_MCP_TOKEN="test-mcp-token"'`,
+      `exec codex -c 'mcp_servers.exegol.env.ELECTRON_RUN_AS_NODE="1"' -c 'mcp_servers.exegol.env_vars=["EXEGOL_MCP_TOKEN"]'`,
     );
+    expect(inv.stdinCommand).not.toContain("test-mcp-token");
     expect(inv.submit).toBe("\n");
   });
 
@@ -547,7 +548,7 @@ describe("buildPtyInvocation", () => {
       );
       expect(inv.args).toContain("-NoExit");
       expect(inv.stdinCommand).toBe(
-        'codex -c "mcp_servers.exegol.env.ELECTRON_RUN_AS_NODE=`"1`"" -c "mcp_servers.exegol.env.EXEGOL_MCP_TOKEN=`"test-mcp-token`""; exit $LASTEXITCODE',
+        'codex -c "mcp_servers.exegol.env.ELECTRON_RUN_AS_NODE=`"1`"" -c "mcp_servers.exegol.env_vars=[`"EXEGOL_MCP_TOKEN`"]"; exit $LASTEXITCODE',
       );
       expect(inv.submit).toBe("\r");
       expect(inv.enableMarker).toBe(true);

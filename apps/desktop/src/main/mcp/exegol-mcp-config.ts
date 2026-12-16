@@ -20,6 +20,7 @@ import { excludeFromGit } from "../lib/git-exclude";
 import { logger } from "../lib/logger";
 import { nodeLaunch } from "../system/node-launch";
 import {
+  CODEX_ENV_VARS,
   removeTokenFile,
   SESSION_TOKEN_ENV,
   TOKEN_PATH_ENV,
@@ -154,7 +155,7 @@ const CODEX_MARK_END = "# <<< exegol managed <<<";
 /**
  * codex reads only the GLOBAL `~/.codex/config.toml` — so the entry is static
  * and carries NO token: each codex agent's shim (spawned as codex's child)
- * inherits EXEGOL_MCP_TOKEN from the env Exegol set at spawn. Managed-marker
+ * gets EXEGOL_MCP_TOKEN from the env Exegol set at spawn, through `env_vars`. Managed-marker
  * block, idempotent, never touches the rest of the user's config.
  */
 function ensureCodexGlobalConfig(shimPath: string): void {
@@ -167,6 +168,7 @@ function ensureCodexGlobalConfig(shimPath: string): void {
     `command = ${JSON.stringify(command)}`,
     `args = [${args.map((a) => JSON.stringify(a)).join(", ")}]`,
     `env = { "ELECTRON_RUN_AS_NODE" = "1" }`,
+    `env_vars = ${CODEX_ENV_VARS}`,
     CODEX_MARK_END,
   ].join("\n");
   const existing = existsSync(configPath) ? readFileSync(configPath, "utf-8") : "";
