@@ -50,7 +50,6 @@ import { AgentIcon, LoadingSpinner } from "../common";
 
 export type EndedAgent = EndedSource & {
   status: AgentStatus;
-  alias?: string | null;
   currentStep?: string | null;
   suspended?: boolean;
   suspendedAt?: number | null;
@@ -306,6 +305,7 @@ function LauncherBody({
           initialCliType={switchTo.id}
           initialAccessMode={agent.accessMode ?? "write"}
           initialBranch={agent.branchName}
+          initialName={agent.alias}
           folder={
             !agent.branchName && folder && folderLabel(folder, project?.path) ? folder : undefined
           }

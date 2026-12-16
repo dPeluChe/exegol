@@ -45,6 +45,8 @@ interface SpawnFormInit {
   initialSession: SessionChoice;
   initialAccessMode: AgentAccessMode;
   initialBranch?: string | null;
+  /** The Name field's start: an ended session's, kept by the one that takes its pane */
+  initialName?: string | null;
   /** The launcher's folder when not the project root: the agent starts there, never a worktree */
   folder?: string;
 }
@@ -65,6 +67,7 @@ export function useSpawnForm({
   initialSession,
   initialAccessMode,
   initialBranch,
+  initialName,
   folder,
 }: SpawnFormInit) {
   const [task, setTask] = useState(initialTask ?? "");
@@ -91,7 +94,7 @@ export function useSpawnForm({
   const [localSessionId, setLocalSessionId] = useState<string | null>(null);
   const [model, setModel] = useState("");
   const [modelRoles, setModelRoles] = useState<Record<string, string>>({});
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName ?? "");
 
   // None picked yet: the first enabled provider
   const providerId =

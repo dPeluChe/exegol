@@ -18,6 +18,8 @@ export interface EndedSource {
   model?: string | null;
   modelRoles?: Record<string, string> | null;
   yolo?: boolean | null;
+  /** Its name: agents address it by it, so the session in its place keeps it */
+  alias?: string | null;
 }
 
 /** The pane moved on: the ended row goes the way a pane close takes it (archived, shells deleted) */
@@ -74,6 +76,7 @@ export async function newSessionInPane(
     model: agent.model ?? undefined,
     modelRoles: agent.modelRoles ?? undefined,
     yolo: agent.yolo ?? undefined,
+    name: agent.alias ?? undefined,
   };
   // The folder the launcher started it in (T204); a worktree branch is reused instead
   const inFolder = !agent.branchName && folder;
