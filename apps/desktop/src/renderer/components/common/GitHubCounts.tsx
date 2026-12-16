@@ -1,6 +1,6 @@
 import type { GitHubOverview, GitHubRepoRef } from "@exegol/shared";
 import { CircleDot, GitPullRequest } from "lucide-react";
-import { CountTip } from "./CountTip";
+import { CountTip, shownCount } from "./CountTip";
 
 const plural = (n: number, word: string) => `${n} open ${word}${n === 1 ? "" : "s"}`;
 
@@ -34,7 +34,7 @@ export function GitHubCounts({
           className={`${TONE} ${failing > 0 ? "text-error" : "text-text-muted"}`}
         >
           <GitPullRequest className="h-2.5 w-2.5" aria-hidden="true" />
-          {prs.length}
+          {shownCount(prs.length)}
         </CountTip>
       )}
       {issues.length > 0 && (
@@ -44,7 +44,7 @@ export function GitHubCounts({
           className={`${TONE} text-text-muted`}
         >
           <CircleDot className="h-2.5 w-2.5" aria-hidden="true" />
-          {issues.length}
+          {shownCount(issues.length)}
         </CountTip>
       )}
     </>
