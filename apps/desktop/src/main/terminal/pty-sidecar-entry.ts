@@ -39,6 +39,7 @@ import {
   SIDECAR_VERSION,
 } from "./pty-sidecar-protocol";
 import { da1Replies, stripTerminalQueries } from "./pty-sidecar-queries";
+import { stopsOnSignal, TERM_CONFIRM_MS } from "./pty-sidecar-signals";
 import { RingBuffer } from "./ring-buffer";
 import { createSidecarLog, kb, scrubHome, seconds } from "./sidecar-log";
 
@@ -475,8 +476,19 @@ function stopAndExit(graceMs: number, reason: string): void {
   }, graceMs);
 }
 
+let lastTermAt: number | null = null;
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-  process.on(signal, () => stopAndExit(2000, signal));
+  process.on(signal, () => {
+    if (shuttingDown) return;
+    const live = [...sessions.values()].filter((s) => s.alive).length;
+    const now = Date.now();
+    if (stopsOnSignal(signal, live, lastTermAt, now)) return stopAndExit(2000, signal);
+    lastTermAt = now;
+    log(
+      `${signal} with ${live} live session(s): kept running; a second within ${TERM_CONFIRM_MS / 1000} s stops it`,
+      true,
+    );
+  });
 }
 
 process.on("uncaughtException", (err) => {

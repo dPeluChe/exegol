@@ -18,7 +18,7 @@
     "clean": "turbo run clean && rm -rf node_modules .turbo",
     "clean:build": "cd apps/desktop && bun run clean:build",
     "clean:dev": "bun run kill:sidecar && rm -rf .turbo apps/desktop/dist apps/desktop/out coverage && (cd packages/core-rust && cargo clean) && git worktree prune",
-    "kill:sidecar": "pkill -f pty-sidecar-entry.js || true",
+    "kill:sidecar": "pkill -INT -f pty-sidecar-entry.js || true",
     "typecheck": "turbo run typecheck",
     "test": "cd apps/desktop && vitest run",
     "posttest": "cd apps/desktop && bun scripts/clean-build.ts --apply --tmp-only",
