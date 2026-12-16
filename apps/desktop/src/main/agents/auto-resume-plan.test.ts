@@ -13,7 +13,13 @@ import {
   NO_PANE_STEP,
   planLostResume,
 } from "./auto-resume-plan";
-import { addLost, restoreLost, settleLost, takeLostOnRestart } from "./lost-sessions";
+import {
+  addLost,
+  forgetLostInMemory,
+  restoreLost,
+  settleLost,
+  takeLostOnRestart,
+} from "./lost-sessions";
 
 const DAY = 86_400_000;
 
@@ -94,6 +100,7 @@ describe("lost sessions across a launch", () => {
     // Resumed by hand before the quit: its row was archived
     db.prepare("UPDATE agents SET archived_at = 1 WHERE id = 'nopane'").run();
 
+    forgetLostInMemory();
     restoreLost(db);
     settleAllReattach();
     expect(await takeLostOnRestart()).toEqual([{ id: "old", lastActiveAt: 6 }]);

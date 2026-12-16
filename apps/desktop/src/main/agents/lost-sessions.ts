@@ -24,13 +24,25 @@ function save(): void {
   }
 }
 
+export function bindLostStore(db: Database.Database): void {
+  store = db;
+}
+
 /** Startup, after the crash sweep: adds the ones an earlier launch left unsettled. Only rows
  *  still crashed and not archived stay (one resumed by hand was archived) */
 export function restoreLost(db: Database.Database): void {
   store = db;
+  const saved = getJsonSetting<unknown>(db, KEY, []);
   const known = new Set(lost.map((s) => s.id));
-  const left = getJsonSetting<LostSession[]>(db, KEY, []).filter((s) => !known.has(s.id));
+  const left = (Array.isArray(saved) ? (saved as LostSession[]) : []).filter(
+    (s) => !known.has(s.id),
+  );
   const all = [...lost, ...left];
+  if (all.length === 0) {
+    if (Array.isArray(saved) && saved.length === 0) return;
+    save();
+    return;
+  }
   const crashed = new Set(
     (
       db
@@ -61,7 +73,12 @@ export async function takeLostOnRestart(): Promise<LostSession[]> {
 
 export function settleLost(ids: Iterable<string>): void {
   const done = new Set(ids);
-  if (done.size === 0) return;
+  const before = lost.length;
   lost = lost.filter((s) => !done.has(s.id));
-  save();
+  if (lost.length !== before) save();
+}
+
+/** Tests only: a new launch starts with nothing in memory */
+export function forgetLostInMemory(): void {
+  lost = [];
 }
