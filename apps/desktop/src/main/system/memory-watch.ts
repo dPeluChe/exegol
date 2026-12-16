@@ -33,7 +33,11 @@ export function memoryAlerts(
 export const formatGb = (kb: number) => `${(kb / GB_KB).toFixed(1)} GB`;
 
 /** The heaviest program in the session's terminal: a name only, never a command line */
-export const heaviestProgram = (s: SessionProcesses) => s.groups[0]?.name ?? s.cliType;
+export function heaviestProgram(s: SessionProcesses): string {
+  const name = s.groups[0]?.name ?? "";
+  // Logged: anything that could be a flag or a value is left out
+  return /^[\w .@/-]+$/.test(name) && !name.startsWith("-") ? name : s.cliType;
+}
 
 export const describeSession = (s: SessionProcesses) =>
   `${s.agentId} ${s.cliType}: ${heaviestProgram(s)} ${formatGb(s.rssKb)} (${s.count} procs)`;

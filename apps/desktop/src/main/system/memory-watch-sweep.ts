@@ -46,12 +46,12 @@ async function pressureLevel(): Promise<number> {
 
 export async function checkSessionMemory(db: Database.Database, now = Date.now()): Promise<void> {
   const limitGb = getAppSettings(db).sessionMemoryAlertGb;
-  if (limitGb <= 0) {
+  if (limitGb <= 0) alerted.clear();
+  const live = listLiveSessionProcesses(db);
+  if (live.length === 0) {
     alerted.clear();
     return;
   }
-  const live = listLiveSessionProcesses(db);
-  if (live.length === 0) return;
   // Under heavy pressure `ps` itself times out: the pressure line is logged without the table
   const [table, level] = await Promise.all([
     readProcessTable({ maxAgeMs: TABLE_MAX_AGE_MS }).catch(() => null),
@@ -72,7 +72,7 @@ export async function checkSessionMemory(db: Database.Database, now = Date.now()
     pressureWarnedAt = now;
     logger.warn(table ? warn : `${warn} (process table unavailable)`);
   }
-  if (!table) return;
+  if (!table || limitGb <= 0) return;
 
   const byId = new Map(live.map((l) => [l.id, l]));
   for (const alert of memoryAlerts(sessions, limitGb * GB_KB, alerted)) {
@@ -80,10 +80,11 @@ export async function checkSessionMemory(db: Database.Database, now = Date.now()
     if (!s) continue;
     logger.warn(`[MemoryWatch] ${describeSession(alert)}`);
     const title = `${displayName(s)}: ${heaviestProgram(alert)} uses ${formatGb(alert.rssKb)}`;
+    // An attention event: a project set to "needs me" still hears it, the machine is at stake
     getNotificationBus().emit({
-      type: "agent:notice",
+      type: "agent:attention",
       title,
-      body: `In ${s.projectName || "its project"}'s terminal. Stop it there before macOS runs out of memory`,
+      body: `In ${s.projectName || "its project"}'s terminal. Stop it there before the system runs out of memory`,
       agentId: alert.agentId,
       projectId: s.projectId,
       at: now,
@@ -98,10 +99,16 @@ export async function checkSessionMemory(db: Database.Database, now = Date.now()
 
 export function startMemoryWatch(db: Database.Database): void {
   if (timer) return;
+  let busy = false;
   timer = setInterval(() => {
-    trackTask("memory watch", () => checkSessionMemory(db)).catch((err) =>
-      logger.warn("[MemoryWatch] check failed:", err),
-    );
+    // Under pressure `ps` and `sysctl` stall: never two checks at once
+    if (busy) return;
+    busy = true;
+    trackTask("memory watch", () => checkSessionMemory(db))
+      .catch((err) => logger.warn("[MemoryWatch] check failed:", err))
+      .finally(() => {
+        busy = false;
+      });
   }, CHECK_MS);
   untilQuit(timer);
 }

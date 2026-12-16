@@ -8,6 +8,9 @@ export { type ProcRow, readProcessTable } from "./process-table";
 /** Interpreters whose script (the next token) names the CLI: `node .../codex` */
 const RUNTIMES = new Set(["node", "bun", "deno", "python", "python3"]);
 
+/** A runtime's flags that take the code itself: the program is then the runtime */
+const INLINE_CODE = new Set(["-c", "-e", "-p", "--eval", "--print"]);
+
 /** A program's name: Windows lists `node.exe` running `codex.js` */
 const base = (path: string) => pathBase(path).replace(/\.(exe|cmd|bat|[cm]?js)$/i, "");
 
@@ -15,8 +18,17 @@ const base = (path: string) => pathBase(path).replace(/\.(exe|cmd|bat|[cm]?js)$/
  *  is one token (`"C:\Program Files\nodejs\node.exe" ...` on Windows) */
 export function programTokens(args: string): string[] {
   const tokens = [...args.trim().matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2] ?? "");
-  const rest = RUNTIMES.has(base(tokens[0] ?? "")) ? tokens.slice(1) : tokens;
-  return [base(rest[0] ?? ""), ...rest.slice(1)];
+  const runtime = base(tokens[0] ?? "");
+  if (!RUNTIMES.has(runtime)) return [base(tokens[0] ?? ""), ...tokens.slice(1)];
+  // The runtime's own flags (`--max-old-space-size=…`, `--env-file=…`) come before the script
+  let i = 1;
+  while (tokens[i]?.startsWith("-")) {
+    if (INLINE_CODE.has(tokens[i] ?? "")) return [runtime, ...tokens.slice(1)];
+    i++;
+  }
+  return tokens[i] === undefined
+    ? [runtime, ...tokens.slice(1)]
+    : [base(tokens[i] ?? ""), ...tokens.slice(i + 1)];
 }
 
 /** `opencode upgrade`, `claude --version`: the CLI runs, but no session does */

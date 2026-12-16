@@ -17,6 +17,13 @@ describe("programTokens", () => {
       "x",
     ]);
   });
+
+  it("skips a runtime's own flags; inline code or no script names the runtime", () => {
+    expect(programTokens("node --max-old-space-size=16384 /x/app.js --y")).toEqual(["app", "--y"]);
+    expect(programTokens("node --token=abc /x/app.js")[0]).toBe("app");
+    expect(programTokens('python3 -c "SECRET=1"')[0]).toBe("python3");
+    expect(programTokens("node --inspect")[0]).toBe("node");
+  });
 });
 
 const commands = new Map([
