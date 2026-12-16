@@ -5,6 +5,8 @@ import { plural } from "../../lib/plural";
 import type { AgentState } from "../../stores/agents";
 import { COUNT_ICON, CountTip, shownCount } from "../common/CountTip";
 
+type SessionNamed = Parameters<typeof sessionName>[0];
+
 /** A project's sessions at a glance: suspended, working (in a turn or with work in the
  *  background: at its prompt with a server or job still running) and open */
 export function ProjectSessionCounts({
@@ -13,7 +15,7 @@ export function ProjectSessionCounts({
 }: {
   live: AgentState[];
   /** Suspended sessions are stopped, so they are not in `live` */
-  suspended?: AgentState[];
+  suspended?: SessionNamed[];
 }) {
   const { data: background } = useBackgroundWork();
   const paused = [...live.filter((a) => a.suspended), ...suspended];

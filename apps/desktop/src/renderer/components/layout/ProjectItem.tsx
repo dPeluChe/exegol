@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFittedMenu } from "../../hooks/use-fitted-menu";
+import type { SuspendedSession } from "../../hooks/use-suspended-sessions";
 import {
   useDeleteProject,
   useProjectIde,
@@ -125,6 +126,8 @@ interface ProjectItemProps {
   onToggle: () => void;
   onRename: (id: string, name: string) => void;
   agents: AgentState[];
+  /** Suspended sessions: stopped, so not among the live `agents` */
+  suspended: SuspendedSession[];
   /** Cmd+n to the project, as the Agents group shows it */
   shortcut?: string;
   /** Drag-and-drop index */
@@ -142,6 +145,7 @@ export function ProjectItem({
   onToggle,
   onRename,
   agents,
+  suspended,
   shortcut,
   index,
   onDragStart,
@@ -198,7 +202,6 @@ export function ProjectItem({
     setEditing(false);
   }, [editName, project.id, project.name, onRename]);
 
-  const suspended = agents.filter((a) => a.suspended && !live.includes(a));
   const counts = <ProjectSessionCounts live={live} suspended={suspended} />;
 
   return (

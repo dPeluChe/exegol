@@ -181,3 +181,24 @@ export function listLiveSessionProcesses(db: Database.Database): LiveSessionProc
     )
     .all(...LIVE_STATUSES) as LiveSessionProcess[];
 }
+
+export interface SuspendedSession {
+  id: string;
+  projectId: string;
+  alias: string | null;
+  cliType: string;
+  taskDescription: string | null;
+}
+
+/** Suspended sessions of every project (stopped, not archived): the sidebar's pause count */
+export function listSuspendedSessions(db: Database.Database): SuspendedSession[] {
+  return db
+    .prepare(
+      `SELECT id, project_id AS projectId, alias, cli_type AS cliType,
+              task_description AS taskDescription
+       FROM agents
+       WHERE suspended_at IS NOT NULL AND archived_at IS NULL AND status NOT IN (${liveIn()})
+       ORDER BY suspended_at DESC`,
+    )
+    .all(...LIVE_STATUSES) as SuspendedSession[];
+}

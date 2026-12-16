@@ -48,6 +48,7 @@
       "getWorktreePath",
       "list",
       "listActive",
+      "listSuspended",
       "listEnabledProviders",
       "listModels",
       "listParallelRuns",

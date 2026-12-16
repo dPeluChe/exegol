@@ -32,7 +32,7 @@ import {
   updateAgentStatus,
 } from "../../db/queries";
 import { archiveAgent, archiveEndedAgents } from "../../db/queries/agent-history";
-import { listCompletedSince } from "../../db/queries/agent-live";
+import { listCompletedSince, listSuspendedSessions } from "../../db/queries/agent-live";
 import {
   deleteShellRow,
   getAgentLastCwd,
@@ -75,6 +75,7 @@ export const agentRouter = router({
   /** T156: cross-project non-terminal agents (project name + group color). */
   // At once, even mid-recovery: the sidebar lists sessions while they reconnect (recoveryState)
   listActive: publicProcedure.query(({ ctx }) => listActiveAgents(ctx.db)),
+  listSuspended: publicProcedure.query(({ ctx }) => listSuspendedSessions(ctx.db)),
 
   deskFacts: publicProcedure.query(({ ctx }) => deskFacts(ctx.db)),
   doneSince: publicProcedure
