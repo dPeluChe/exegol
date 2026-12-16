@@ -12,7 +12,7 @@ import {
 import type Database from "libsql";
 import { getDb } from "../db/client";
 import { createOplogEntry, getAgent, insertActivity, isAgentQuiet, stopAgent } from "../db/queries";
-import { coreRust } from "../lib/core-rust";
+import { loadCoreRust } from "../lib/core-rust";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { resolveClaimGuardPath } from "../mcp/exegol-mcp-config";
@@ -296,7 +296,7 @@ export function buildClaudeCodeHooksFile(
   }
 }
 
-export { coreRust };
+export const coreRust = loadCoreRust();
 
 // ─── PTY constants ──────────────────────────────────────────────────────
 

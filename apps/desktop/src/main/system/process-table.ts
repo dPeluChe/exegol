@@ -1,4 +1,4 @@
-import { coreRust } from "../lib/core-rust";
+import { loadCoreRust } from "../lib/core-rust";
 import { execFileAsync } from "../lib/exec-file";
 
 export interface ProcRow {
@@ -83,9 +83,11 @@ export function applyFootprints(rows: ProcRow[], footprints: readonly number[]):
 /** macOS physical footprint in bytes per pid (-1 unreadable); empty elsewhere or with a native
  *  module built before this export */
 export function readFootprints(pids: number[]): number[] {
-  if (process.platform !== "darwin" || !coreRust?.physFootprints) return [];
+  if (process.platform !== "darwin") return [];
+  const rust = loadCoreRust();
+  if (!rust?.physFootprints) return [];
   try {
-    return coreRust.physFootprints(pids);
+    return rust.physFootprints(pids);
   } catch {
     return [];
   }
