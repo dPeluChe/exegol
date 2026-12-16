@@ -44,10 +44,12 @@ export async function checkSessionMemory(db: Database.Database, now = Date.now()
   }
   const live = listLiveSessionProcesses(db);
   if (live.length === 0) return;
-  const [rows, level] = await Promise.all([
-    readProcessTable({ maxAgeMs: TABLE_MAX_AGE_MS }),
+  // Under heavy pressure `ps` itself times out: the pressure line is logged without the table
+  const [table, level] = await Promise.all([
+    readProcessTable({ maxAgeMs: TABLE_MAX_AGE_MS }).catch(() => null),
     pressureLevel(),
   ]);
+  const rows = table ?? [];
   const index = indexProcesses(rows);
   // No MCP server names: the alert names the heaviest program, and reading each project's
   // Claude config every minute would cost more than the check
@@ -59,8 +61,9 @@ export async function checkSessionMemory(db: Database.Database, now = Date.now()
   const warn = pressureLine(level, sessions[0], pressureWarnedAt, now);
   if (warn) {
     pressureWarnedAt = now;
-    logger.warn(warn);
+    logger.warn(table ? warn : `${warn} (process table unavailable)`);
   }
+  if (!table) return;
 
   for (const alert of memoryAlerts(sessions, limitGb * GB_KB, alerted)) {
     const s = live.find((l) => l.id === alert.agentId);
