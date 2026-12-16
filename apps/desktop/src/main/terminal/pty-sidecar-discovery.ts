@@ -171,6 +171,16 @@ function waitForPidFile(token: string, timeoutMs: number): Promise<PidFile> {
   });
 }
 
+/** A fresh spawn after a reboot took 6.6 s (2026-12-16): past 5 s the app ran without the sidecar */
+const SIDECAR_SPAWN_TIMEOUT_MS = 20_000;
+
+/** At startup, before discovery: no pid file or a dead pid means the previous sidecar is gone
+ *  (reboot, kill), and every session it held with it */
+export function previousSidecarGone(): boolean {
+  const pidFile = readPidFile();
+  return !pidFile || !isProcessAlive(pidFile.pid);
+}
+
 /** A predecessor asked to shut down exits in ~0.5s; past this, stop waiting so one that will
  *  not die does not block startup. Drop with the wait once no sidecar before 1.6.0 is in use. */
 const EXIT_WAIT_MS = 3_000;
@@ -221,8 +231,9 @@ export async function ensureSidecar(
 
   const token = randomBytes(16).toString("hex");
   spawnSidecar(token);
-
-  const newPidFile = await waitForPidFile(token, SIDECAR_CONNECT_TIMEOUT_MS);
+  const spawnedAt = Date.now();
+  const newPidFile = await waitForPidFile(token, SIDECAR_SPAWN_TIMEOUT_MS);
+  const startMs = Date.now() - spawnedAt;
 
   const client = new SidecarClient();
   await client.connect(newPidFile.sock);
@@ -230,7 +241,9 @@ export async function ensureSidecar(
   if (ping.version !== SIDECAR_VERSION) {
     throw new Error(`Sidecar version mismatch: ${ping.version} !== ${SIDECAR_VERSION}`);
   }
-  discoveryLog(`spawned pid ${newPidFile.pid}`);
+  discoveryLog(
+    `spawned pid ${newPidFile.pid}${startMs > SIDECAR_CONNECT_TIMEOUT_MS ? `, started in ${(startMs / 1000).toFixed(1)}s` : ""}`,
+  );
   client.pid = newPidFile.pid;
   return client;
 }

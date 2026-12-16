@@ -169,6 +169,8 @@ export function doCreateLegacy(
           }
 
           case FRAME_EXIT: {
+            // Killed by destroyAll at quit: the database is closing, the next launch sweeps the row
+            if (!session.alive) break;
             // A garbled exit frame still means the process is gone
             const { exitCode, signal } = parseJson(payload.toString(), EXIT_FRAME) ?? {
               exitCode: 1,
