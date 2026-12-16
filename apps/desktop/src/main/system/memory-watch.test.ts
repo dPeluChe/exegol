@@ -1,6 +1,12 @@
 import type { SessionProcesses } from "@exegol/shared";
 import { describe, expect, it } from "vitest";
-import { GB_KB, memoryAlerts, PRESSURE_WARN_EVERY_MS, pressureLine } from "./memory-watch";
+import {
+  describeSession,
+  GB_KB,
+  memoryAlerts,
+  PRESSURE_WARN_EVERY_MS,
+  pressureLine,
+} from "./memory-watch";
 
 const session = (agentId: string, gb: number): SessionProcesses => ({
   agentId,
@@ -21,8 +27,8 @@ describe("memoryAlerts", () => {
   it("alerts once per crossing, again only after doubling", () => {
     const alerted = new Map<string, number>();
     expect(memoryAlerts([session("a", 4)], limit, alerted)).toEqual([]);
-    expect(memoryAlerts([session("a", 10)], limit, alerted)).toEqual([
-      { agentId: "a", program: "node", rssKb: 10 * GB_KB, count: 3 },
+    expect(memoryAlerts([session("a", 10)], limit, alerted).map(describeSession)).toEqual([
+      "a claude-code: node 10.0 GB (3 procs)",
     ]);
     expect(memoryAlerts([session("a", 15)], limit, alerted)).toEqual([]);
     expect(memoryAlerts([session("a", 20)], limit, alerted)).toHaveLength(1);

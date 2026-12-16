@@ -8,7 +8,15 @@ import { logger } from "../lib/logger";
 import { trackTask } from "../lib/main-stalls";
 import { untilQuit } from "../lib/until-quit";
 import { getNotificationBus } from "../notifications/bus";
-import { formatGb, GB_KB, memoryAlerts, pressureLine } from "./memory-watch";
+import {
+  describeSession,
+  formatGb,
+  GB_KB,
+  heaviestProgram,
+  memoryAlerts,
+  pressureDue,
+  pressureLine,
+} from "./memory-watch";
 import { readProcessTable } from "./process-table";
 import { indexProcesses } from "./process-tree";
 import { sessionProcesses } from "./session-processes";
@@ -47,32 +55,31 @@ export async function checkSessionMemory(db: Database.Database, now = Date.now()
   // Under heavy pressure `ps` itself times out: the pressure line is logged without the table
   const [table, level] = await Promise.all([
     readProcessTable({ maxAgeMs: TABLE_MAX_AGE_MS }).catch(() => null),
-    pressureLevel(),
+    pressureDue(pressureWarnedAt, now) ? pressureLevel() : 1,
   ]);
   const rows = table ?? [];
   const index = indexProcesses(rows);
   // No MCP server names: the alert names the heaviest program, and reading each project's
   // Claude config every minute would cost more than the check
-  const sessions = live
-    .map((s) => sessionProcesses(s, rows, [], index))
-    .filter((s) => s.count > 0)
-    .sort((a, b) => b.rssKb - a.rssKb);
+  const sessions = live.map((s) => sessionProcesses(s, rows, [], index)).filter((s) => s.count > 0);
+  const heaviest = sessions.reduce<(typeof sessions)[number] | undefined>(
+    (top, s) => (!top || s.rssKb > top.rssKb ? s : top),
+    undefined,
+  );
 
-  const warn = pressureLine(level, sessions[0], pressureWarnedAt, now);
+  const warn = pressureLine(level, heaviest, pressureWarnedAt, now);
   if (warn) {
     pressureWarnedAt = now;
     logger.warn(table ? warn : `${warn} (process table unavailable)`);
   }
   if (!table) return;
 
+  const byId = new Map(live.map((l) => [l.id, l]));
   for (const alert of memoryAlerts(sessions, limitGb * GB_KB, alerted)) {
-    const s = live.find((l) => l.id === alert.agentId);
+    const s = byId.get(alert.agentId);
     if (!s) continue;
-    const size = formatGb(alert.rssKb);
-    logger.warn(
-      `[MemoryWatch] ${alert.agentId} ${s.cliType}: ${alert.program} ${size} (${alert.count} procs)`,
-    );
-    const title = `${displayName(s)}: ${alert.program} uses ${size}`;
+    logger.warn(`[MemoryWatch] ${describeSession(alert)}`);
+    const title = `${displayName(s)}: ${heaviestProgram(alert)} uses ${formatGb(alert.rssKb)}`;
     getNotificationBus().emit({
       type: "agent:notice",
       title,
