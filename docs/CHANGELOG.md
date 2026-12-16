@@ -15,6 +15,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- After a reboot your sessions come back again: the terminal host gets up to 20 s to start (it took 6.6 s on a cold boot, past the old 5 s, and Exegol ran without it), and sessions lost with a host that is gone are offered to auto-resume even when the new one did not come up
+- Quitting Exegol while it ran without its terminal host no longer logs crashes: sessions it stops on the way out leave their rows for the next launch
 - Terminals survive a single stray SIGTERM to the session host: macOS's Force Quit panel sent one and ended every session at once. It is logged; a second within 10 s still stops it
 - Sessions lost with the terminal host come back on the next launch too: quitting Exegol before auto-resume finished no longer leaves the rest for you to resume by hand
 - A CLI quit with Ctrl+C (exit 130) ends as stopped, not failed, and sends no failure notice

@@ -8,7 +8,13 @@ vi.mock("./pty-sidecar-discovery", () => ({
 
 import { SidecarLossHandler } from "./pty-host-loss";
 import type { Session } from "./pty-session-types";
-import { BURST_WINDOW_MS, exitKind, GONE_WITHOUT_NOTICE, SidecarLossTracker } from "./sidecar-loss";
+import {
+  BURST_WINDOW_MS,
+  exitKind,
+  GONE_WITHOUT_NOTICE,
+  lostAtStartup,
+  SidecarLossTracker,
+} from "./sidecar-loss";
 
 function harness() {
   const sessions = new Map<string, Session>();
@@ -125,5 +131,18 @@ describe("SidecarLossHandler", () => {
     await vi.advanceTimersByTimeAsync(400);
     expect(events).toEqual(["lost a shutdown requested (relaunch)"]);
     expect(losses).toEqual([]);
+  });
+});
+
+describe("lostAtStartup", () => {
+  it("an empty sidecar, or none after the old one died, lost the sessions", () => {
+    expect(lostAtStartup(0, true, false)).toBe(true);
+    expect(lostAtStartup(-1, false, true)).toBe(true);
+  });
+
+  it("not when the old sidecar may still hold them, or the reached one has sessions", () => {
+    expect(lostAtStartup(-1, false, false)).toBe(false);
+    expect(lostAtStartup(3, true, true)).toBe(false);
+    expect(lostAtStartup(-1, true, true)).toBe(false);
   });
 });

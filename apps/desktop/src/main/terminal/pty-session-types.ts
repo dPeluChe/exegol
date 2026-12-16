@@ -24,6 +24,8 @@ export interface Session {
   emulator: HeadlessEmulator;
   pid: number | null;
   alive: boolean;
+  /** Killed by destroyAll at quit: its exit frame runs no onExit (the database is closing) */
+  killedAtQuit?: boolean;
   callbacks: SessionCallbacks;
   scrollbackPath: string | null;
   flushTimer: ReturnType<typeof setTimeout> | null;

@@ -6,8 +6,14 @@ import { markStaleQueuedUndeliverable } from "../db/queries/messages";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { getPtyHost } from "../terminal/pty-host";
-import { ensureSidecar, isProcessAlive, waitForExit } from "../terminal/pty-sidecar-discovery";
+import {
+  ensureSidecar,
+  isProcessAlive,
+  previousSidecarGone,
+  waitForExit,
+} from "../terminal/pty-sidecar-discovery";
 import { settleAllReattach } from "../terminal/reattach-gate";
+import { lostAtStartup } from "../terminal/sidecar-loss";
 import { successorSidecar } from "../terminal/sidecar-reconnect";
 import {
   type CrashContext,
@@ -110,6 +116,7 @@ export async function runStartupRecovery(): Promise<void> {
   let sidecarConnected = false;
   /** -1: unknown (old sidecar, or none): never read as "every session was lost" */
   let sidecarSessionTotal = -1;
+  const previousGone = previousSidecarGone();
   try {
     const sidecarClient = await ensureSidecar((r) => {
       for (const id of r.liveSessionIds) replaced.add(id);
@@ -229,13 +236,17 @@ export async function runStartupRecovery(): Promise<void> {
       `[Recovery] done in ${Date.now() - recoveryStarted}ms: ${recovery.alive} reattached, ${recovery.crashed} crashed${recovery.crashed > 0 ? ` (${countReasons(recovery.reasons)})` : ""}, ${orphans} orphan session(s) killed (${stages.join(", ")})`,
     );
     restoreLost(getDb());
-    // An empty sidecar lost every session at once (restart): bring them back in their panes
-    if (sidecarSessionTotal === 0 && recovery.crashedIds.length > 0) {
+    // An empty sidecar, or none after the old one died (reboot), lost every session at once:
+    // bring them back in their panes
+    if (
+      lostAtStartup(sidecarSessionTotal, sidecarConnected, previousGone) &&
+      recovery.crashedIds.length > 0
+    ) {
       addLost(
         recovery.crashedIds.map((id) => ({ id, lastActiveAt: recovery.lastActive.get(id) ?? 0 })),
       );
       logger.info(
-        `[Startup] ${recovery.crashedIds.length} session(s) lost with the sidecar: offered for auto-resume`,
+        `[Startup] ${recovery.crashedIds.length} session(s) lost with the sidecar${sidecarConnected ? "" : " (none came up)"}: offered for auto-resume`,
       );
     }
 
