@@ -29,6 +29,7 @@ import { useLatest } from "./use-latest";
 import { mcpStateOf, onMcpStatusChange } from "./use-mcp-status";
 import { useMountEffect } from "./use-mount-effect";
 import { enabledProvidersQuery, isLaunchable, useEnabledProviders } from "./use-providers";
+import { SUSPENDED_SESSIONS_KEY } from "./use-suspended-sessions";
 import { useSpawnAgent } from "./use-trpc";
 
 /** CLI types that can resume a session here: the provider supports it and its CLI is installed
@@ -176,9 +177,9 @@ export function resumeSessionInto(
     useWatchStore.getState().replaceAgent(agent.id, newAgent.id);
     const agents = useAgentStore.getState();
     agents.removeAgent(agent.id);
-    trpcMutate(options.keepOld ? "agents.archive" : "agents.delete", { id: agent.id }).catch(
-      () => {},
-    );
+    trpcMutate(options.keepOld ? "agents.archive" : "agents.delete", { id: agent.id })
+      .then(() => queryClient.invalidateQueries({ queryKey: SUSPENDED_SESSIONS_KEY }))
+      .catch(() => {});
     agents.addAgent(toAgentState(newAgent, { activityLevel: "busy" }));
     useTerminalStore.getState().createTerminal(newAgent.id);
     if (pane) setPaneAgent(agent.projectId, pane, newAgent.id);

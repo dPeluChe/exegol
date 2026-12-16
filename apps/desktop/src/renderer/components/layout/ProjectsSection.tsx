@@ -2,6 +2,7 @@ import { LIVE_STATUSES, type Project } from "@exegol/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronsDownUp, FolderPlus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { type SuspendedSession, useSuspendedSessions } from "../../hooks/use-suspended-sessions";
 import {
   useCreateProjectGroup,
   useProjectGroups,
@@ -19,6 +20,8 @@ import { useWatchStore } from "../../stores/watch";
 import { GROUP_COLORS } from "./GroupIconColorPicker";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { ProjectItem } from "./ProjectItem";
+
+const NONE: SuspendedSession[] = [];
 
 /** Reorder a subset of `all` in-place at their original slots. */
 function reorderWithinSection(
@@ -63,6 +66,7 @@ function ProjectListSection({
   const queryClient = useQueryClient();
   // The dashboard spans every project: none is "selected" while it shows
   const onDashboard = useAppStore((s) => s.activeView === "dashboard");
+  const suspendedByProject = useSuspendedSessions();
   const dragIndexRef = useRef<number | null>(null);
   const ids = new Set(list.map((p) => p.id));
 
@@ -106,6 +110,7 @@ function ProjectListSection({
             // not the project tree (verify 2026-08-11: 4 shown, 2 real).
             (a) => a.projectId === project.id && LIVE_STATUSES.has(a.status),
           )}
+          suspended={suspendedByProject.get(project.id) ?? NONE}
           shortcut={shortcutLabel(shortcuts.get(project.id)) ?? undefined}
           index={index}
           onDragStart={handleDragStart}

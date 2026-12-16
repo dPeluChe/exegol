@@ -53,6 +53,7 @@
       "listParallelRuns",
       "listProviders",
       "listResumable",
+      "listSuspended",
       "mainSessions",
       "mcpStatus",
       "preflight",

@@ -1,10 +1,12 @@
 import { compactDuration } from "@exegol/shared";
+import { queryClient } from "../lib/query-client";
 import { markSuspended } from "../lib/session-quiet";
 import { trpcMutate } from "../lib/trpc-client";
 import { jumpToAgent, showProject, useAgentStore } from "../stores/agents";
 import { useToastStore } from "../stores/toasts";
 import { useWatchStore } from "../stores/watch";
 import { useMountEffect } from "./use-mount-effect";
+import { SUSPENDED_SESSIONS_KEY } from "./use-suspended-sessions";
 
 export interface IdleSuspendedSession {
   agentId: string;
@@ -53,6 +55,7 @@ const go = (s: IdleSuspendedSession) =>
 
 function showDone({ hours, sessions, failed }: Extract<IdleSuspendEvent, { type: "done" }>) {
   for (const id of failed) markSuspended(id, false);
+  queryClient.invalidateQueries({ queryKey: SUSPENDED_SESSIONS_KEY });
   if (sessions.length === 0) return;
   const more = sessions.length - LINKS;
   useToastStore.getState().addToast({

@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "libsql";
 import { afterAll, describe, expect, it } from "vitest";
-import { liveSiblingOf } from "./agent-live";
+import { runMigrations } from "../migrations";
+import { listSuspendedSessions, liveSiblingOf } from "./agent-live";
 
 const root = mkdtempSync(join(tmpdir(), "exegol-live-"));
 const sub = join(root, "sub");
@@ -23,5 +25,28 @@ describe("liveSiblingOf", () => {
 
   it("does not count an agent at the root for a subfolder", () => {
     expect(liveSiblingOf([{ id: "b", cwd: root }], sub, "self")).toBeNull();
+  });
+});
+
+describe("listSuspendedSessions", () => {
+  it("lists suspended sessions of every project, not live, archived or plainly stopped ones", () => {
+    const db = new Database(":memory:");
+    runMigrations(db);
+    db.prepare(
+      "INSERT INTO projects (id, name, path) VALUES ('p1', 'One', '/a'), ('p2', 'Two', '/b')",
+    ).run();
+    const add = db.prepare(
+      `INSERT INTO agents (id, project_id, cli_type, status, task_description, alias, started_at,
+        suspended_at, archived_at) VALUES (?, ?, 'claude-code', ?, 't', ?, unixepoch(), ?, ?)`,
+    );
+    add.run("s1", "p1", "stopped", "basalt", 100, null);
+    add.run("s2", "p2", "stopped", null, 200, null);
+    add.run("gone", "p1", "stopped", null, 100, 300);
+    add.run("live", "p1", "waiting_input", null, 100, null);
+    add.run("ended", "p1", "stopped", null, null, null);
+    expect(listSuspendedSessions(db)).toEqual([
+      { id: "s2", projectId: "p2", alias: null, cliType: "claude-code", taskDescription: "t" },
+      { id: "s1", projectId: "p1", alias: "basalt", cliType: "claude-code", taskDescription: "t" },
+    ]);
   });
 });

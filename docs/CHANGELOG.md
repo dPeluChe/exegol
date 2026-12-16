@@ -20,6 +20,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The sidebar pause icon now shows suspended sessions of every project; before, a suspended (stopped) session never reached the project row
+
 - A Codex session's Exegol token no longer shows in the process list: it travels in the session's environment instead of its command line
 - The Activity panel and the per-session memory alert read real memory on macOS (the footprint Activity Monitor shows): the agents figure summed resident size, which counts shared pages in every process and read about twice the real use
 - No more "High terminal memory usage" / "Terminal memory limit reached" warnings: terminal buffers at their cap are the normal eviction at work
