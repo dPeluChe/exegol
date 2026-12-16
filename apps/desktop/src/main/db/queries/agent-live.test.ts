@@ -45,6 +45,8 @@ describe("listSuspendedSessions", () => {
     add.run("live", "p1", "waiting_input", null, 100, null);
     add.run("ended", "p1", "stopped", null, null, null);
     add.run("failed", "p1", "failed", null, 100, null);
+    add.run("crashed", "p1", "crashed", null, 100, null);
+    add.run("completed", "p1", "completed", null, 100, null);
     add.run("resumed", "p1", "stopped", null, 100, null);
     db.prepare(
       `INSERT INTO agents (id, project_id, cli_type, status, task_description, started_at, resumed_from)
