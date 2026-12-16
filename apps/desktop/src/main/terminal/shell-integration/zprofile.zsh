@@ -2,8 +2,11 @@
 #
 # See zshenv.zsh for the rationale on the trailing `:`.
 {
-  _exegol_user_zdotdir="${EXEGOL_USER_ZDOTDIR:-$HOME}"
-  [ -f "$_exegol_user_zdotdir/.zprofile" ] && source "$_exegol_user_zdotdir/.zprofile"
-  unset _exegol_user_zdotdir
+  _exegol_zdotdir="$ZDOTDIR"
+  ZDOTDIR="${EXEGOL_USER_ZDOTDIR:-$HOME}"
+  [ -f "$ZDOTDIR/.zprofile" ] && source "$ZDOTDIR/.zprofile"
+  export EXEGOL_USER_ZDOTDIR="$ZDOTDIR"
+  ZDOTDIR="$_exegol_zdotdir"
+  unset _exegol_zdotdir
 }
 :
