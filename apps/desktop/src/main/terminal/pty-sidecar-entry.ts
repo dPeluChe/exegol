@@ -479,6 +479,7 @@ function stopAndExit(graceMs: number, reason: string): void {
 let lastTermAt: number | null = null;
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
   process.on(signal, () => {
+    if (shuttingDown) return;
     const live = [...sessions.values()].filter((s) => s.alive).length;
     const now = Date.now();
     if (stopsOnSignal(signal, live, lastTermAt, now)) return stopAndExit(2000, signal);

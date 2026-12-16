@@ -277,9 +277,14 @@ export async function stopSidecarProcess(client: SidecarClient | null): Promise<
   client?.disconnect();
   if (pidFile && isProcessAlive(pidFile.pid) && (await runsSidecar(pidFile.pid))) {
     // SIGINT: a lone SIGTERM is kept while sessions live (pty-sidecar-signals)
-    process.kill(pidFile.pid, "SIGINT");
-    await waitForExit(pidFile.pid);
-    if (isProcessAlive(pidFile.pid)) process.kill(pidFile.pid, "SIGKILL");
+    // It may finish its shutdown meanwhile: ESRCH then is the outcome wanted
+    try {
+      process.kill(pidFile.pid, "SIGINT");
+      await waitForExit(pidFile.pid);
+      if (isProcessAlive(pidFile.pid)) process.kill(pidFile.pid, "SIGKILL");
+    } catch {
+      /* gone */
+    }
   }
   try {
     unlinkSync(SIDECAR_PID_PATH);
