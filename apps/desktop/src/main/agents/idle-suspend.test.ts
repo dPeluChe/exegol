@@ -28,7 +28,7 @@ const agent = (over: Partial<IdleSession> = {}): IdleSession => ({
 
 const ctx = (over: Partial<IdleContext> = {}): IdleContext => ({
   now: NOW,
-  days: 7,
+  hours: 168,
   exempt: new Set(),
   awaitingApproval: () => false,
   questionOnScreen: () => false,
@@ -44,7 +44,7 @@ describe("idleVerdict", () => {
   });
 
   it("Off never decides anything", () => {
-    expect(idleVerdict(agent(), ctx({ days: 0 }))).toBeNull();
+    expect(idleVerdict(agent(), ctx({ hours: 0 }))).toBeNull();
   });
 
   it("a hooked CLI's clock is its turns and the person's input, persisted across a restart", () => {

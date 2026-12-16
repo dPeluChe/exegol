@@ -24,7 +24,7 @@ const session = (
 
 const ctx = (over: Partial<RestartContext> = {}): RestartContext => ({
   now: NOW,
-  days: 0,
+  hours: 0,
   minutes: 30,
   exempt: new Set(),
   awaitingApproval: () => false,

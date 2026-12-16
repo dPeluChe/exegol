@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compactDuration } from "../lib/duration";
 import { settingsSchema } from "../schemas/settings";
+import { idleSuspendHoursOf } from "./settings";
 
 describe("compactDuration", () => {
   it("shows minutes, hours with minutes and days with hours", () => {
@@ -22,5 +23,24 @@ describe("stuckTurnAlertMinutes", () => {
   it("takes 0 or 5 minutes to 7 days, whole minutes only", () => {
     expect([0, 5, 90, 10_080].map(parse)).toEqual([true, true, true, true]);
     expect([-1, 3, 10_081, 30.5].map(parse)).toEqual([false, false, false, false]);
+  });
+});
+
+describe("idleSuspendHoursOf", () => {
+  it("keeps a saved hours value", () => {
+    expect(idleSuspendHoursOf({ idleSuspendHours: 6, idleSuspendDays: 14 })).toBe(6);
+    expect(idleSuspendHoursOf({ idleSuspendHours: 0 })).toBe(0);
+  });
+
+  it("carries a chosen days value from before hours", () => {
+    expect(idleSuspendHoursOf({ idleSuspendDays: 0 })).toBe(0);
+    expect(idleSuspendHoursOf({ idleSuspendDays: 3 })).toBe(72);
+    expect(idleSuspendHoursOf({ idleSuspendDays: 14 })).toBe(336);
+  });
+
+  it("takes the 12 hour default for the old default, a missing or an unknown value", () => {
+    expect(idleSuspendHoursOf({ idleSuspendDays: 7 })).toBe(12);
+    expect(idleSuspendHoursOf({})).toBe(12);
+    expect(idleSuspendHoursOf({ idleSuspendHours: 5, idleSuspendDays: 2 })).toBe(12);
   });
 });

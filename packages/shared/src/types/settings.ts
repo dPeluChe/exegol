@@ -23,9 +23,26 @@ export type StatusBarWidgetSetting = {
   mode?: "percent" | "values";
 };
 
-/** Settings > General: suspend sessions idle this many days; 0 = Off */
-export const IDLE_SUSPEND_DAYS = [0, 1, 3, 7, 14] as const;
-export type IdleSuspendDays = (typeof IDLE_SUSPEND_DAYS)[number];
+/** Settings > General: suspend sessions idle this many hours; 0 = Off */
+export const IDLE_SUSPEND_HOURS = [0, 6, 12, 24, 72, 168, 336] as const;
+export type IdleSuspendHours = (typeof IDLE_SUSPEND_HOURS)[number];
+const DEFAULT_IDLE_SUSPEND_HOURS: IdleSuspendHours = 12;
+
+const isIdleSuspendHours = (h: unknown): h is IdleSuspendHours =>
+  (IDLE_SUSPEND_HOURS as readonly unknown[]).includes(h);
+
+/** The idle suspend setting from a saved row. Rows from before hours held `idleSuspendDays`,
+ *  saved as 7 even when never touched: 7 takes the new default, any other choice is kept */
+export function idleSuspendHoursOf(saved: {
+  idleSuspendHours?: unknown;
+  idleSuspendDays?: unknown;
+}): IdleSuspendHours {
+  if (isIdleSuspendHours(saved.idleSuspendHours)) return saved.idleSuspendHours;
+  const days = saved.idleSuspendDays;
+  const hours = typeof days === "number" && days !== 7 ? days * 24 : null;
+  if (isIdleSuspendHours(hours)) return hours;
+  return DEFAULT_IDLE_SUSPEND_HOURS;
+}
 
 /** Settings > General: restart an idle session onto a newer installed CLI after this many
  *  minutes without input or output; 0 = Off */
@@ -63,7 +80,7 @@ export type Settings = {
   /** T211: off, every launch empties each project browser's HTTP and code caches (logins stay) */
   keepBrowserCache: boolean;
   /** T205: no PTY output and no input for this many days suspends an agent or closes a shell */
-  idleSuspendDays: IdleSuspendDays;
+  idleSuspendHours: IdleSuspendHours;
   /** Idle this many minutes with a newer CLI installed: restarted in the same conversation */
   cliIdleRestartMinutes: CliIdleRestartMinutes;
   /** T200.10: a turn running longer than this (or silent 10 min) raises an attention item; 0 = Off */
@@ -108,7 +125,7 @@ export const DEFAULT_SETTINGS: Settings = {
   worktreeJanitor: true,
   worktreeWarnGb: 5,
   keepBrowserCache: false,
-  idleSuspendDays: 7,
+  idleSuspendHours: DEFAULT_IDLE_SUSPEND_HOURS,
   cliIdleRestartMinutes: 30,
   stuckTurnAlertMinutes: 0,
   sessionMemoryAlertGb: 8,

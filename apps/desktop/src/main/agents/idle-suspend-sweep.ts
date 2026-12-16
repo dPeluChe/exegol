@@ -101,12 +101,12 @@ export function liveSessions(db: Database.Database, id?: string): LiveRow[] {
   }));
 }
 
-export function freshContext(days: number): IdleContext {
+export function freshContext(hours: number): IdleContext {
   const now = Date.now();
   const host = getPtyHost();
   return {
     now,
-    days,
+    hours,
     exempt: idleExempt(),
     awaitingApproval: isAgentAwaitingApproval,
     questionOnScreen: (id) => host.holdsEnter(id),
@@ -160,11 +160,11 @@ export function markSuspending(db: Database.Database, agentId: string): void {
 async function stopIdle(
   db: Database.Database,
   id: string,
-  days: number,
+  hours: number,
   planned: IdleVerdict["kind"],
 ): Promise<Outcome | null> {
   const [s] = liveSessions(db, id);
-  const verdict = s && idleVerdict(s, freshContext(days));
+  const verdict = s && idleVerdict(s, freshContext(hours));
   // A CLI typed in a shell that started again was judged on the other rule: not this sweep
   if (!s || verdict?.kind !== planned || planned === "skip") return null;
   const host = getPtyHost();
@@ -182,15 +182,15 @@ async function stopIdle(
 }
 
 export async function sweepIdleSessions(db: Database.Database): Promise<void> {
-  const days = getAppSettings(db).idleSuspendDays;
+  const hours = getAppSettings(db).idleSuspendHours;
   const host = getPtyHost();
   const live = liveSessions(db).filter((s) => host.isAlive(s.id));
   const liveIds = new Set(live.map((s) => s.id));
   pruneSessionActivity(liveIds);
   for (const id of skipLogged.keys()) if (!liveIds.has(id)) skipLogged.delete(id);
-  if (!days || !idleExemptReported()) return;
+  if (!hours || !idleExemptReported()) return;
 
-  const ctx = freshContext(days);
+  const ctx = freshContext(hours);
   const idle = live.flatMap((s) => {
     const verdict = idleVerdict(s, ctx);
     return verdict ? [{ s, verdict }] : [];
@@ -225,7 +225,7 @@ export async function sweepIdleSessions(db: Database.Database): Promise<void> {
   const failed: string[] = [];
   for (const { s, line, kind } of plan) {
     try {
-      const action = await stopIdle(db, s.id, days, kind);
+      const action = await stopIdle(db, s.id, hours, kind);
       logger.info(`${line} -> ${action ?? "skipped (active again)"}`);
       if (!action) continue;
       const { id: agentId, projectId, projectName, cliType } = s;
@@ -236,10 +236,10 @@ export async function sweepIdleSessions(db: Database.Database): Promise<void> {
       logger.warn(`${line} -> skipped (stop failed)`, err);
     }
   }
-  broadcast("agent:idle-suspended", { type: "done", days, sessions, failed });
+  broadcast("agent:idle-suspended", { type: "done", hours, sessions, failed });
   const count = (a: Outcome) => sessions.filter((x) => x.action === a).length;
   logger.info(
-    `[IdleSuspend] sweep: ${count("suspended")} suspended, ${count("closed")} closed, ${failed.length} failed (idle ${days}+ days)`,
+    `[IdleSuspend] sweep: ${count("suspended")} suspended, ${count("closed")} closed, ${failed.length} failed (idle ${hours}+ h)`,
   );
 }
 
