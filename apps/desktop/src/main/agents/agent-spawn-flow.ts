@@ -15,7 +15,7 @@ import {
   writeAgentMcpConfigFor,
   writePerAgentMcpConfig,
 } from "../mcp/exegol-mcp-config";
-import { SESSION_ALIAS_ENV } from "../mcp/exegol-mcp-token-file";
+import { CODEX_ENV_VARS, SESSION_ALIAS_ENV } from "../mcp/exegol-mcp-token-file";
 import { ensureExegolMcpServerStarted, registerAgentMcpToken } from "../mcp/exegol-server";
 import { inspectCommand } from "../security/command-guard";
 import {
@@ -269,13 +269,12 @@ export function buildPtyInvocation(
       } else {
         writeAgentMcpConfigFor(agent.cliType, cwd, shimPath, mcpToken, accessMode);
         if (agent.cliType === "codex") {
-          // codex sanitizes MCP-server env, so the token normally rides the
-          // shared cwd file. `-c` sets it per SESSION and wins over the file in
-          // the shim's resolve chain, keeping siblings distinct.
-          const set = (kv: string) => `-c ${quoteArg(kind, `mcp_servers.exegol.env.${kv}`)}`;
-          fullCommand = `${fullCommand} ${set('ELECTRON_RUN_AS_NODE="1"')} ${set(`EXEGOL_MCP_TOKEN="${mcpToken}"`)}`;
+          // codex sanitizes MCP-server env; `env_vars` forwards the session's own token from its
+          // env by NAME, so it never sits in argv (ps shows argv to every local user)
+          const set = (kv: string) => `-c ${quoteArg(kind, `mcp_servers.exegol.${kv}`)}`;
+          fullCommand = `${fullCommand} ${set('env.ELECTRON_RUN_AS_NODE="1"')} ${set(`env_vars=${CODEX_ENV_VARS}`)}`;
           if (DATA_DIR_OVERRIDE) {
-            fullCommand = `${fullCommand} ${set(`EXEGOL_DATA_DIR=${JSON.stringify(DATA_DIR_OVERRIDE)}`)}`;
+            fullCommand = `${fullCommand} ${set(`env.EXEGOL_DATA_DIR=${JSON.stringify(DATA_DIR_OVERRIDE)}`)}`;
           }
         }
       }

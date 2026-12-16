@@ -25,6 +25,8 @@ export const TOKEN_PATH_ENV = "EXEGOL_MCP_TOKEN_PATH";
 /** Older builds put the raw token inline under this (misleading) name; still read */
 const LEGACY_INLINE_TOKEN_ENV = "EXEGOL_MCP_TOKEN_FILE";
 export const SESSION_TOKEN_ENV = "EXEGOL_MCP_TOKEN";
+/** codex hands its MCP servers a sanitized env: `env_vars` forwards the session's token by name */
+export const CODEX_ENV_VARS = `["${SESSION_TOKEN_ENV}"]`;
 /** The same token under a name with no TOKEN in it: Gemini CLI drops such names from the env it
  *  gives MCP servers, and then the shim fell back to the folder's shared file */
 export const SESSION_ALIAS_ENV = "EXEGOL_MCP_SESSION";
