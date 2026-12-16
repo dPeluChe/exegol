@@ -54,6 +54,7 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
   off the main thread; cap the chat history in the renderer (M-L, profile first)
 - T185.8 replay of visible panes (up to 8 MB, ~285 ms each) or renderer-acked flow control (M-L)
 - T252 Exegol's MCP over HTTP: review again with real memory, try per CLI, then decide (Antonio, 2026-12-16: important)
+- T256 what idle live sessions hold: decide the idle suspend default (5.3 GB in 17 sessions idle 6-24 h), show them, processes left behind
 - T253 stdio MCP servers through npx: measure the start time, show them, Doctor offers the cheaper form
 - Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
 
@@ -195,6 +196,25 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 ---
 
 ## Active Backlog
+
+### T255: Agents started without an interactive shell (capture the environment once) `added: 2026-12-16`
+**Priority**: P3, to keep in mind (Antonio, 2026-12-16) | **Effort**: M | **Source**: zsh investigation 2026-12-16
+
+Exegol starts every agent as `zsh -ic <cli>` (`agents/shell-dialect.ts` `oneShotArgs`) so the person's `.zshrc` loads. That costs ~0.4 s warm and ~2.5 s cold per spawn, and some prompt themes (powerlevel10k's worker) leave two childless zsh forks per session (113 on 2026-12-16, ~200 MB; they end with the session). The fix belongs in Exegol, never in the person's `.zshrc`: people run different shells, themes and systems.
+- [ ] Capture the login environment once (as commit a0e5db48 already does for PATH) and refresh it when a shell rc file changes; start the CLI with that environment and no interactive shell
+- [ ] Fall back to `-ic` when the command is not on PATH (an alias or a function of the person's)
+- [ ] Plain terminals stay as they are; bash on Linux follows the same rule; Windows unchanged
+- [ ] Verify live with every CLI and on Linux before switching the default
+
+### T256: What sessions hold while nobody uses them `added: 2026-12-16`
+**Priority**: P2 (Antonio, 2026-12-16: analyse before deciding) | **Effort**: S per item | **Source**: measured 2026-12-16 with `footprint` (phys_footprint), 60 live sessions
+
+Measured: suspended, stopped, failed and crashed sessions hold no process (0 PTYs under the sidecar for 70 such rows). The memory sits in live sessions: 13.5 GB under the sidecar, and 17 sessions with no status change for 6 to 24 hours hold 5.3 GB of it. Idle suspend is 7 days by default, so none of them was a candidate. Per process: devin ~390 MB each, opencode ~420 MB, claude ~110 MB, Exegol's MCP bridge ~17 MB. Exegol itself: main ~450 MB, renderer ~230 MB, GPU ~310 MB, sidecar ~290 MB.
+- [ ] Decide the idle suspend default (7 days today): 12 or 24 hours would have freed ~5 GB here; resume keeps the conversation for the CLIs that support it. Perhaps per CLI by weight
+- [ ] Show it: Monitor > Resources (or Company) lists the live sessions idle for hours with their memory, with Suspend on each and for all
+- [ ] Processes a session leaves behind: a dev server reparented to launchd after its session ended, and opencode's shared `serve --service` (337 MB, Exegol starts opencode `--standalone`, so someone typed it). Detect processes with ppid 1 whose folder is in a project and offer to stop them; never stop by pattern
+- [ ] Watch growth: read each CLI's memory against its session age, to tell a leak from a large conversation
+- [ ] Zsh forks: covered by T255; stdio MCP servers: T252, T253
 
 ### T252: Exegol's MCP over Streamable HTTP, review again with real memory `added: 2026-12-16`
 **Priority**: P1 to review (Antonio, 2026-12-16) | **Effort**: review S, build M-L | **Source**: T227 option A, `RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md`
