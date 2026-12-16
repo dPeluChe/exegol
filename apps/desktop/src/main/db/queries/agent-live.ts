@@ -190,15 +190,17 @@ export interface SuspendedSession {
   taskDescription: string | null;
 }
 
-/** Suspended sessions of every project (stopped, not archived): the sidebar's pause count */
+/** Suspended sessions of every project: the sidebar's pause count. Stopped and not archived, and
+ *  never resumed: an old row whose session goes on under a newer one is not waiting */
 export function listSuspendedSessions(db: Database.Database): SuspendedSession[] {
   return db
     .prepare(
       `SELECT id, project_id AS projectId, alias, cli_type AS cliType,
               task_description AS taskDescription
-       FROM agents
-       WHERE suspended_at IS NOT NULL AND archived_at IS NULL AND status NOT IN (${liveIn()})
+       FROM agents a
+       WHERE suspended_at IS NOT NULL AND archived_at IS NULL AND status = 'stopped'
+         AND NOT EXISTS (SELECT 1 FROM agents n WHERE n.resumed_from = a.id)
        ORDER BY suspended_at DESC`,
     )
-    .all(...LIVE_STATUSES) as SuspendedSession[];
+    .all() as SuspendedSession[];
 }

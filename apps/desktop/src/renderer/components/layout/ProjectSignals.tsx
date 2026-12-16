@@ -48,8 +48,8 @@ export function ProjectSignals({ projectId }: { projectId: string }) {
           lines={waiting}
           className={`${COUNT_ICON} text-orange-400`}
         >
-          <MessageCircleQuestion className="h-3 w-3" aria-hidden="true" />
           {shownCount(waiting.length)}
+          <MessageCircleQuestion className="h-3 w-3" aria-hidden="true" />
         </CountTip>
       )}
     </>

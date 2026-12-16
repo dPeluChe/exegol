@@ -33,8 +33,8 @@ export function GitHubCounts({
           lines={itemLines(prs)}
           className={`${TONE} ${failing > 0 ? "text-error" : "text-text-muted"}`}
         >
-          <GitPullRequest className="h-2.5 w-2.5" aria-hidden="true" />
           {shownCount(prs.length)}
+          <GitPullRequest className="h-2.5 w-2.5" aria-hidden="true" />
         </CountTip>
       )}
       {issues.length > 0 && (
@@ -43,8 +43,8 @@ export function GitHubCounts({
           lines={itemLines(issues)}
           className={`${TONE} text-text-muted`}
         >
-          <CircleDot className="h-2.5 w-2.5" aria-hidden="true" />
           {shownCount(issues.length)}
+          <CircleDot className="h-2.5 w-2.5" aria-hidden="true" />
         </CountTip>
       )}
     </>
