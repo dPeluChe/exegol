@@ -30,7 +30,13 @@ export async function trpcInvoke<T = unknown>(path: string, input?: unknown): Pr
   } catch (err) {
     throw unwrapIpcError(err);
   }
-  for (const run of afterCalls.get(path) ?? []) run();
+  for (const run of afterCalls.get(path) ?? []) {
+    try {
+      run();
+    } catch (err) {
+      console.error("[trpc] afterCall", path, err);
+    }
+  }
   return result;
 }
 
