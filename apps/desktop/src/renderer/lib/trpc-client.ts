@@ -24,11 +24,21 @@ export function unwrapIpcError(err: unknown): unknown {
  * @example trpcInvoke<Project>('projects.get', { id: '123' })
  */
 export async function trpcInvoke<T = unknown>(path: string, input?: unknown): Promise<T> {
+  let result: T;
   try {
-    return (await window.api.trpc.invoke(path, input === undefined ? undefined : input)) as T;
+    result = (await window.api.trpc.invoke(path, input === undefined ? undefined : input)) as T;
   } catch (err) {
     throw unwrapIpcError(err);
   }
+  for (const run of afterCalls.get(path) ?? []) run();
+  return result;
+}
+
+const afterCalls = new Map<string, (() => void)[]>();
+
+/** Runs `run` after any successful call to one of `paths`, wherever it was made from */
+export function afterCall(paths: readonly string[], run: () => void): void {
+  for (const path of paths) afterCalls.set(path, [...(afterCalls.get(path) ?? []), run]);
 }
 
 /**

@@ -46,6 +46,10 @@ describe("listSuspendedSessions", () => {
     add.run("ended", "p1", "stopped", null, null, null);
     add.run("failed", "p1", "failed", null, 100, null);
     add.run("crashed", "p1", "crashed", null, 100, null);
+    db.prepare(
+      `INSERT INTO agents (id, project_id, cli_type, status, task_description, started_at, suspended_at)
+       VALUES ('shell', 'p1', 'shell', 'stopped', 't', unixepoch(), 100)`,
+    ).run();
     add.run("completed", "p1", "completed", null, 100, null);
     add.run("resumed", "p1", "stopped", null, 100, null);
     db.prepare(

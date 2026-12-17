@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { trpcInvoke } from "../lib/trpc-client";
+import { queryClient } from "../lib/query-client";
+import { afterCall, trpcInvoke } from "../lib/trpc-client";
 
 /** agents.listSuspended row (db/queries/agent-live.ts) */
 export interface SuspendedSession {
@@ -12,6 +13,22 @@ export interface SuspendedSession {
 }
 
 export const SUSPENDED_SESSIONS_KEY = ["agents", "listSuspended"] as const;
+
+// The calls that add or remove a suspended row without an `agent:status` push of their own:
+// auto-resume's kept and paneless rows, a closed or archived one, a resume from the launcher
+afterCall(
+  [
+    "agents.suspend",
+    "agents.idleRestartSuspend",
+    "agents.delete",
+    "agents.archive",
+    "agents.archiveEnded",
+    "agents.spawn",
+    "agents.takeLostOnRestart",
+    "agents.autoResumeReport",
+  ],
+  () => queryClient.invalidateQueries({ queryKey: SUSPENDED_SESSIONS_KEY }),
+);
 
 /** Suspended sessions by project. The store holds live sessions of every project, but stopped
  *  ones only for the project open, so the sidebar's pause count reads them here */
