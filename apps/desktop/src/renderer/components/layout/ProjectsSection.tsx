@@ -166,7 +166,8 @@ export function ProjectsSection() {
       if (rows.some((r) => !LIVE_STATUSES.has(status(r.id)))) suspended.add(projectId);
     }
     for (const a of Object.values(agents)) {
-      if (!LIVE_STATUSES.has(a.status)) continue;
+      // Agents only: a plain terminal pane is not a live session here
+      if (a.cliType === "shell" || !LIVE_STATUSES.has(a.status)) continue;
       if (a.suspended) suspended.add(a.projectId);
       else live.add(a.projectId);
     }

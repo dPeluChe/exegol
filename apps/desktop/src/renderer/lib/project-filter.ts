@@ -2,13 +2,13 @@ export type ProjectsFilter = "all" | "live" | "suspended" | "attention" | "quiet
 
 export const PROJECTS_FILTERS: { id: ProjectsFilter; label: string }[] = [
   { id: "all", label: "All projects" },
-  { id: "live", label: "With live sessions" },
+  { id: "live", label: "With live agents" },
   { id: "suspended", label: "With suspended sessions" },
   { id: "attention", label: "Waiting on you" },
-  { id: "quiet", label: "Nothing open" },
+  { id: "quiet", label: "No agents" },
 ];
 
-/** Project ids holding each kind of session */
+/** Project ids holding each kind of agent session (plain terminals never count) */
 export interface ProjectFacts {
   live: ReadonlySet<string>;
   suspended: ReadonlySet<string>;
