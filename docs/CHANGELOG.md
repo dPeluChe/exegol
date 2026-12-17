@@ -21,6 +21,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The sidebar pause count and Suspended filter leave out shells kept suspended by auto-resume, and refresh at once after an auto-resume, a close or archive, or a resume from the launcher (they waited up to 2 minutes)
 - Sidebar Projects filter: "With live agents" and "No agents" leave plain terminal panes out; the suspended count uses a circled pause icon, readable at row size
 - The sidebar pause count no longer counts an old row of a session that was resumed since (a working session showed as suspended); counts sit left of their icon
 - The sidebar pause icon now shows suspended sessions of every project; before, a suspended (stopped) session never reached the project row

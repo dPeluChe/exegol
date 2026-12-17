@@ -1,7 +1,10 @@
 import type { AgentCliType, AgentStatus } from "@exegol/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { MCP_STATUS_KEY } from "../hooks/use-mcp-status";
-import { SUSPENDED_SESSIONS_KEY } from "../hooks/use-suspended-sessions";
+import {
+  refreshSuspendedAfterCalls,
+  SUSPENDED_SESSIONS_KEY,
+} from "../hooks/use-suspended-sessions";
 import { notePush, perfMonitorOn } from "../lib/perf-monitor";
 import { applyRecoveredCrashes, RECOVERY_KEY } from "../lib/session-recovery";
 import { type AgentState, followUpsKey, guessesQuestion, shellClosesOn } from "./agent-state";
@@ -25,6 +28,7 @@ function counted<T>(channel: string, fn: (e: T) => void): (e: T) => void {
 
 /** Start listening for agent status push events from main process */
 export function startAgentStatusPush(queryClient: QueryClient): void {
+  refreshSuspendedAfterCalls(queryClient);
   if (pushCleanup) return; // Already subscribed
   // "info": action_needed clears when the agent runs, and this message makes it run
   const offPrWatch = window.api.onPrWatch(({ agentId, reason }) => {

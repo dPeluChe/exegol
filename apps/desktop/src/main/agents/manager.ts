@@ -354,6 +354,15 @@ export class AgentManager {
       try {
         const stoppedAgent = getAgent(db, agentId);
         if (stoppedAgent) {
+          // No exit will report it: every window learns of the stop (and of a suspend) here
+          broadcastAgentStatus({
+            agentId,
+            projectId: stoppedAgent.projectId,
+            status: "stopped",
+            currentStep: null,
+            cliType: stoppedAgent.cliType,
+            timestamp: Date.now(),
+          });
           insertActivity(db, {
             type: "agent_stopped",
             entityType: "agent",

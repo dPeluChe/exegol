@@ -159,12 +159,7 @@ export function ProjectsSection() {
   const projects = useMemo(() => {
     if (!ordered || filter === "all") return ordered;
     const live = new Set<string>();
-    const suspended = new Set<string>();
-    for (const [projectId, rows] of suspendedByProject) {
-      // A row just resumed is live in the store before the query rereads
-      const status = (id: string) => agents[id]?.status ?? "stopped";
-      if (rows.some((r) => !LIVE_STATUSES.has(status(r.id)))) suspended.add(projectId);
-    }
+    const suspended = new Set(suspendedByProject.keys());
     for (const a of Object.values(agents)) {
       // Agents only: a plain terminal pane is not a live session here
       if (a.cliType === "shell" || !LIVE_STATUSES.has(a.status)) continue;

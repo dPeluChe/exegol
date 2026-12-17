@@ -191,7 +191,8 @@ export interface SuspendedSession {
 }
 
 /** Suspended sessions of every project: the sidebar's pause count. Stopped and not archived, and
- *  never resumed: an old row whose session goes on under a newer one is not waiting */
+ *  never resumed: an old row whose session goes on under a newer one is not waiting. Agents
+ *  only: auto-resume can keep a shell suspended, and terminals never count here */
 export function listSuspendedSessions(db: Database.Database): SuspendedSession[] {
   return db
     .prepare(
@@ -199,6 +200,7 @@ export function listSuspendedSessions(db: Database.Database): SuspendedSession[]
               task_description AS taskDescription
        FROM agents a
        WHERE suspended_at IS NOT NULL AND archived_at IS NULL AND status = 'stopped'
+         AND cli_type != 'shell'
          AND NOT EXISTS (SELECT 1 FROM agents n WHERE n.resumed_from = a.id)
        ORDER BY suspended_at DESC`,
     )
