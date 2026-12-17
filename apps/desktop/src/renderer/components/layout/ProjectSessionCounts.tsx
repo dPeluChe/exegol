@@ -1,4 +1,4 @@
-import { Activity, PanelsTopLeft, Pause } from "lucide-react";
+import { Activity, CirclePause, PanelsTopLeft } from "lucide-react";
 import { useBackgroundWork } from "../../hooks/use-trpc-resources";
 import { sessionName } from "../../lib/agent-label";
 import { plural } from "../../lib/plural";
@@ -48,7 +48,7 @@ export function ProjectSessionCounts({
           className={`${COUNT_ICON} text-yellow-600`}
         >
           {shownCount(paused.length)}
-          <Pause className="h-3 w-3" aria-hidden="true" />
+          <CirclePause className="h-3 w-3" aria-hidden="true" />
         </CountTip>
       )}
       {active > 0 && (
