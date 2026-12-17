@@ -56,6 +56,7 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T252 Exegol's MCP over HTTP: review again with real memory, try per CLI, then decide (Antonio, 2026-12-16: important)
 - T256 what idle live sessions hold: decide the idle suspend default (5.3 GB in 17 sessions idle 6-24 h), show them, processes left behind
 - T253 stdio MCP servers through npx: measure the start time, show them, Doctor offers the cheaper form
+- T257 CLI updates notice: pick which CLIs to update and restart (S)
 - Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
 
 **D. From the gentle-shell-gpui review** (Antonio, 2026-12-07, in this order; `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`)
@@ -215,6 +216,14 @@ Measured: suspended, stopped, failed and crashed sessions hold no process (0 PTY
 - [ ] Processes a session leaves behind: a dev server reparented to launchd after its session ended, and opencode's shared `serve --service` (337 MB, Exegol starts opencode `--standalone`, so someone typed it). Detect processes with ppid 1 whose folder is in a project and offer to stop them; never stop by pattern
 - [ ] Watch growth: read each CLI's memory against its session age, to tell a leak from a large conversation
 - [ ] Zsh forks: covered by T255; stdio MCP servers: T252, T253
+
+### T257: CLI updates notice, pick which CLIs to update `added: 2026-12-17`
+**Priority**: P3 (Antonio, 2026-12-17) | **Effort**: S | **Source**: the notice offering Antigravity 1.6.0 (3 sessions) and OpenCode 2.6.1 -> 2.6.3 (4 sessions) with one Update and restart for both
+
+`CliUpdatesNotice` updates and restarts every CLI it lists at once. Some updates are better left for later (a CLI whose new version is not trusted yet, or whose sessions are mid-work), so each CLI should be pickable.
+
+- [ ] A checkbox per CLI in the notice, all on by default; Update and restart runs only the picked ones, the rest stay offered next time
+- [ ] Later stays as is; a CLI left out is not asked about again until a newer version than the one shown
 
 ### T252: Exegol's MCP over Streamable HTTP, review again with real memory `added: 2026-12-16`
 **Priority**: P1 to review (Antonio, 2026-12-16) | **Effort**: review S, build M-L | **Source**: T227 option A, `RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md`
