@@ -1,3 +1,4 @@
+import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -5,7 +6,7 @@ import { claudeProjectDir } from "../history/providers/claude-code";
 import { dayDirs } from "../history/providers/codex";
 import { mapWithConcurrency } from "../lib/concurrency";
 import { isInside } from "../system/ports";
-import { type CostSource, claudeCacheInput, knownCost } from "./pricing";
+import { type CostSource, claudeCost, knownCost } from "./pricing";
 import {
   type FileInfo,
   type FileProgress,
@@ -139,7 +140,11 @@ async function parseClaudeFile(
   return { entries, end, carry: lastKey };
 }
 
-/** With roots, only the folders Claude names after them (or a subfolder of them) */
+const jsonlIn = (dir: string, entries: Dirent[]) =>
+  entries.filter((f) => f.name.endsWith(".jsonl")).map((f) => join(dir, f.name));
+
+/** Sessions, and their subagents in `<session>/subagents`, which bill apart. With roots, only the
+ *  folders Claude names after them (or a subfolder of them) */
 async function listClaudeFiles(home: string, roots?: string[]): Promise<string[]> {
   const base = join(home, ".claude", "projects");
   // Claude cuts a long folder name at 200 characters and adds a hash after a dash
@@ -150,9 +155,18 @@ async function listClaudeFiles(home: string, roots?: string[]): Promise<string[]
     if (prefixes && !prefixes.some((p) => dir.name === p || dir.name.startsWith(`${p}-`))) {
       continue;
     }
-    for (const f of await safeReaddir(join(base, dir.name))) {
-      if (f.name.endsWith(".jsonl")) files.push(join(base, dir.name, f.name));
-    }
+    const entries = await safeReaddir(join(base, dir.name));
+    const subagents = entries
+      .filter((e) => e.isDirectory())
+      .map((e) => join(base, dir.name, e.name, "subagents"));
+    files.push(
+      ...jsonlIn(join(base, dir.name), entries),
+      ...(
+        await mapWithConcurrency(subagents, SCAN_CONCURRENCY, async (d) =>
+          jsonlIn(d, await safeReaddir(d)),
+        )
+      ).flat(),
+    );
   }
   return files;
 }
@@ -199,7 +213,7 @@ function extractClaudeTokenUsage(
       outputTokens,
       cacheReadTokens: num(usage.cache_read_input_tokens),
       cacheWriteTokens: num(usage.cache_creation_input_tokens),
-      ...knownCost(model, inputTokens + claudeCacheInput(usage), outputTokens),
+      ...claudeCost(model, usage),
     };
   }
   // costUSD form (older logs)
