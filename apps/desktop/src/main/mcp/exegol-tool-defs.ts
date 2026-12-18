@@ -74,7 +74,7 @@ const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
     description:
       "The live agents you can message: your project's, one other project's (project) or all of " +
       "them (all_projects). Returns self (your id and name, to sign with; name may be null), " +
-      "agents (the others) and inOtherProjects (how many were left out). Address agent_send by " +
+      "agents (the others: id, name, provider, project, status, task) and inOtherProjects (how many were left out). Address agent_send by " +
       "name when set, or by id: ids never change, a name does only when the person renames the " +
       "session. cli_name is its name inside its CLI, when different. Plain terminals are left " +
       "out: they cannot read messages.",
@@ -166,7 +166,7 @@ const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
     description:
       "Read in full the messages that were too long to paste: call it when a message in your " +
       "terminal says so, not to look for new ones, which arrive by themselves. Reading drains " +
-      "them; messages_list still has them.",
+      "them; messages_list with a message_id gives one back in full.",
     inputSchema: { type: "object", properties: {} },
   },
   {

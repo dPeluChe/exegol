@@ -127,7 +127,7 @@ export const INBOX_TOOL_DEFS: ToolBody<InboxToolName>[] = [
     title: "Close an inbox thread",
     description:
       "Close a thread you received once the work is done, with one line saying how it ended; " +
-      "the session that opened it does not close it. " +
+      "the session that opened it may only agree to a close already proposed. " +
       "When other projects wrote in it, your close is your project's agreement (status " +
       "awaiting_confirmation, waits_for) and it closes once each of them agrees with its own " +
       "inbox_close; one that answers instead keeps it open. Only a person reopens a closed thread.",
@@ -139,7 +139,7 @@ export const INBOX_TOOL_DEFS: ToolBody<InboxToolName>[] = [
         resolution: {
           type: "string",
           maxLength: INBOX_RESOLUTION_MAX,
-          description: `One line, ${INBOX_RESOLUTION_MAX} characters at most: how it ended`,
+          description: `One line, ${INBOX_RESOLUTION_MAX} characters at most (the line of a close already proposed counts too): how it ended`,
         },
       },
       required: ["thread", "status", "resolution"],
