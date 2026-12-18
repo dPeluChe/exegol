@@ -41,7 +41,7 @@ feature list in [docs/GUIDES/FEATURES.md](docs/GUIDES/FEATURES.md) and `Cmd+/` c
 | Priority Order | The next tasks, in order | Small to medium fixes |
 | Active Backlog (T-numbers) | Larger features with a design | Ask in an issue before starting one |
 
-**Find the code.** Architecture and conventions are in [CLAUDE.md](CLAUDE.md); the usual entry
+**Find the code.** The architecture index and conventions are in [CLAUDE.md](CLAUDE.md), the detail in [docs/ARCHITECTURE](docs/ARCHITECTURE); the usual entry
 points:
 
 | You want to change | Look in |
