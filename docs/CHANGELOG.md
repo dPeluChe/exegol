@@ -21,6 +21,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The Usage page priced Claude Opus 5.5 at Opus 4 rates (about 5 times its API price), Sonnet 5.5 too high and Fable at nothing, and left out what subagents spend. Prices follow Anthropic's current table, stored usage is repriced, and subagents of the last 30 days are added on the first import after updating. Monthly limits and budgets read the corrected figures
 - The sidebar pause count and Suspended filter leave out shells kept suspended by auto-resume, and refresh at once after an auto-resume, a close or archive, or a resume from the launcher (they waited up to 2 minutes)
 - Sidebar Projects filter: "With live agents" and "No agents" leave plain terminal panes out; the suspended count uses a circled pause icon, readable at row size
 - The sidebar pause count no longer counts an old row of a session that was resumed since (a working session showed as suspended); counts sit left of their icon

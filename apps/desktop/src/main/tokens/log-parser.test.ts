@@ -120,6 +120,15 @@ describe("scanAllLogs", () => {
     expect(await scanAllLogs(since, home)).toMatchObject({ entries: [], parsedFiles: 0 });
   });
 
+  it("reads a session's subagents, which Claude writes in a folder of their own", async () => {
+    const dir = join(home, ".claude", "projects", "p1");
+    mkdirSync(join(dir, "s", "subagents"), { recursive: true });
+    writeFileSync(join(dir, "s.jsonl"), `${claudeLine(10, 5)}\n`);
+    writeFileSync(join(dir, "s", "subagents", "agent-a.jsonl"), `${claudeLine(20, 7)}\n`);
+    const { entries } = await scanAllLogs(since, home);
+    expect(entries.map((e) => e.inputTokens)).toEqual([10, 20]);
+  });
+
   it("with modifiedSince reads only the files written since then", async () => {
     const dir = join(home, ".claude", "projects", "p1");
     mkdirSync(dir, { recursive: true });
