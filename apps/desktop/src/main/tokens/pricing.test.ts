@@ -7,6 +7,9 @@ describe("priceFor", () => {
     expect(priceFor("claude-haiku-4-5-20251001")).toEqual({ input: 1, output: 5 });
     expect(priceFor("claude-opus-4-6-20260101")).toEqual({ input: 5, output: 25 });
     expect(priceFor("claude-opus-5")).toEqual({ input: 5, output: 25 });
+    expect(priceFor("claude-opus-4-0")).toEqual({ input: 15, output: 75 });
+    expect(priceFor("claude-sonnet-4-20250514")).toEqual({ input: 3, output: 15 });
+    expect(priceFor("claude-3-7-sonnet-20250219")).toEqual({ input: 3, output: 15 });
     // Unknown version: the newest of the family in the table
     expect(priceFor("claude-opus-5-9")).toEqual(MODEL_PRICES["claude-opus-5-5"]);
     expect(priceFor("claude-3-5-haiku-latest")).toEqual({ input: 0.8, output: 4 });

@@ -141,6 +141,7 @@ describe("w3_053_claude_5_prices", () => {
     // 200 tokens written for 5 min, 100 for 1 h, at Opus 4 prices
     const old = ((10 + 100 + 450) * 15 + 20 * 75) / 1e6;
     insert.run("opus", "claude-opus-5-5", old, "priced", "log_scan");
+    insert.run("dated", "claude-opus-4-5-20251101", old, "priced", "log_scan");
     insert.run("fable", "claude-fable-5-2", 0, "unpriced", "log_scan");
     insert.run("agent", "claude-opus-5-5", old, "priced", "agent");
 
@@ -153,6 +154,7 @@ describe("w3_053_claude_5_prices", () => {
         }
       ).c;
     expect(cost("opus")).toBeCloseTo(((10 + 50 + 450) * 4 + 20 * 20) / 1e6, 12);
+    expect(cost("dated")).toBeCloseTo(((10 + 100 + 450) * 5 + 20 * 25) / 1e6, 12);
     expect(cost("fable")).toBeCloseTo(((10 + 25 + 600) * 8 + 20 * 40) / 1e6, 12);
     expect(cost("agent")).toBe(old);
   });

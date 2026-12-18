@@ -10,7 +10,7 @@ const reprice = (
 ) => `UPDATE token_usage SET estimated_cost_usd = MAX(0,
     ((estimated_cost_usd * 1e6 - output_tokens * ${oldOut}) / ${oldIn}
       - cache_read_tokens * (0.1 - ${readShare})) * ${newIn} + output_tokens * ${newOut}) / 1e6
-  WHERE model = '${model}' AND cost_source = 'priced' AND source = 'log_scan';`;
+  WHERE (model = '${model}' OR model LIKE '${model}-20%') AND cost_source = 'priced' AND source = 'log_scan';`;
 
 /** Stored with no cost, so no split to recover: writes count as 1 h, what main sessions use */
 const priceFable = (model: string, input: number, output: number) => `UPDATE token_usage
@@ -322,13 +322,17 @@ export const wave3Migrations: Migration[] = [
     `,
   },
   {
-    // Claude 5 rows were billed at Opus 4 / Sonnet 4.6 prices with reads at 0.1x. The old cost holds
+    // Rows since Opus 4.5 were billed at Opus 4 / Sonnet 4.6 prices with reads at 0.1x. The old cost holds
     // the 5 min / 1 h write split, which no column does, so the new one is derived from it.
     // Clearing the import state rescans the window: subagent logs were never read
     id: "w3_053_claude_5_prices",
     sql: [
       reprice("claude-opus-5-5", [15, 75], [4, 20], 0.05),
       reprice("claude-opus-5", [15, 75], [5, 25], 0.1),
+      ...["4-8", "4-7", "4-6", "4-5"].map((v) =>
+        reprice(`claude-opus-${v}`, [15, 75], [5, 25], 0.1),
+      ),
+      reprice("claude-haiku-4-5", [0.8, 4], [1, 5], 0.1),
       reprice("claude-sonnet-5-5", [3, 15], [2, 10], 0.05),
       reprice("claude-sonnet-5", [3, 15], [2, 10], 0.1),
       priceFable("claude-fable-5-2", 8, 40),
