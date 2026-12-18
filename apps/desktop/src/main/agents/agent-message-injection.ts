@@ -32,6 +32,11 @@ import { noteChainHops } from "./session-activity";
  * Short messages stay inline: a coordination ping shouldn't cost a round trip.
  */
 const INLINE_BODY_MAX_CHARS = 2_500;
+/** Claude Code takes pastes of any size, and a pull is one more step over its whole context */
+const INLINE_BODY_MAX_BY_CLI: Record<string, number> = { "claude-code": 5_000 };
+
+const fitsInline = (p: PendingMessage): boolean =>
+  p.text.length <= (INLINE_BODY_MAX_BY_CLI[p.toCliType] ?? INLINE_BODY_MAX_CHARS);
 
 /**
  * What a pointer promises the agent it can come and fetch.
@@ -57,7 +62,7 @@ const pendingPull = new Map<string, PointerRef[]>();
 
 function formatInjection(p: PendingMessage): string {
   const header = formatHeader(p);
-  if (p.text.length <= INLINE_BODY_MAX_CHARS) return `${header}\n${p.text}`;
+  if (fitsInline(p)) return `${header}\n${p.text}`;
 
   const waiting = pendingPull.get(p.toAgentId)?.length ?? 0;
   const more = waiting > 1 ? ` (${waiting} messages waiting)` : "";
@@ -164,7 +169,7 @@ export function injectNow(p: PendingMessage): boolean {
     return true;
   }
 
-  const isLong = p.text.length > INLINE_BODY_MAX_CHARS;
+  const isLong = !fitsInline(p);
   if (isLong) {
     // Queue for pull BEFORE formatting, so the pointer's count includes it.
     const refs = pendingPull.get(p.toAgentId) ?? [];

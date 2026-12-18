@@ -11,6 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Messages between agents cost the receiver less: up to 5,000 characters arrive whole in Claude Code (2,500 before, then a pointer to fetch), `agent_send` is ready without a tool search, and its description asks for concrete requests and reviews by diff
 - Idle sessions are suspended after 12 hours by default (was 7 days), set in hours in Settings > General (Off, 6 h, 12 h, 1 to 14 days); a value chosen before carries over
 
 ### Added

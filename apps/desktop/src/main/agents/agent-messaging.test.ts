@@ -668,7 +668,7 @@ describe("delivery is idempotent and observable", () => {
 // pushed senders into splitting messages they cannot size correctly.
 describe("long messages are delivered as a pointer", () => {
   let db: Database.Database;
-  const LONG = "x".repeat(5_000);
+  const LONG = "x".repeat(5_001);
 
   beforeEach(() => {
     db = setupDb();
@@ -689,7 +689,7 @@ describe("long messages are delivered as a pointer", () => {
     const written = ptyMock.writes[0]?.data ?? "";
     expect(written).not.toContain(LONG);
     expect(written).toContain("messages_check");
-    expect(written).toContain("5000 characters");
+    expect(written).toContain("5001 characters");
     // The whole point: what reaches the terminal stays small.
     expect(written.length).toBeLessThan(1_500);
 
@@ -701,6 +701,16 @@ describe("long messages are delivered as a pointer", () => {
     // Pulling IS the read receipt, and it drains.
     expect(getMessageDeliveryState(db, res.messageId, "a1").state).toBe("consumed");
     expect(checkAgentMessages(db, "a2").messages).toHaveLength(0);
+  });
+
+  it("pastes more at once into Claude Code than into the other CLIs", () => {
+    insertAgent(db, "a3", "waiting_input", "codex");
+    ptyMock.alive.add("a3");
+    const text = "y".repeat(5_000);
+    sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a2", text });
+    sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a3", text });
+    expect(ptyMock.writes[0]?.data).toContain(text);
+    expect(ptyMock.writes[1]?.data).toContain("messages_check");
   });
 
   it("does not count a pointer as read just because a turn ended", () => {

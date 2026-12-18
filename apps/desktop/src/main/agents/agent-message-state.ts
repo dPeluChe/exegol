@@ -33,6 +33,7 @@ export interface PendingMessage {
   /** What the receiver should pass to agent_send to reply: sender alias or id. */
   replyTarget: string;
   toAgentId: string;
+  toCliType: string;
   text: string;
   /** Typed by the user (follow-up queue): raw text, no framing, no messages row; called once typed */
   onDelivered?: () => void;

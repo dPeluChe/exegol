@@ -1,4 +1,4 @@
-import { INBOX_TURN_LIMIT, MEMBER_ROLE } from "@exegol/shared";
+import { INBOX_RESOLUTION_MAX, INBOX_TURN_LIMIT, MEMBER_ROLE } from "@exegol/shared";
 import type { ToolBody } from "./browser-tool-defs";
 
 export const INBOX_TOOLS = [
@@ -126,7 +126,8 @@ export const INBOX_TOOL_DEFS: ToolBody<InboxToolName>[] = [
     name: "inbox_close",
     title: "Close an inbox thread",
     description:
-      "Close a thread you received once the work is done, with one line saying how it ended. " +
+      "Close a thread you received once the work is done, with one line saying how it ended; " +
+      "the session that opened it does not close it. " +
       "When other projects wrote in it, your close is your project's agreement (status " +
       "awaiting_confirmation, waits_for) and it closes once each of them agrees with its own " +
       "inbox_close; one that answers instead keeps it open. Only a person reopens a closed thread.",
@@ -135,7 +136,11 @@ export const INBOX_TOOL_DEFS: ToolBody<InboxToolName>[] = [
       properties: {
         thread: THREAD,
         status: { type: "string", enum: ["resolved", "dismissed"] },
-        resolution: { type: "string", description: "One line: how it ended" },
+        resolution: {
+          type: "string",
+          maxLength: INBOX_RESOLUTION_MAX,
+          description: `One line, ${INBOX_RESOLUTION_MAX} characters at most: how it ended`,
+        },
       },
       required: ["thread", "status", "resolution"],
     },

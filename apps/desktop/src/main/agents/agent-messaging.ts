@@ -299,7 +299,7 @@ const agentMessageCount = (queue: readonly PendingMessage[]) =>
 export function enqueue(
   db: Database.Database,
   target: Pick<Agent, "id" | "cliType" | "status" | "launchedInShell">,
-  message: Omit<PendingMessage, "messageId" | "toAgentId">,
+  message: Omit<PendingMessage, "messageId" | "toAgentId" | "toCliType">,
   row: { type: "text" | "status"; clientKey?: string | null } | null,
   first = false,
 ): { messageId: string; delivered: boolean } {
@@ -322,6 +322,7 @@ export function enqueue(
     ...message,
     messageId,
     toAgentId: target.id,
+    toCliType: target.cliType,
     queuedAt: Date.now(),
   };
   return { messageId, delivered: route(db, target.status, pending, queue, first) };

@@ -72,14 +72,12 @@ const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
     name: "agents_list",
     title: "List agents",
     description:
-      "List the live agents you can message: those of your project, of one other project by " +
-      "name with project, or every project with all_projects. The response ALWAYS has both keys: `self` (YOUR session id + name — sign " +
-      "with it; `name` may be null) and `agents` (the others: id, name, provider, project, " +
-      "status, task; may be an empty array); `inOtherProjects` counts the ones left out. `name` " +
-      "is the one the person sees on the session; `cli_name` is the one it has inside its CLI " +
-      "when that is another one (a title the CLI wrote, or a rename the person made there). Plain terminals are not listed: " +
-      "they cannot read messages. Ids are stable for the whole session; a name changes only " +
-      "when the person renames the session. Address agent_send by name when set, or by id.",
+      "The live agents you can message: your project's, one other project's (project) or all of " +
+      "them (all_projects). Returns self (your id and name, to sign with; name may be null), " +
+      "agents (the others) and inOtherProjects (how many were left out). Address agent_send by " +
+      "name when set, or by id: ids never change, a name does only when the person renames the " +
+      "session. cli_name is its name inside its CLI, when different. Plain terminals are left " +
+      "out: they cannot read messages.",
     inputSchema: {
       type: "object",
       properties: {
@@ -92,16 +90,18 @@ const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
     name: "agent_send",
     title: "Message an agent",
     description:
-      "Send a text message to another live agent, addressed by session name (alias) or " +
-      "id. Exegol delivers it at the target's next turn boundary (never mid-generation) " +
-      "with your identity attached — the target knows it came from an agent, not the " +
-      "user. Set expects_reply=false on closing messages so the exchange can END instead " +
-      "of ping-ponging forever. Pass request_id (any unique string you make up) so that " +
-      "retrying after a timeout can never deliver the same message twice. After " +
-      `more than ${MESSAGE_DEPTH_CAP} messages that woke sessions one after another within ` +
-      `${CHAIN_WINDOW_MINUTES} minutes with no word from the person, the next waits in the queue ` +
-      "(held_by says why) until the person writes there. " +
+      "Send a message to another live agent, by session name or id. It arrives at its next turn " +
+      "boundary, marked as from you and not from the user, and wakes it: every step it then " +
+      "takes reads its whole context again, so make one concrete message of it. For a review " +
+      "or a task: repo and commit, what changed (file:line), what to decide, what you already " +
+      "checked. From the second round on, the commit already reviewed and the new one (git diff " +
+      "<reviewed>..<new>) and what was fixed. Findings: file:line, how to reproduce, cause, " +
+      "other places with the same pattern. Set expects_reply=false when you need no answer. " +
+      `Past ${MESSAGE_DEPTH_CAP} messages in a chain within ${CHAIN_WINDOW_MINUTES} minutes ` +
+      "with no word from the person, the next waits for them (held_by says why). " +
       "Returns {messageId, status: delivered|queued_for_next_turn_boundary, held_by?, duplicate?}.",
+    // Loaded up front in Claude Code, which defers MCP tools: each first use cost a search step
+    _meta: { "anthropic/alwaysLoad": true },
     inputSchema: {
       type: "object",
       properties: {
@@ -113,19 +113,17 @@ const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
         expects_reply: {
           type: "boolean",
           description:
-            "Default true: tells the receiver you await their reply. Use false for FYI/closing messages.",
+            "Default true: the receiver is told you wait for a reply. false for FYI and closing messages.",
         },
         request_id: {
           type: "string",
           description:
-            "Idempotency key you generate. If a call times out, retry with the SAME value and " +
-            "content: Exegol returns the original result (duplicate:true) instead of sending " +
-            "again. The same key with other content is an error. (message_id is the old name.)",
+            "Optional key you make up, to retry safely after a timeout: the same key and content " +
+            "returns the original result (duplicate:true); other content is an error.",
         },
         in_reply_to: {
           type: "string",
-          description:
-            "Id of the Exegol message you are answering (shown in its header) — threads the exchange.",
+          description: "Id of the Exegol message you are answering, from its header",
         },
       },
       required: ["target", "message"],
@@ -166,10 +164,9 @@ const OWN_TOOLS: ToolBody<ExegolToolName>[] = [
     name: "messages_check",
     title: "Check for messages",
     description:
-      "Fetch the full body of messages too long to paste into your terminal. When another " +
-      "agent sends you something large, Exegol delivers a one-line pointer and holds the body " +
-      "here — call this to read it. Reading DRAINS them, so process what you get; the sender " +
-      "sees the message as consumed once you do.",
+      "Read in full the messages that were too long to paste: call it when a message in your " +
+      "terminal says so, not to look for new ones, which arrive by themselves. Reading drains " +
+      "them; messages_list still has them.",
     inputSchema: { type: "object", properties: {} },
   },
   {

@@ -21,6 +21,8 @@ function setup() {
   git(root, "init", "-q", "-b", "main", repo);
   git(repo, "config", "user.name", "t");
   git(repo, "config", "user.email", "t@t");
+  // A global core.hooksPath on the machine would skip the repo's own hooks
+  git(repo, "config", "core.hooksPath", join(repo, ".git", "hooks"));
   writeFileSync(join(repo, ".gitignore"), "cache.db\n");
   writeFileSync(join(repo, "a.txt"), "a");
   git(repo, "add", ".");
