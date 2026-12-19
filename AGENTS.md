@@ -2,7 +2,7 @@
 
 Instructions for AI coding agents (Codex, Devin, Gemini/Antigravity, OpenCode, Claude Code and
 others) working in this repo. Claude Code also loads [CLAUDE.md](CLAUDE.md), which holds the
-architecture; read it before changing a subsystem. People: [CONTRIBUTING.md](CONTRIBUTING.md).
+architecture index: read the `docs/ARCHITECTURE/` file it names before changing a subsystem. People: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Commands
 
@@ -26,7 +26,8 @@ React health: CI runs react-doctor@0.9.14 on the PR's changes; errors fail; fix 
 - Docs updated in the same change: remove the task from `docs/TASK_TODO.md` (pending work only),
   add a dated entry to `docs/TASK_COMPLETED/YYMM.md` (what and why), one user-facing line in
   `docs/CHANGELOG.md` `[Unreleased]`; a new feature or shortcut also goes in
-  `docs/GUIDES/FEATURES.md` or `KEYBOARD_SHORTCUTS.md`.
+  `docs/GUIDES/FEATURES.md` or `KEYBOARD_SHORTCUTS.md`; how it works goes in its
+  `docs/ARCHITECTURE/` file, never in `CLAUDE.md`, which every session loads.
 - One task per branch and PR; conventional commit titles (`fix(terminal): …`).
 
 ## Hard rules

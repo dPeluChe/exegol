@@ -9,7 +9,7 @@
 | `TASK_TODO.md` | **Active board** — pending tasks only, priority-ordered |
 | `TASK_COMPLETED/` | Completed task archive, monthly files (`YYMM.md`) |
 | `CHANGELOG.md` | Release-oriented history (what a user cares about per version) |
-| `ARCHITECTURE/` | Technical architecture and capability docs |
+| `ARCHITECTURE/` | How each subsystem works, one file per area (index in `CLAUDE.md`), and capability docs |
 | `PROJECT_DEFINITION/` | Vision, problem statement, stack decisions, feature roadmap (living set, created 2026-03) |
 | `GUIDES/` | Features, keyboard shortcuts, release & distribution, pipeline evidence in CI, dictation model bench |
 | `RESEARCH/` | Analyses that feed the board: competitive reviews, stack reviews, audits, benchmarks |
@@ -26,6 +26,7 @@
 | [RESEARCH/REMOTE_WORKERS_SANDBOXES_2026_11.md](./RESEARCH/REMOTE_WORKERS_SANDBOXES_2026_11.md) | Workers in cloud sandboxes instead of local worktrees: what Exegol would need, limits, providers and prices, open source managers (T229, not decided) |
 | [RESEARCH/BOTS_AND_OUTSIDE_AGENTS_2026_11.md](./RESEARCH/BOTS_AND_OUTSIDE_AGENTS_2026_11.md) | Orca Bots, TaroBird and TalkTo read against Exegol: assistants, schedules, a deploy watcher, outside agents (T230, not decided) |
 | [RESEARCH/VIEWS_CANVAS_2026_11.md](./RESEARCH/VIEWS_CANVAS_2026_11.md) | Every view of a local web app as thumbnails on one canvas: what exists, a measured spike, phased design (T228) |
+| [RESEARCH/AGENT_TOKEN_COST_2026_12.md](./RESEARCH/AGENT_TOKEN_COST_2026_12.md) | What agents spend tokens on, measured: fixed context, steps, messages, and what to change (T258) |
 | [RESEARCH/GENTLE_SHELL_GPUI_2026_12.md](./RESEARCH/GENTLE_SHELL_GPUI_2026_12.md) | gentle-shell-gpui (Rust + GPUI, one agent over RPC) read against Exegol: product ideas, render and resource tricks, CI and release hardening (T236-T242) |
 | [RESEARCH/HUNK_REVIEW_2026_12.md](./RESEARCH/HUNK_REVIEW_2026_12.md) | T239 analysis: review per hunk before (Claude Code hook) and after the write (every CLI) |
 | [RESEARCH/GENERATIVE_UI_2026_12.md](./RESEARCH/GENERATIVE_UI_2026_12.md) | T240 pilot: an agent shows a checklist or form in a floating window, `ui_show` + `ui_wait` |

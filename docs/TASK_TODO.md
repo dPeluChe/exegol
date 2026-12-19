@@ -57,6 +57,8 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T256 what idle live sessions hold: decide the idle suspend default (5.3 GB in 17 sessions idle 6-24 h), show them, processes left behind
 - T253 stdio MCP servers through npx: measure the start time, show them, Doctor offers the cheaper form
 - T257 CLI updates notice: pick which CLIs to update and restart (S)
+- T258 cost of context and messages between agents: MCP per project first, then batching, messages that do not wake, context per session
+- T259 `browser_screenshot` gives no answer in 30 s (11 of 224 calls)
 - Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
 
 **D. From the gentle-shell-gpui review** (Antonio, 2026-12-07, in this order; `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`)
@@ -216,6 +218,26 @@ Measured: suspended, stopped, failed and crashed sessions hold no process (0 PTY
 - [ ] Processes a session leaves behind: a dev server reparented to launchd after its session ended, and opencode's shared `serve --service` (337 MB, Exegol starts opencode `--standalone`, so someone typed it). Detect processes with ppid 1 whose folder is in a project and offer to stop them; never stop by pattern
 - [ ] Watch growth: read each CLI's memory against its session age, to tell a leak from a large conversation
 - [ ] Zsh forks: covered by T255; stdio MCP servers: T252, T253
+
+### T258: Cost of context and messages between agents `added: 2026-12-18`
+**Priority**: P2 (Antonio, 2026-12-18: keep on record) | **Effort**: S to M per item | **Source**: `RESEARCH/AGENT_TOKEN_COST_2026_12.md`
+
+Review rounds are not to be limited: the aim is that each one costs less. Amounts are per 14 days at API prices.
+- [ ] MCP servers per project (S): 0 of 42 projects chose a list. Suggest one in Edit project > MCP from the servers its sessions really called; try it in one busy project first (~$50 for all)
+- [ ] Show what a new session carries before its first word (instructions, MCP, skills), per project, so the heavy part is visible: each 10,000 tokens cost ~$110 (M)
+- [ ] Deliver waiting messages together (M): `deliverPendingAgentMessages` gives one per turn on purpose, so replies interleave; 410 messages were already waiting when another agent's turn ended (up to $29)
+- [ ] Messages that do not wake (M): `agent_send` with something like `wake: false`, held until the receiver's next turn. 356 of 886 messages with no reply expected led to no work (up to $32). Never the default: an approval that unblocks a merge must wake
+- [ ] Context size and idle time per session in `agents_list` and `fleet_status` (M), from the last usage record of Claude's and Codex's transcripts, so a separate task goes to a fresh session
+- [ ] Store `in_reply_to` on `messages` (S): today it only shows in the header, so messages per thread or review cannot be counted
+- [ ] Price Codex's GPT-6 models in `tokens/pricing.ts` (S): their usage shows as unpriced. Warn once in the log when a model takes its family's price because its version is not listed, which is how Opus 5.5 was misread
+- [ ] Compare two weeks later (see How to compare in the research note)
+
+### T259: `browser_screenshot` gives no answer in 30 s `added: 2026-12-18`
+**Priority**: P2 | **Effort**: S to find, fix unknown | **Source**: 21 days of transcripts
+
+28 of 224 calls failed: 11 with no answer in 30 s, 5 with `UnknownVizError`, 2 with a page script timeout; the rest had no pane.
+- [ ] Reproduce with the pane in a hidden tab or a kept hidden project, where Chromium may draw no frame
+- [ ] Answer before the bridge's 30 s with a status the agent can act on, and retry once on `UnknownVizError`
 
 ### T257: CLI updates notice, pick which CLIs to update `added: 2026-12-17`
 **Priority**: P3 (Antonio, 2026-12-17) | **Effort**: S | **Source**: the notice offering Antigravity 1.6.0 (3 sessions) and OpenCode 2.6.1 -> 2.6.3 (4 sessions) with one Update and restart for both
