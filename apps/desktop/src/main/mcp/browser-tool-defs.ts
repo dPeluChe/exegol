@@ -9,6 +9,7 @@ export interface ExegolToolDef<N extends string = string> {
     destructiveHint: boolean;
     openWorldHint: boolean;
   };
+  _meta?: Record<string, unknown>;
 }
 export type ToolBody<N extends string> = Omit<ExegolToolDef<N>, "annotations">;
 

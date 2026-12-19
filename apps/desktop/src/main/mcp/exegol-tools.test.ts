@@ -41,6 +41,10 @@ describe("exegol-tools", () => {
       );
     });
 
+    it("loads only agent_send up front in Claude Code: every session carries what is marked", () => {
+      expect(EXEGOL_TOOL_DEFS.filter((t) => t._meta).map((t) => t.name)).toEqual(["agent_send"]);
+    });
+
     it("hides the browser's write tools for read/plan access, keeps notes and inbox", () => {
       const readTools = getToolDefsForAccessMode("read").map((t) => t.name);
       expect(readTools).toContain("note_write");
