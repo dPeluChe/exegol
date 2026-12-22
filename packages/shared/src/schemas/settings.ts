@@ -20,7 +20,9 @@ import {
   DEFAULT_TERMINAL_FONT,
   IDLE_SUSPEND_HOURS,
   type IdleSuspendHours,
+  SESSION_CPU_ALERT_PERCENT,
   SESSION_MEMORY_ALERT_GB,
+  type SessionCpuAlertPercent,
   type SessionMemoryAlertGb,
   STUCK_TURN_MAX,
   STUCK_TURN_MIN,
@@ -123,6 +125,12 @@ export const settingsSchema = z.object({
       (SESSION_MEMORY_ALERT_GB as readonly number[]).includes(g),
     )
     .default(DEFAULT_SETTINGS.sessionMemoryAlertGb),
+  sessionCpuAlertPercent: z
+    .number()
+    .refine((p): p is SessionCpuAlertPercent =>
+      (SESSION_CPU_ALERT_PERCENT as readonly number[]).includes(p),
+    )
+    .default(DEFAULT_SETTINGS.sessionCpuAlertPercent),
   mutedNotificationChannels: z.array(z.string()).default([]),
   projectInterruption: z.record(z.string(), z.enum(INTERRUPTION_LEVELS)).default({}),
   ollamaUrl: z.string().default(DEFAULT_SETTINGS.ollamaUrl),

@@ -53,6 +53,9 @@ export type CliIdleRestartMinutes = (typeof CLI_IDLE_RESTART_MINUTES)[number];
 export const STUCK_TURN_PRESETS = [0, 30, 60, 120, 240] as const;
 export const SESSION_MEMORY_ALERT_GB = [0, 4, 8, 16, 32] as const;
 export type SessionMemoryAlertGb = (typeof SESSION_MEMORY_ALERT_GB)[number];
+/** Share of the machine's cores, in percent */
+export const SESSION_CPU_ALERT_PERCENT = [0, 25, 50, 75] as const;
+export type SessionCpuAlertPercent = (typeof SESSION_CPU_ALERT_PERCENT)[number];
 
 export const STUCK_TURN_MIN = 5;
 export const STUCK_TURN_MAX = 7 * 24 * 60;
@@ -87,6 +90,8 @@ export type Settings = {
   stuckTurnAlertMinutes: number;
   /** A session's terminal processes past this many GB resident raise an alert; 0 = Off */
   sessionMemoryAlertGb: SessionMemoryAlertGb;
+  /** A session's (or a project's) processes over this share of the cores for 5 min; 0 = Off */
+  sessionCpuAlertPercent: SessionCpuAlertPercent;
   /** T155.7: per-channel notification kill switches (NotificationMuteChannel ids) */
   mutedNotificationChannels: string[];
   /** Per project; a project left out is "all" */
@@ -129,6 +134,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cliIdleRestartMinutes: 30,
   stuckTurnAlertMinutes: 0,
   sessionMemoryAlertGb: 8,
+  sessionCpuAlertPercent: 50,
   mutedNotificationChannels: [],
   projectInterruption: {},
   ollamaUrl: "http://localhost:11434",

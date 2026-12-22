@@ -138,7 +138,7 @@ contextBridge.exposeInMainWorld("api", {
   },
   /** T200.10: a turn ran past the alert limit or went silent (attention item) */
   onStuckTurn: (callback: (event: unknown) => void) => listen("agent:stuck-turn", callback),
-  onMemoryAlert: (callback: (event: unknown) => void) => listen("agent:memory-alert", callback),
+  onResourceAlert: (callback: (event: unknown) => void) => listen("agent:resource-alert", callback),
   onAgentActivity: (callback: (event: unknown) => void) => listen("agent:activity", callback),
   onMessageHeld: (callback: (event: unknown) => void) => listen("agent:message-held", callback),
   onAgentRenamed: (callback: (event: unknown) => void) => listen("agent:renamed", callback),

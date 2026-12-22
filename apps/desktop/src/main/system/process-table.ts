@@ -14,6 +14,10 @@ export interface ProcRow {
   rss?: number;
   /** ps %cpu: per core, so up to 100 x cores. Not on Windows */
   cpu?: number;
+  /** CPU time used since the process started, in seconds */
+  cpuSec?: number;
+  /** Seconds since it started. Windows only, where there is no `cpu` */
+  ageSec?: number;
   args: string;
 }
 
@@ -24,10 +28,11 @@ function readFailure(err: unknown): Error {
 }
 
 /** Reads the table through `read`: callers at the same time share one read, and one that passes
- *  `maxAgeMs` takes the last result while it is that recent. `recent` never reads */
+ *  `maxAgeMs` takes the last result while it is that recent. `recent` never reads; `measuredAt` is the
+ *  middle of the last read: a slow one looks at the processes well after it started */
 export function createProcessTableReader(read: () => Promise<ProcRow[]>, now = Date.now) {
   let inFlight: Promise<ProcRow[]> | null = null;
-  let last: { at: number; rows: ProcRow[] } | null = null;
+  let last: { at: number; middle: number; rows: ProcRow[] } | null = null;
   const recent = (maxAgeMs: number): ProcRow[] | null =>
     last && now() - last.at <= maxAgeMs ? last.rows : null;
   const reader = (opts?: { maxAgeMs?: number }): Promise<ProcRow[]> => {
@@ -37,7 +42,7 @@ export function createProcessTableReader(read: () => Promise<ProcRow[]>, now = D
       const at = now();
       inFlight = read()
         .then((rows) => {
-          last = { at, rows };
+          last = { at, middle: (at + now()) / 2, rows };
           return rows;
         })
         .catch((err) => {
@@ -49,7 +54,7 @@ export function createProcessTableReader(read: () => Promise<ProcRow[]>, now = D
     }
     return inFlight;
   };
-  return Object.assign(reader, { recent });
+  return Object.assign(reader, { recent, measuredAt: () => last?.middle ?? 0 });
 }
 
 /** Every process on the machine, one `ps` for all the terminals watched. Callers at the same
@@ -59,12 +64,19 @@ export const readProcessTable = createProcessTableReader(() =>
   process.platform === "win32" ? readWin32Table() : readTable(),
 );
 
-async function readTable(): Promise<ProcRow[]> {
+const PATIENT_MS = 40_000;
+/** For a watcher of the load itself: on a saturated machine `ps` has taken 12 s, past the limit the
+ *  shared read keeps for callers that cannot wait */
+export const readProcessTablePatiently = createProcessTableReader(() =>
+  process.platform === "win32" ? readWin32Table(PATIENT_MS) : readTable(PATIENT_MS),
+);
+
+async function readTable(timeout = 5000): Promise<ProcRow[]> {
   const { stdout } = await execFileAsync(
     "ps",
-    ["-A", "-o", "pid=,ppid=,pgid=,tpgid=,tty=,rss=,%cpu=,args="],
+    ["-A", "-o", "pid=,ppid=,pgid=,tpgid=,tty=,rss=,%cpu=,time=,args="],
     {
-      timeout: 5000,
+      timeout,
       maxBuffer: 8 * 1024 * 1024,
     },
   );
@@ -123,12 +135,22 @@ export function parsePsUsage(stdout: string): ProcRow[] {
   return rows;
 }
 
+/** ps `time`: `min:sec.cc` on macOS, `[days-]hh:mm:ss` on Linux */
+export function parseCpuTime(text: string): number | undefined {
+  const m = text.replace(",", ".").match(/^(?:(\d+)-)?([\d:]+(?:\.\d+)?)$/);
+  if (!m) return undefined;
+  const seconds = (m[2] ?? "").split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+  return Number(m[1] ?? 0) * 86_400 + seconds;
+}
+
 export function parsePsTable(stdout: string): ProcRow[] {
   const rows: ProcRow[] = [];
   for (const line of stdout.split("\n")) {
     const m = line
       .trim()
-      .match(/^(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(\S+)\s+(\d+)\s+(\d+(?:[.,]\d+)?)\s+(.*)$/);
+      .match(
+        /^(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(\S+)\s+(\d+)\s+(\d+(?:[.,]\d+)?)\s+(\S+)\s+(.*)$/,
+      );
     if (m) {
       rows.push({
         pid: Number(m[1]),
@@ -139,7 +161,8 @@ export function parsePsTable(stdout: string): ProcRow[] {
         rss: Number(m[6]),
         // A comma locale prints 1,5
         cpu: Number((m[7] ?? "0").replace(",", ".")),
-        args: m[8] ?? "",
+        cpuSec: parseCpuTime(m[8] ?? ""),
+        args: m[9] ?? "",
       });
     }
   }
@@ -148,13 +171,13 @@ export function parsePsTable(stdout: string): ProcRow[] {
 
 // Windows has no ps; tasklist has no parent pid. CIM has both (and the command line)
 const WIN32_QUERY =
-  "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,CommandLine | ConvertTo-Json -Compress";
+  "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,CommandLine,@{n='AgeSec';e={((Get-Date)-$_.CreationDate).TotalSeconds}} | ConvertTo-Json -Compress";
 
-async function readWin32Table(): Promise<ProcRow[]> {
+async function readWin32Table(timeout = 10_000): Promise<ProcRow[]> {
   const { stdout } = await execFileAsync(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-Command", WIN32_QUERY],
-    { timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+    { timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true },
   );
   return parseWin32Processes(stdout);
 }
@@ -163,6 +186,10 @@ interface Win32Process {
   ProcessId?: number;
   ParentProcessId?: number;
   WorkingSetSize?: number;
+  /** In 100 ns units */
+  KernelModeTime?: number;
+  UserModeTime?: number;
+  AgeSec?: number | null;
   CommandLine?: string | null;
 }
 
@@ -182,6 +209,8 @@ export function parseWin32Processes(json: string): ProcRow[] {
             pid: p.ProcessId,
             ppid: p.ParentProcessId ?? 0,
             rss: Math.round((p.WorkingSetSize ?? 0) / 1024),
+            cpuSec: ((p.KernelModeTime ?? 0) + (p.UserModeTime ?? 0)) / 1e7,
+            ...(p.AgeSec ? { ageSec: p.AgeSec } : {}),
             args: p.CommandLine ?? "",
           },
         ]

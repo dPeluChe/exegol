@@ -38,8 +38,8 @@ export function startAgentStatusPush(queryClient: QueryClient): void {
   const offStuckTurn = window.api.onStuckTurn(({ agentId, reason }) =>
     useAgentStore.getState().addAttentionItem(agentId, { level: "info", reason, stuck: true }),
   );
-  // "critical": it can take every session down, so a "needs me" project still shows it
-  const offMemoryAlert = window.api.onMemoryAlert(({ agentId, reason }) =>
+  // "critical": it can slow or take every session down, so a "needs me" project still shows it
+  const offResourceAlert = window.api.onResourceAlert(({ agentId, reason }) =>
     useAgentStore.getState().addAttentionItem(agentId, { level: "critical", reason }),
   );
   const offActivity = window.api.onAgentActivity(({ agentId, activity }) => {
@@ -136,7 +136,7 @@ export function startAgentStatusPush(queryClient: QueryClient): void {
     stopRecovery();
     offPrWatch();
     offStuckTurn();
-    offMemoryAlert();
+    offResourceAlert();
     offActivity();
     offMessageHeld();
     offRenamed();

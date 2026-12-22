@@ -4,7 +4,9 @@ import {
   compactDuration,
   IDLE_SUSPEND_HOURS,
   type IdleSuspendHours,
+  SESSION_CPU_ALERT_PERCENT,
   SESSION_MEMORY_ALERT_GB,
+  type SessionCpuAlertPercent,
   type SessionMemoryAlertGb,
   type Settings,
   STUCK_TURN_MAX,
@@ -27,6 +29,11 @@ const RESTART_OPTIONS: [CliIdleRestartMinutes, string][] = CLI_IDLE_RESTART_MINU
 const MEMORY_OPTIONS: [SessionMemoryAlertGb, string][] = SESSION_MEMORY_ALERT_GB.map((g) => [
   g,
   g === 0 ? "Off" : `${g} GB`,
+]);
+
+const CPU_OPTIONS: [SessionCpuAlertPercent, string][] = SESSION_CPU_ALERT_PERCENT.map((p) => [
+  p,
+  p === 0 ? "Off" : `${p}% of the cores`,
 ]);
 
 const CUSTOM = -1;
@@ -94,7 +101,11 @@ export function SessionsSection({
 }: {
   settings: Pick<
     Settings,
-    "idleSuspendHours" | "stuckTurnAlertMinutes" | "cliIdleRestartMinutes" | "sessionMemoryAlertGb"
+    | "idleSuspendHours"
+    | "stuckTurnAlertMinutes"
+    | "cliIdleRestartMinutes"
+    | "sessionMemoryAlertGb"
+    | "sessionCpuAlertPercent"
   >;
   onChange: (updates: Partial<Settings>) => void;
 }) {
@@ -154,6 +165,22 @@ export function SessionsSection({
           value={settings.sessionMemoryAlertGb}
           options={MEMORY_OPTIONS}
           onChange={(sessionMemoryAlertGb) => onChange({ sessionMemoryAlertGb })}
+        />
+        <SelectRow
+          label={
+            <>
+              Alert when a session holds the CPU for 5 minutes over
+              <span className="block text-[10px] text-text-muted">
+                Everything running in its terminal counted together, averaged each minute: a build
+                or a test run that ends sooner never alerts. Also when a project&apos;s sessions
+                pass it only together. A desktop notification and an attention item, once until the
+                load goes down; nothing is stopped
+              </span>
+            </>
+          }
+          value={settings.sessionCpuAlertPercent}
+          options={CPU_OPTIONS}
+          onChange={(sessionCpuAlertPercent) => onChange({ sessionCpuAlertPercent })}
         />
       </div>
     </div>
