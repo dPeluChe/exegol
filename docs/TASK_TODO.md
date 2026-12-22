@@ -53,7 +53,7 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T213 Company: `deskFacts` dirty by event instead of git, lsof and ps every 60 s; transcript parsing
   off the main thread; cap the chat history in the renderer (M-L, profile first)
 - T185.8 replay of visible panes (up to 8 MB, ~285 ms each) or renderer-acked flow control (M-L)
-- T252 Exegol's MCP over HTTP: review again with real memory, try per CLI, then decide (Antonio, 2026-12-16: important)
+- T252 a native bridge for Exegol's MCP: about 0.5 GB less at 30 sessions (measured 2026-12-22; HTTP not recommended)
 - T256 what idle live sessions hold: decide the idle suspend default (5.3 GB in 17 sessions idle 6-24 h), show them, processes left behind
 - T253 stdio MCP servers through npx: measure the start time, show them, Doctor offers the cheaper form
 - T257 CLI updates notice: pick which CLIs to update and restart (S)
@@ -247,14 +247,15 @@ Review rounds are not to be limited: the aim is that each one costs less. Amount
 - [ ] A checkbox per CLI in the notice, all on by default; Update and restart runs only the picked ones, the rest stay offered next time
 - [ ] Later stays as is; a CLI left out is not asked about again until a newer version than the one shown
 
-### T252: Exegol's MCP over Streamable HTTP, review again with real memory `added: 2026-12-16`
-**Priority**: P1 to review (Antonio, 2026-12-16) | **Effort**: review S, build M-L | **Source**: T227 option A, `RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md`
+### T252: A native bridge for Exegol's MCP `added: 2026-12-16`
+**Priority**: P2 | **Effort**: M | **Source**: `RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md`, "Measured again" (option B; option A, HTTP, not recommended)
 
-Every session starts its own stdio bridge to Exegol's MCP socket. Measured 2026-12-16 with `footprint`: 52 bridges at about 17 MB each, ~0.9 GB of real memory, plus one process start per session. Serving MCP over Streamable HTTP from main would start nothing per session. T227 advised against it on 2026-11-12 (650 MB of ~16 GB RSS then); real memory now puts the whole fleet near 11 GB, so the share is larger than that note said.
-- [ ] Review the costs T227 option A lists, with today's numbers: a loopback port reachable by local users and web pages (`Origin` and `Host` checks, 127.0.0.1 only, token as the only gate), a fixed port or configs rewritten at each start, Claude Code giving up on a remote server after 5 retries (an app restart or update longer than that leaves sessions without Exegol's tools), no "app not running" answer while Exegol is closed, and a second transport to keep in step with the socket one
-- [ ] Try it live per CLI before deciding: Claude Code (`type: http`, `headers` with `${VAR}`), Codex (`url`, `bearer_token_env_var`), Gemini (`httpUrl`, `headers`), OpenCode (`type: remote`), Devin and agy (not verified). Sessions that share a token per folder need a per-session header to move
-- [ ] Measure: memory and start time saved at 50 sessions, and how long a session takes to get its tools back after an app restart
-- [ ] Decide: HTTP for the CLIs that pass the test with the bridge kept for the rest, a lighter bridge (T227 B, T166 thin pipe) or keep it as is
+Every session starts its own stdio bridge to Exegol's MCP socket. Measured 2026-12-22: 30 bridges hold 511 MB of own memory (18 MB each) and answer first after 116 ms. A throwaway Rust pipe did the same trip with 1.3 MB and 3 ms. It saves about 0.5 GB at 30 sessions and lightens a restart with many; CPU in use and tool calls (0.2 ms of overhead today) would not feel different.
+- [ ] Rust binary in the build: stdio to the socket, reconnect with backoff, sent or not sent on a failed call, token re-read from disk, `hello` with the parent pid, Content-Length framing, named pipe on Windows
+- [ ] Handshake and `tools/list` from main, with a short built-in answer while Exegol is closed
+- [ ] Measure it again with all of that before switching; the JS bridge stays as the fallback
+- [ ] Sign, notarize and package it on macOS, Windows and Linux; configs, app relocation, `SHIM_BIN` process naming
+- [ ] The claim guard on the same binary (it starts a process per file write in shared trees)
 
 ### T253: Stdio MCP servers started through npx `added: 2026-12-16`
 **Priority**: P2 (Antonio, 2026-12-16: start time and load) | **Effort**: S-M | **Source**: MCP survey 2026-12-16
@@ -652,8 +653,7 @@ A reboot brought back 65 sessions in two minutes: no errors, but the main proces
 - C3 (decision): a restart resumes only what is on screen, the pinned sessions and the Commander; the rest on demand
 - D3 done (2026-11-12): Edit project > MCP. Left: verify live that a strict session leaves out plugin servers and claude.ai connectors, and whether other CLIs can take a list
 - D4 done (2026-11-12): Processes by session in Monitor > Resources. Left: see it live with real MCP servers named
-- B (parked): a native bridge, shared with the claim guard
-- A (not recommended): Streamable HTTP on loopback in place of the bridge; reopened as T252 (2026-12-16)
+- B, the native bridge shared with the claim guard, is T252; A (Streamable HTTP) not recommended
 
 ### T247 — Performance review phase 2 `added: 2026-12-09`
 **Priority**: P3 | **Effort**: M per item | **Source**: exegolneondev's performance review (phase 1 shipped in #673)

@@ -485,7 +485,7 @@
     "agent:follow-ups",
     "agent:pr-watch",
     "agent:stuck-turn",
-    "agent:memory-alert",
+    "agent:resource-alert",
     "agent:activity",
     "agent:message-held",
     "agent:renamed",

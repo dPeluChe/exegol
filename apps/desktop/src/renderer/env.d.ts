@@ -167,7 +167,7 @@ interface Window {
     onStuckTurn: (
       callback: (event: { agentId: string; projectId: string; reason: string }) => void,
     ) => () => void;
-    onMemoryAlert: (
+    onResourceAlert: (
       callback: (event: { agentId: string; projectId: string; reason: string }) => void,
     ) => () => void;
     onCliSelfUpdated: (

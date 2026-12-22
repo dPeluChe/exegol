@@ -284,6 +284,27 @@ the example: 38 copies, 61 MB each, all started within two minutes):
 4. Ship a built entry point, so N starts do not transpile the source N times.
 5. Register per project where only some projects use it.
 
+## Measured again (2026-12-22)
+
+Same machine, load average around 200, 30 live bridges. The start and call times come from a fake
+socket server, 12 starts each. The native column is a small throwaway Rust pipe with no
+reconnect, token or handshake, so the real one will weigh somewhat more.
+
+| | JavaScript bridge (today) | Native pipe (prototype) |
+|---|---|---|
+| Own memory each | 18 MB | 1.3 MB |
+| 30 sessions | 511 MB (measured) | about 40 MB |
+| First answer | 116 ms (max 133) | 3 ms (max 5) |
+| A tool call's overhead | 0.20 ms | 0.03 ms |
+| CPU to start and answer 20 calls | 121 ms | 2 ms |
+
+- At rest a bridge uses about 0.01% of a core: nothing to win in CPU outside a restart.
+- Claude Code's HTTP client is better than option A says: after the five retries its docs now
+  describe background retries for up to about half an hour on transient errors
+  (<https://code.claude.com/docs/en/mcp>, read 2026-12-22). The port, the token shared per folder
+  and the second transport remain.
+- Recommendation: B, on the board as T252. Not A.
+
 ## Not measured
 
 - CPU per process during the burst; only counts, timing and memory after it.

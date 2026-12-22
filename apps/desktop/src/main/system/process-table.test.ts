@@ -10,7 +10,7 @@ import {
 describe("parsePsTable", () => {
   it("reads %cpu, a comma locale included, and keeps args with spaces", () => {
     const out =
-      "  101     1   101   101 ttys001   2048  12.5 /bin/zsh -il\n 102 101 102 -1 ?? 512 0,7 node a b\nbad\n";
+      "  101     1   101   101 ttys001   2048  12.5 1231:16.17 /bin/zsh -il\n 102 101 102 -1 ?? 512 0,7 02-01:00:05 node a b\nbad\n";
     expect(parsePsTable(out)).toEqual([
       {
         pid: 101,
@@ -20,6 +20,7 @@ describe("parsePsTable", () => {
         tty: "ttys001",
         rss: 2048,
         cpu: 12.5,
+        cpuSec: 73_876.17,
         args: "/bin/zsh -il",
       },
       {
@@ -30,6 +31,7 @@ describe("parsePsTable", () => {
         tty: "??",
         rss: 512,
         cpu: 0.7,
+        cpuSec: 176_405,
         args: "node a b",
       },
     ]);
@@ -124,15 +126,20 @@ describe("parseWin32Processes", () => {
         ProcessId: 4120,
         ParentProcessId: 900,
         WorkingSetSize: 10_485_760,
+        KernelModeTime: 10_000_000,
+        UserModeTime: 25_000_000,
+        AgeSec: 12.5,
         CommandLine: '"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoLogo',
       },
     ]);
     expect(parseWin32Processes(json)).toEqual([
-      { pid: 0, ppid: 0, rss: 8, args: "" },
+      { pid: 0, ppid: 0, rss: 8, cpuSec: 0, args: "" },
       {
         pid: 4120,
         ppid: 900,
         rss: 10_240,
+        cpuSec: 3.5,
+        ageSec: 12.5,
         args: '"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoLogo',
       },
     ]);
@@ -140,7 +147,7 @@ describe("parseWin32Processes", () => {
 
   it("takes a single object, and nothing from empty or broken output", () => {
     expect(parseWin32Processes('{"ProcessId":7,"ParentProcessId":1}')).toEqual([
-      { pid: 7, ppid: 1, rss: 0, args: "" },
+      { pid: 7, ppid: 1, rss: 0, cpuSec: 0, args: "" },
     ]);
     expect(parseWin32Processes("")).toEqual([]);
     expect(parseWin32Processes("Get-CimInstance : Access denied")).toEqual([]);
