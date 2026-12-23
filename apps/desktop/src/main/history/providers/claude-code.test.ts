@@ -100,12 +100,13 @@ describe("claudeCodeHistory", () => {
     expect(session).toMatchObject({ title: "Message relay design", headless: false });
   });
 
-  it("marks a run nobody typed in as headless, until a person opens it", async () => {
+  it("marks a run as headless only when nobody ever typed in it", async () => {
     const run = { type: "user", cwd: REPO, entrypoint: "sdk-cli", message: { content: "do it" } };
     writeTranscript("relay.jsonl", [run]);
     expect((await claudeCodeHistory.list([REPO], 0))[0]?.headless).toBe(true);
     expect(await lastLocalSession("claude-code", REPO)).toBeNull();
-    writeTranscript("relay.jsonl", [run, { ...run, entrypoint: "cli" }]);
+    // A person's session a script later resumed with `claude -p --resume`
+    writeTranscript("relay.jsonl", [{ ...run, entrypoint: "cli" }, run]);
     expect((await claudeCodeHistory.list([REPO], 0))[0]?.headless).toBe(false);
     expect((await lastLocalSession("claude-code", REPO))?.sessionId).toBe("relay");
   });

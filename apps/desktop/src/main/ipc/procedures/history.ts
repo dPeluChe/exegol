@@ -1,6 +1,8 @@
 import { isAbsolute } from "node:path";
 import { samePath } from "@exegol/shared";
 import { z } from "zod";
+import { continuesById } from "../../agents/agent-spawn-flow";
+import { liveSessionIds } from "../../agents/recover-lost-session";
 import { getProject, listWorktrees } from "../../db/queries";
 import {
   getAgentFinalOutput,
@@ -120,7 +122,13 @@ export const historyRouter = router({
     )
     .query(async ({ ctx, input }) => {
       const cwd = await launchFolder(ctx.db, input.projectId, input.cwd);
-      const last = cwd ? await lastLocalSession(input.provider, cwd) : undefined;
+      if (!cwd) return null;
+      const live = liveSessionIds(ctx.db, input.projectId, input.provider);
+      let last = await lastLocalSession(input.provider, cwd, live);
+      // The CLI's own flag takes the newest session, a live agent's included
+      if (last && live.size > 0 && !continuesById(input.provider)) {
+        last = await lastLocalSession(input.provider, cwd);
+      }
       if (last === undefined) return null;
       if (!last) return { session: null };
       const alias = sessionAliases(ctx.db, input.projectId, input.provider).get(last.sessionId);

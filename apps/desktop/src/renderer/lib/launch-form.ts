@@ -30,12 +30,9 @@ export function localSessionLabel(s: NamedLocalSession): string {
   return bothNames(s.alias, s.name ?? s.title) || s.sessionId.slice(0, 8);
 }
 
-/** What a past session is about when its CLI has no name for it; a blank task is stored as the
- *  CLI's own name, which says nothing */
+/** What its CLI calls a past session, else its task */
 export function sessionAbout(s: PastSession, cliName: string | undefined): string | null {
-  if (cliName) return cliName;
-  const task = s.taskDescription.trim();
-  return task.toLowerCase().replace(/\s+/g, "-") === s.cliType ? null : task || null;
+  return cliName || s.taskDescription.trim() || null;
 }
 
 export function pastSessionLabel(s: PastSession, cliName: string | undefined): string {

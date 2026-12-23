@@ -1,6 +1,6 @@
 // agents router, spawn and resume part: spawn, resume after a lost sidecar, shell folders, Watching pins.
 import { isAbsolute } from "node:path";
-import type { ResumableSession, SpawnPreview } from "@exegol/shared";
+import type { AgentCliType, ResumableSession, SpawnPreview } from "@exegol/shared";
 import {
   agentCliTypeSchema,
   agentCreateSchema,
@@ -20,6 +20,7 @@ import {
 import { finishAutoResume, planLostResume } from "../../agents/auto-resume-plan";
 import { settleLost, takeLostOnRestart } from "../../agents/lost-sessions";
 import { providerSessionId } from "../../agents/provider-session-id";
+import { liveSessionIds } from "../../agents/recover-lost-session";
 import { resolveSpawnTarget } from "../../agents/spawn-target";
 import { resolveTaskLabel } from "../../agents/task-label";
 import {
@@ -180,7 +181,10 @@ export const agentSpawnProcedures = {
         throw new TRPCError({ code: "BAD_REQUEST", message: "No command for this CLI" });
       }
       const cwd = getAgentCwd(ctx.db, agent.id);
-      const last = cwd ? await lastLocalSession(agent.cliType, cwd) : undefined;
+      const live = liveSessionIds(ctx.db, agent.projectId, agent.cliType);
+      // Its own last conversation is the one to continue, though its row is still live
+      if (agent.claudeSessionId) live.delete(agent.claudeSessionId);
+      const last = cwd ? await lastLocalSession(agent.cliType, cwd, live) : undefined;
       const command = [
         provider.command,
         continueLastPart(agent.cliType, provider.capabilities, last?.sessionId ?? null),
@@ -230,7 +234,11 @@ export const agentSpawnProcedures = {
         // The codename is how the user (and other agents) knew this session —
         // a resume picker listing only task text makes them re-identify it.
         alias: r.alias,
-        taskDescription: r.task_description,
+        // A blank task is stored as the CLI's name, which says nothing about the session
+        taskDescription:
+          r.task_description === resolveTaskLabel(r.cli_type as AgentCliType)
+            ? ""
+            : r.task_description,
         status: r.status,
         endedAt: r.stopped_at ?? r.started_at,
         folder: r.folder,

@@ -148,9 +148,9 @@ async function parseTranscript(
     const tail = sizeBytes > head.length ? await readTail(path, sizeBytes, NAME_TAIL_BYTES) : head;
     aiTitle = lastTitle(tail, AI_TITLE) ?? aiTitle;
     if (aiTitle) session.title = aiTitle;
-    // A run started with `claude -p` and then opened by a person ends as "cli"
-    const entrypoint = [...tail.matchAll(ENTRYPOINT)].pop() ?? [...head.matchAll(ENTRYPOINT)].pop();
-    session.headless = entrypoint?.[1]?.startsWith("sdk") ?? false;
+    // One record typed by a person is enough: `claude -p --resume` also appends to their sessions
+    const entrypoints = [head, tail].flatMap((t) => [...t.matchAll(ENTRYPOINT)].map((m) => m[1]));
+    session.headless = entrypoints.length > 0 && entrypoints.every((e) => e?.startsWith("sdk"));
     // A cut escape at the chunk edge reads as no name: the AI title stays
     const renamed = lastTitle(tail, CUSTOM_TITLE);
     if (renamed) {

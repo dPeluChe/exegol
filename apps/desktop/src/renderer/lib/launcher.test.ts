@@ -234,7 +234,7 @@ describe("sessionNameDisplay", () => {
     localSessions: [],
     lastSession: null,
   };
-  const past = { agentId: "a1", alias: "jade", cliType: "codex", taskDescription: "Codex" };
+  const past = { agentId: "a1", alias: "jade", cliType: "codex", taskDescription: "" };
   it("a new session takes a name", () => {
     expect(sessionNameDisplay(base)).toEqual({ input: true });
   });

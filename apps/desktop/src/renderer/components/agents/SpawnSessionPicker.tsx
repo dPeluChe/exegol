@@ -147,12 +147,14 @@ export function SpawnSessionPicker({
                 title={
                   last === null
                     ? `Launches with ${resumeFlag}. Exegol cannot check for a previous session of this CLI here; if it finds none, a new one starts`
-                    : `Launches with ${resumeFlag}`
+                    : last?.session
+                      ? `Continues ${localSessionLabel(last.session)}`
+                      : `Launches with ${resumeFlag}`
                 }
-                className="flex items-center gap-1.5"
+                className="flex min-w-0 max-w-full items-center gap-1.5"
               >
-                <History className="h-3 w-3" />
-                Continue last
+                <History className="h-3 w-3 shrink-0" />
+                <span className="shrink-0">Continue last</span>
                 {last?.session ? (
                   <span className="max-w-[260px] truncate font-semibold text-accent">
                     · {localSessionLabel(last.session)}
