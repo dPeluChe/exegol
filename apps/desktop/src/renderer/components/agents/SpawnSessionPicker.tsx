@@ -4,16 +4,18 @@ import { useQuery } from "@tanstack/react-query";
 import { History } from "lucide-react";
 import { useProject } from "../../hooks/use-trpc";
 import { formatTimeAgo } from "../../lib/format";
-import { sessionNameDisplay } from "../../lib/launch-form";
+import {
+  localSessionLabel,
+  type NamedLocalSession,
+  sessionAbout,
+  sessionNameDisplay,
+} from "../../lib/launch-form";
 import { sessionsInFolder } from "../../lib/launcher-sessions";
 import { trpcInvoke } from "../../lib/trpc-client";
 import { INPUT_CLASS, SpawnChip } from "./SpawnOptions";
 import type { SessionChoice } from "./use-spawn-form";
 
-interface LocalSession {
-  sessionId: string;
-  title: string | null;
-  name?: string | null;
+interface LocalSession extends NamedLocalSession {
   endedAt: number | null;
 }
 
@@ -27,6 +29,22 @@ export function useResumableSessions(projectId: string | null | undefined) {
     enabled: !!projectId,
     staleTime: 10_000,
   });
+}
+
+/** What each past session is called inside its own CLI, by agent id. A second query: the list shows
+ *  at once and names fill in once the CLI's store is read */
+export function useCliSessionNames(
+  projectId: string | null | undefined,
+  agentIds: string[],
+): Record<string, string> {
+  const { data = {} } = useQuery({
+    queryKey: ["resumableSessionNames", projectId, agentIds],
+    queryFn: () =>
+      trpcInvoke<Record<string, string>>("agents.sessionNames", { projectId, agentIds }),
+    enabled: !!projectId && agentIds.length > 0,
+    staleTime: 30_000,
+  });
+  return data;
 }
 
 /** T161: start fresh, continue the CLI's own last session, or pick one; T204: those of the
@@ -68,14 +86,7 @@ export function SpawnSessionPicker({
     projectPath,
   });
   const chipIds = resumableHere.slice(0, CHIP_COUNT).map((r) => r.agentId);
-  // A second query: the chips show at once, names fill in once the CLI's store is read
-  const { data: cliNames = {} } = useQuery({
-    queryKey: ["resumableSessionNames", projectId, chipIds],
-    queryFn: () =>
-      trpcInvoke<Record<string, string>>("agents.sessionNames", { projectId, agentIds: chipIds }),
-    enabled: chipIds.length > 0,
-    staleTime: 30_000,
-  });
+  const cliNames = useCliSessionNames(projectId, chipIds);
 
   const { data: localSessions = [] } = useQuery({
     queryKey: ["history", "resumableLocal", projectId, folder],
@@ -91,10 +102,10 @@ export function SpawnSessionPicker({
 
   // An isolated worktree is a new folder: there is nothing in it to continue
   const canContinue = !!resumeFlag && !useWorktree;
-  const { data: hasSession } = useQuery({
-    queryKey: ["history", "hasLocalSession", projectId, providerId, folder],
+  const { data: last } = useQuery({
+    queryKey: ["history", "lastLocal", projectId, providerId, folder],
     queryFn: () =>
-      trpcInvoke<boolean | null>("history.hasLocalSession", {
+      trpcInvoke<{ session: NamedLocalSession | null } | null>("history.lastLocal", {
         projectId,
         provider: providerId,
         cwd: folder,
@@ -102,11 +113,17 @@ export function SpawnSessionPicker({
     enabled: canContinue,
     staleTime: 10_000,
   });
-  // Once known, so it never appears and vanishes. false: nothing here. null: no way to check
-  const showContinue = canContinue && hasSession !== undefined && hasSession !== false;
+  // Once known, so it never appears and vanishes. No session: nothing here. null: no way to check
+  const showContinue = canContinue && last !== undefined && last?.session !== null;
 
   const hasChoices = resumableHere.length > 0 || showContinue;
-  const display = sessionNameDisplay({ session, localSessionId, cliNames, localSessions });
+  const display = sessionNameDisplay({
+    session,
+    localSessionId,
+    cliNames,
+    localSessions,
+    lastSession: last?.session ?? null,
+  });
   return (
     <div className="flex flex-col gap-1.5">
       {hasChoices && (
@@ -128,7 +145,7 @@ export function SpawnSessionPicker({
                 selected={session === "last"}
                 onClick={() => onSession("last")}
                 title={
-                  hasSession === null
+                  last === null
                     ? `Launches with ${resumeFlag}. Exegol cannot check for a previous session of this CLI here; if it finds none, a new one starts`
                     : `Launches with ${resumeFlag}`
                 }
@@ -136,33 +153,51 @@ export function SpawnSessionPicker({
               >
                 <History className="h-3 w-3" />
                 Continue last
-                <code className="text-text-muted">{resumeFlag}</code>
+                {last?.session ? (
+                  <span className="max-w-[260px] truncate font-semibold text-accent">
+                    · {localSessionLabel(last.session)}
+                  </span>
+                ) : (
+                  <code className="text-text-muted">{resumeFlag}</code>
+                )}
               </SpawnChip>
             )}
-            {resumableHere.slice(0, CHIP_COUNT).map((past) => (
-              <SpawnChip
-                key={past.agentId}
-                selected={session !== "last" && session?.agentId === past.agentId}
-                onClick={() => onSession(past)}
-                title={[past.alias, cliNames[past.agentId], past.taskDescription]
-                  .filter(Boolean)
-                  .join("\n")}
-                className="flex min-w-0 max-w-full items-center gap-1.5"
-              >
-                <History className="h-3 w-3 shrink-0" />
-                {/* The codename is how the user knew it; task text is the fallback. */}
-                <span className="max-w-[150px] shrink-0 truncate">
-                  {past.alias ?? past.taskDescription.slice(0, 24)}
-                </span>
-                {/* What the CLI itself calls it (Claude's /rename), so it matches its own resume list */}
-                {cliNames[past.agentId] && (
-                  <span className="max-w-[160px] truncate font-semibold text-accent">
-                    · {cliNames[past.agentId]}
-                  </span>
-                )}
-                <span className="text-text-muted">{formatTimeAgo(past.endedAt)}</span>
-              </SpawnChip>
-            ))}
+            {resumableHere.slice(0, CHIP_COUNT).map((past) => {
+              // What the CLI itself calls it (Claude's /rename), so it matches its own resume list
+              const about = sessionAbout(past, cliNames[past.agentId]);
+              return (
+                <SpawnChip
+                  key={past.agentId}
+                  selected={session !== "last" && session?.agentId === past.agentId}
+                  onClick={() => onSession(past)}
+                  title={[past.alias, cliNames[past.agentId], past.taskDescription]
+                    .filter(Boolean)
+                    .join("\n")}
+                  className="flex min-w-0 max-w-full items-center gap-1.5"
+                >
+                  <History className="h-3 w-3 shrink-0" />
+                  {(past.alias || !about) && (
+                    <span className="max-w-[150px] shrink-0 truncate">
+                      {past.alias ?? past.cliType}
+                    </span>
+                  )}
+                  {about && about !== past.alias && (
+                    <span
+                      className={cn(
+                        "max-w-[160px] truncate",
+                        cliNames[past.agentId]
+                          ? "font-semibold text-accent"
+                          : "text-text-secondary",
+                      )}
+                    >
+                      {past.alias && "· "}
+                      {about}
+                    </span>
+                  )}
+                  <span className="text-text-muted">{formatTimeAgo(past.endedAt)}</span>
+                </SpawnChip>
+              );
+            })}
           </div>
           {scope === "project" && resumableHere.length > 0 && (
             <span className="text-[10px] text-text-muted">
@@ -170,7 +205,7 @@ export function SpawnSessionPicker({
               project and resume where they ran
             </span>
           )}
-          {showContinue && hasSession === null && (
+          {showContinue && last === null && (
             <span className="text-[10px] text-text-muted">
               Continue last: Exegol cannot read this CLI's history here, so it may start a new one
             </span>
@@ -211,7 +246,7 @@ function LocalSessionSelect({
       <option value="">Resume a session by name...</option>
       {sessions.map((l) => (
         <option key={l.sessionId} value={l.sessionId}>
-          {(l.name ?? l.title ?? l.sessionId.slice(0, 8)).slice(0, 60)}
+          {localSessionLabel(l).slice(0, 60)}
           {l.endedAt ? ` · ${formatTimeAgo(l.endedAt)}` : ""}
         </option>
       ))}

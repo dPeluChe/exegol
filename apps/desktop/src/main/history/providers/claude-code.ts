@@ -43,14 +43,15 @@ function firstPromptText(line: HeadLine): string | null {
 
 /**
  * Transcripts are append-only JSONL and can reach tens of megabytes, so only the
- * head is read: the title, cwd, branch and start timestamp all appear in the
- * first few lines, and the file's mtime is a better end time than parsing to
- * the last line would be.
+ * head and the tail are read: the cwd, branch and start timestamp appear in the
+ * first few lines, the names near the end, and the file's mtime is a better end
+ * time than parsing to the last line would be.
  */
-const TITLE_TAIL_BYTES = 32 * 1024;
-// Claude Code writes the name again every few records; one large record pushes it past 32 KB
-const RENAME_TAIL_BYTES = 256 * 1024;
+// Claude Code writes both names again every few records; one large record pushes them past 32 KB
+const NAME_TAIL_BYTES = 256 * 1024;
 const CUSTOM_TITLE = /"type":"custom-title","customTitle":"((?:[^"\\]|\\.)*)"/g;
+const AI_TITLE = /"type":"ai-title","aiTitle":"((?:[^"\\]|\\.)*)"/g;
+const ENTRYPOINT = /"entrypoint":"([\w-]+)"/g;
 
 export const claudeCodeHistory: LocalHistoryProvider = {
   id: "claude-code",
@@ -82,14 +83,14 @@ export async function claudeSessionName(cwd: string, sessionId: string): Promise
 
 /** The last /rename name in a transcript's tail (Claude writes it again as the file grows) */
 export async function claudeRenamedTo(path: string): Promise<string | null> {
-  return lastCustomTitle(await readTail(path, undefined, RENAME_TAIL_BYTES));
+  return lastTitle(await readTail(path, undefined, NAME_TAIL_BYTES), CUSTOM_TITLE);
 }
 
-function lastCustomTitle(text: string): string | null {
-  const renamed = [...text.matchAll(CUSTOM_TITLE)].pop()?.[1];
-  if (!renamed) return null;
+function lastTitle(text: string, pattern: RegExp): string | null {
+  const title = [...text.matchAll(pattern)].pop()?.[1];
+  if (!title) return null;
   try {
-    return normalizeTitle(JSON.parse(`"${renamed}"`) as string);
+    return normalizeTitle(JSON.parse(`"${title}"`) as string);
   } catch {
     return null;
   }
@@ -143,10 +144,15 @@ async function parseTranscript(
       }
     }
 
-    // `/rename` re-appends a custom-title line through the whole transcript: the tail has the latest
-    const tail = sizeBytes > head.length ? await readTail(path, sizeBytes, TITLE_TAIL_BYTES) : head;
+    // Both titles are appended again as the transcript grows: the tail has the latest
+    const tail = sizeBytes > head.length ? await readTail(path, sizeBytes, NAME_TAIL_BYTES) : head;
+    aiTitle = lastTitle(tail, AI_TITLE) ?? aiTitle;
+    if (aiTitle) session.title = aiTitle;
+    // A run started with `claude -p` and then opened by a person ends as "cli"
+    const entrypoint = [...tail.matchAll(ENTRYPOINT)].pop() ?? [...head.matchAll(ENTRYPOINT)].pop();
+    session.headless = entrypoint?.[1]?.startsWith("sdk") ?? false;
     // A cut escape at the chunk edge reads as no name: the AI title stays
-    const renamed = lastCustomTitle(tail);
+    const renamed = lastTitle(tail, CUSTOM_TITLE);
     if (renamed) {
       session.name = renamed;
       session.title = renamed;

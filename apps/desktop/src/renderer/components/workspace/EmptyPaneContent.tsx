@@ -6,11 +6,12 @@ import { usePaneProject } from "../../contexts/ProjectScope";
 import { useCliInstalls } from "../../hooks/use-cli-updates";
 import { isLaunchable, useEnabledProviders } from "../../hooks/use-providers";
 import { fileManagerLabel } from "../../lib/keymap";
+import { pastSessionLabel } from "../../lib/launch-form";
 import { launcherActions, launcherFolder, orderedCommands } from "../../lib/launcher";
 import { sessionsInFolder } from "../../lib/launcher-sessions";
 import { useWorkspaceStore } from "../../stores/workspace";
 import { type SessionChoice, SpawnAgentModal } from "../agents/SpawnAgentModal";
-import { useResumableSessions } from "../agents/SpawnSessionPicker";
+import { useCliSessionNames, useResumableSessions } from "../agents/SpawnSessionPicker";
 import { AgentIcon } from "../common";
 import { FolderActions } from "./FolderActions";
 import { LauncherFolderPicker } from "./LauncherFolderPicker";
@@ -222,6 +223,7 @@ export function EmptyPane({ paneId, folder: remembered }: { paneId: string; fold
             {!layout.isMini && <MissingAgents installed={providers.length} />}
             {recent.sessions.length > 0 && (
               <RecentSessions
+                projectId={projectId}
                 sessions={recent.sessions}
                 elsewhere={recent.scope === "project"}
                 layout={layout}
@@ -357,11 +359,13 @@ function DuplicateInstallsBadge({ count }: { count: number }) {
 
 /** T155.5: past sessions in this folder (else the project's, said so); collapsed by default */
 function RecentSessions({
+  projectId,
   sessions,
   elsewhere,
   layout,
   onResume,
 }: {
+  projectId: string | null;
   sessions: ResumableSession[];
   elsewhere: boolean;
   layout: SizeLayout;
@@ -369,6 +373,8 @@ function RecentSessions({
 }) {
   const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronDown : ChevronRight;
+  const rows = sessions.slice(0, layout.sessionRows);
+  const cliNames = useCliSessionNames(projectId, open ? rows.map((s) => s.agentId) : []);
   return (
     <div className="mt-2 w-full max-w-sm shrink-0 pane-short:order-last pane-short:mt-0 pane-short:basis-full">
       <button
@@ -384,17 +390,17 @@ function RecentSessions({
       </button>
       {open && (
         <div className="mt-1 space-y-0.5">
-          {sessions.slice(0, layout.sessionRows).map((s) => (
+          {rows.map((s) => (
             <button
               key={s.agentId}
               type="button"
               onClick={() => onResume(s)}
               className="flex w-full items-center gap-1.5 rounded border border-border/50 bg-bg-secondary px-2 py-1 transition-colors hover:border-accent/50 hover:bg-white/[0.03]"
-              title={`Resume: ${s.taskDescription || s.cliType}`}
+              title={`Resume: ${pastSessionLabel(s, cliNames[s.agentId])}\n${s.taskDescription}`}
             >
               <AgentIcon provider={s.cliType} size={12} />
               <span className="flex-1 truncate text-left text-[10px] text-text-secondary">
-                {s.alias ?? (s.taskDescription || s.cliType)}
+                {pastSessionLabel(s, cliNames[s.agentId])}
               </span>
               <span className="shrink-0 text-[9px] tabular-nums text-text-muted">
                 {relativeTime(s.endedAt)}

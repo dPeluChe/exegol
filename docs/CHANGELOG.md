@@ -24,6 +24,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Resuming a session shows its name in Exegol and in its CLI everywhere: the launcher's chips, Continue last (all CLIs), "Resume a session by name" and Recent sessions. Claude's own titles were missed in most sessions and the first message shown instead
+- Automatic Claude runs (`claude -p`, the SDK) no longer fill the resume list or count as the last session to continue
 - The Usage page priced Claude Opus 5.5 at Opus 4 rates (about 5 times its API price), Sonnet 5.5 too high and Fable at nothing, and left out what subagents spend. Prices follow Anthropic's current table, stored usage is repriced, and subagents of the last 30 days are added on the first import after updating. Monthly limits and budgets read the corrected figures
 - The sidebar pause count and Suspended filter leave out shells kept suspended by auto-resume, and refresh at once after an auto-resume, a close or archive, or a resume from the launcher (they waited up to 2 minutes)
 - Sidebar Projects filter: "With live agents" and "No agents" leave plain terminal panes out; the suspended count uses a circled pause icon, readable at row size
