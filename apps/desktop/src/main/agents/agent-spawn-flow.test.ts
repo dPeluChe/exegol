@@ -65,7 +65,13 @@ vi.mock("../terminal/shell-wrappers", () => ({
 }));
 
 const PROVIDERS: Record<string, { capabilities: Record<string, unknown> }> = {
-  "claude-code": { capabilities: { supportsPromptArg: true, resumeFlag: "--continue" } },
+  "claude-code": {
+    capabilities: {
+      supportsPromptArg: true,
+      resumeFlag: "--continue",
+      resumeCommandPattern: "claude --resume ",
+    },
+  },
   gemini: { capabilities: { supportsPromptArg: false, resumeFlag: "" } },
   opencode: {
     capabilities: {
@@ -361,7 +367,10 @@ describe("buildPtyInvocation", () => {
       );
     };
     expect(build({ resumeSession: true }, undefined).blindResume).toBe(true);
-    expect(build({ resumeSession: true }, session("abc")).blindResume).toBe(false);
+    const known = build({ resumeSession: true }, session("abc"));
+    expect(known.blindResume).toBe(false);
+    // The session the launcher named, not whatever --continue would pick
+    expect(known.args[1]).toContain("claude --resume abc");
     const none = build({ resumeSession: true }, null);
     expect(none.blindResume).toBe(false);
     expect(none.args[1]).not.toContain("--continue");

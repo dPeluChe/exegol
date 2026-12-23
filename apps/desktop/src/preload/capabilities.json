@@ -358,7 +358,7 @@
     "history": [
       "list",
       "finalOutput",
-      "hasLocalSession",
+      "lastLocal",
       "resumableLocal"
     ],
     "models": [

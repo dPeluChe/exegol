@@ -200,3 +200,29 @@ export function getAgentFinalOutput(db: Database.Database, id: string): string |
     | undefined;
   return row?.final_output ?? null;
 }
+
+/** The name each session of a CLI had in Exegol, by the CLI's session id; the latest agent wins */
+export function sessionAliases(
+  db: Database.Database,
+  projectId: string,
+  cliType: string,
+): Map<string, string> {
+  const rows = db
+    .prepare(
+      `SELECT claude_session_id, resume_command, alias FROM agents
+       WHERE project_id = ? AND cli_type = ? AND alias IS NOT NULL
+         AND (claude_session_id IS NOT NULL OR resume_command IS NOT NULL)
+       ORDER BY COALESCE(started_at, 0)`,
+    )
+    .all(projectId, cliType) as Array<{
+    claude_session_id: string | null;
+    resume_command: string | null;
+    alias: string;
+  }>;
+  return new Map(
+    rows.flatMap((r) => {
+      const id = providerSessionId(cliType, r.claude_session_id, r.resume_command);
+      return id ? [[id, r.alias] as const] : [];
+    }),
+  );
+}

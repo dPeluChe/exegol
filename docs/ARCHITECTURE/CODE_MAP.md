@@ -19,8 +19,8 @@ apps/desktop/src/
     ipc/            router (43 routers), procedures/ (54 modules incl. history, notes, doctor, models, storage)
     history/        T181 session history: merged timeline + per-CLI local store readers
                     (claude-code, codex, droid, goose, gemini, grok) and CLI listings run in the
-                    folder (devin, opencode, kilocode: `cli-list.ts`); `hasLocalSession` /
-                    `lastLocalSession` guard the launcher's "Continue last"
+                    folder (devin, opencode, kilocode: `cli-list.ts`);
+                    `lastLocalSession` names and guards the launcher's "Continue last"
     terminal/       pty-host, sidecar entry/client/discovery/eviction/flusher, ring-buffer,
                     headless-emulator
     indexer/        project indexer (Ollama embeddings), chunker

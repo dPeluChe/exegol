@@ -134,18 +134,8 @@ async function scan(cwds: string[], since: number): Promise<LocalSession[]> {
 }
 
 /**
- * Whether this CLI recorded any session in `cwd`: a generic resume flag
- * (`--continue`, `resume --last`) exits with an error when there is none, which
- * turned "Resume" on a fresh folder into a failed agent. null = no adapter for
- * this CLI or its store can't be read, so the caller can't tell and keeps the flag.
- */
-export async function hasLocalSession(provider: string, cwd: string): Promise<boolean | null> {
-  const last = await lastLocalSession(provider, cwd);
-  return last === undefined ? null : last !== null;
-}
-
-/**
- * The newest session this CLI recorded in `cwd`: null = none, undefined = can't tell. Sessions in
+ * The newest session this CLI recorded in `cwd`: null = none (a generic resume flag such as
+ * `--continue` would exit with an error), undefined = can't tell, so keep the flag. Sessions in
  * `claimed` (run by a live agent) are skipped: a by-id resume must never join a sibling's session
  */
 export async function lastLocalSession(
@@ -173,7 +163,8 @@ export function forgetLocalSessions(provider: string, cwd: string): void {
   forgetCliListing(provider, cwd);
 }
 
-/** One provider's sessions in `cwd`; null = no adapter or an unreadable store */
+/** One provider's sessions in `cwd`, headless runs left out; null = no adapter or an unreadable
+ *  store */
 async function listLocal(
   provider: string,
   cwd: string,
@@ -182,7 +173,7 @@ async function listLocal(
   const adapter = PROVIDERS.find((p) => p.id === provider);
   if (!adapter) return null;
   try {
-    return await adapter.list([cwd], since);
+    return (await adapter.list([cwd], since)).filter((s) => !s.headless);
   } catch (err) {
     if (!(err instanceof StoreUnavailable)) {
       logger.warn(`[History] ${provider} store unreadable:`, err);

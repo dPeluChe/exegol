@@ -9,6 +9,7 @@ vi.mock("node:os", async (importOriginal) => ({
   homedir: () => home.dir,
 }));
 
+import { lastLocalSession } from "../index";
 import {
   claudeCodeHistory,
   claudeProjectDir,
@@ -86,6 +87,28 @@ describe("claudeCodeHistory", () => {
     expect(session?.title).toBe("ligamuyx");
     const dir = join(home.dir, ".claude", "projects", REPO.replace(/\//g, "-"));
     expect(await claudeRenamedTo(join(dir, "sess-named.jsonl"))).toBe("ligamuyx");
+  });
+
+  it("takes the AI title from the end, where Claude Code writes it in a long transcript", async () => {
+    writeTranscript("sess-late.jsonl", [
+      { type: "user", cwd: REPO, entrypoint: "cli", message: { content: "salio esta idea" } },
+      ...Array.from({ length: 60 }, () => ({ type: "assistant", text: "x".repeat(2000) })),
+      { type: "ai-title", aiTitle: "Message relay design", sessionId: "sess-late" },
+      { type: "assistant", text: "x".repeat(100_000) },
+    ]);
+    const [session] = await claudeCodeHistory.list([REPO], 0);
+    expect(session).toMatchObject({ title: "Message relay design", headless: false });
+  });
+
+  it("marks a run as headless only when nobody ever typed in it", async () => {
+    const run = { type: "user", cwd: REPO, entrypoint: "sdk-cli", message: { content: "do it" } };
+    writeTranscript("relay.jsonl", [run]);
+    expect((await claudeCodeHistory.list([REPO], 0))[0]?.headless).toBe(true);
+    expect(await lastLocalSession("claude-code", REPO)).toBeNull();
+    // A person's session a script later resumed with `claude -p --resume`
+    writeTranscript("relay.jsonl", [{ ...run, entrypoint: "cli" }, run]);
+    expect((await claudeCodeHistory.list([REPO], 0))[0]?.headless).toBe(false);
+    expect((await lastLocalSession("claude-code", REPO))?.sessionId).toBe("relay");
   });
 
   it("survives a truncated tail — only a prefix of the file is read", async () => {

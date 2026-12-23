@@ -59,9 +59,12 @@ interface PtyInvocation {
 /**
  * `--continue` in opencode and Kilo picks the newest session of the whole git project (all its
  * worktrees) or, outside git, of one "global" project shared by every such folder. "Continue
- * last" passes the newest session recorded in this folder instead
+ * last" passes the newest session recorded in this folder instead. Claude too: its own flag also
+ * takes a session a live agent is running, not the one the launcher names
  */
-const RESUME_LAST_BY_ID = new Set(["opencode", "kilocode"]);
+const RESUME_LAST_BY_ID = new Set(["claude-code", "opencode", "kilocode"]);
+
+export const continuesById = (cliType: string) => RESUME_LAST_BY_ID.has(cliType);
 
 /** What "continue the last session" adds to the CLI's command: its resume flag, or for the CLIs
  *  above the id of the newest session in this folder (`-s <id>`) when one is known */
@@ -71,7 +74,7 @@ export function continueLastPart(
   lastSessionId: string | null,
 ): string | undefined {
   const pattern = capabilities?.resumeCommandPattern;
-  if (RESUME_LAST_BY_ID.has(cliType) && pattern && lastSessionId) {
+  if (continuesById(cliType) && pattern && lastSessionId) {
     // The pattern starts with the registry's binary name; the caller supplies the one it runs
     return `${pattern.trim().split(/\s+/).slice(1).join(" ")} ${lastSessionId}`;
   }

@@ -15,6 +15,8 @@ export interface LocalSession {
   title: string | null;
   /** The name the user gave it (`/rename` in Claude Code); resume pickers show it first */
   name?: string | null;
+  /** A run nobody typed in (`claude -p`, the SDK): kept in History, never offered to resume */
+  headless?: boolean;
   cwd: string;
   branch: string | null;
   startedAt: number | null;

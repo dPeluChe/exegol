@@ -1,13 +1,16 @@
 import { isAbsolute } from "node:path";
 import { samePath } from "@exegol/shared";
 import { z } from "zod";
+import { continuesById } from "../../agents/agent-spawn-flow";
+import { liveSessionIds } from "../../agents/recover-lost-session";
 import { getProject, listWorktrees } from "../../db/queries";
 import {
   getAgentFinalOutput,
   listHistoryCliTypes,
   listSessionHistory,
+  sessionAliases,
 } from "../../db/queries/agent-history";
-import { hasLocalSession, listLocalSessions } from "../../history";
+import { lastLocalSession, listLocalSessions } from "../../history";
 import { mergeHistory } from "../../history/merge";
 import { claudeCodeHistory } from "../../history/providers/claude-code";
 import { isPathAllowed } from "../../security/path-guard";
@@ -99,15 +102,17 @@ export const historyRouter = router({
       const since = Math.floor(Date.now() / 1000) - DEFAULT_WINDOW_DAYS * 86_400;
       // Claude's store alone: the full scan also runs every CLI's listing (seconds) to drop them
       const local = await claudeCodeHistory.list([cwd], since).catch(() => []);
+      const aliases = sessionAliases(ctx.db, input.projectId, input.provider);
       return local
-        .filter((s) => samePath(s.cwd, cwd))
+        .filter((s) => !s.headless && samePath(s.cwd, cwd))
         .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
-        .slice(0, 15);
+        .slice(0, 15)
+        .map((s) => ({ ...s, alias: aliases.get(s.sessionId) ?? null }));
     }),
 
-  /** Whether the launcher's "Continue last" would find a session of this CLI in the project
-   *  folder: false hides it, null (no adapter, CLI missing) shows it with a caveat */
-  hasLocalSession: publicProcedure
+  /** What the launcher's "Continue last" would find of this CLI in the project folder, with its
+   *  names. No session hides it; null (no adapter, CLI missing) shows it with a caveat */
+  lastLocal: publicProcedure
     .input(
       z.object({
         projectId: z.string(),
@@ -117,7 +122,18 @@ export const historyRouter = router({
     )
     .query(async ({ ctx, input }) => {
       const cwd = await launchFolder(ctx.db, input.projectId, input.cwd);
-      return cwd ? hasLocalSession(input.provider, cwd) : null;
+      if (!cwd) return null;
+      const live = liveSessionIds(ctx.db, input.projectId, input.provider);
+      let last = await lastLocalSession(input.provider, cwd, live);
+      // The CLI's own flag takes the newest session, a live agent's included
+      if (last && live.size > 0 && !continuesById(input.provider)) {
+        last = await lastLocalSession(input.provider, cwd);
+      }
+      if (last === undefined) return null;
+      if (!last) return { session: null };
+      const alias = sessionAliases(ctx.db, input.projectId, input.provider).get(last.sessionId);
+      const { sessionId, name, title } = last;
+      return { session: { sessionId, name, title, alias: alias ?? null } };
     }),
 
   /** The tail of what a past Exegol session said. Local sessions have none —
