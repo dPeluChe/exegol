@@ -16,6 +16,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Images in a file preview zoom and pan: trackpad pinch, Ctrl or Cmd + wheel, double click, corner buttons or + - 0; drag or scroll to move around
 - An alert when a session, or a project's sessions together, holds more than half of the machine's cores for 5 minutes, naming the program (Settings > General > Sessions: Off, 25%, 50%, 75%). Shorter spikes never alert and nothing is stopped
 - Sidebar Projects filter beside the order button: all, with live sessions, with suspended sessions, waiting on you, nothing open; remembered across launches
 - Sidebar project rows: suspended sessions show a yellow pause icon, working and background sessions share one activity icon, every icon has a tooltip (the waiting-on-you and interruption icons had none), and a count of 1 shows the icon alone
