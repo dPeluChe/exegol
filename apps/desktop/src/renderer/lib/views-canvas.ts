@@ -20,11 +20,18 @@ export function cardHeight(view: ViewEntry | undefined): number {
   return Math.round(CARD_WIDTH * ratio) + CARD_LABEL_HEIGHT;
 }
 
-const clampZoom = (k: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, k));
+const LIMITS = { min: ZOOM_MIN, max: ZOOM_MAX };
+const clampZoom = (k: number, limits = LIMITS) => Math.min(limits.max, Math.max(limits.min, k));
 
 /** Zoom by `factor` keeping the canvas point under (px, py) of the viewport where it is */
-export function zoomAt(cam: Camera, px: number, py: number, factor: number): Camera {
-  const k = clampZoom(cam.k * factor);
+export function zoomAt(
+  cam: Camera,
+  px: number,
+  py: number,
+  factor: number,
+  limits = LIMITS,
+): Camera {
+  const k = clampZoom(cam.k * factor, limits);
   const scale = k / cam.k;
   return { k, x: px - (px - cam.x) * scale, y: py - (py - cam.y) * scale };
 }

@@ -1,5 +1,4 @@
 import { layoutViews, type ViewEntry, viewResolver } from "@exegol/shared";
-import { Maximize, Minus, Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useLatest } from "../../hooks/use-latest";
 import { useMountEffect } from "../../hooks/use-mount-effect";
@@ -11,6 +10,7 @@ import {
   linkCurve,
   zoomAt,
 } from "../../lib/views-canvas";
+import { ZoomControls } from "../common/ZoomControls";
 import { ViewCard } from "./ViewCard";
 
 const LAYOUT = { cardWidth: CARD_WIDTH, gapX: 28, gapY: 56, perRow: 6 };
@@ -184,35 +184,12 @@ export function ViewsCanvas({
           ) : null;
         })}
       </div>
-      <div className="absolute bottom-3 left-3 flex items-center gap-1 rounded-lg border border-border bg-bg-secondary p-1 text-text-secondary">
-        <button
-          type="button"
-          title="Zoom out"
-          className="rounded p-1 hover:bg-bg-tertiary"
-          onClick={() => zoomBy(1 / 1.25)}
-        >
-          <Minus className="h-3.5 w-3.5" />
-        </button>
-        <span className="w-10 text-center text-[11px] tabular-nums">
-          {Math.round(cam.k * 100)}%
-        </span>
-        <button
-          type="button"
-          title="Zoom in"
-          className="rounded p-1 hover:bg-bg-tertiary"
-          onClick={() => zoomBy(1.25)}
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          title="Fit all views"
-          className="rounded p-1 hover:bg-bg-tertiary"
-          onClick={() => setCamera(null)}
-        >
-          <Maximize className="h-3.5 w-3.5" />
-        </button>
-      </div>
+      <ZoomControls
+        zoom={cam.k}
+        fitTitle="Fit all views"
+        onZoomBy={zoomBy}
+        onFit={() => setCamera(null)}
+      />
     </div>
   );
 }
