@@ -8,6 +8,7 @@
     "exegol": "./dist/index.js"
   },
   "scripts": {
+    "typecheck": "tsc --noEmit",
     "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --outfile=dist/index.js --external:better-sqlite3 --external:libsql --banner:js=\"#!/usr/bin/env node\""
   },
   "dependencies": {
