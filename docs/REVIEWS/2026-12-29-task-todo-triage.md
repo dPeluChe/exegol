@@ -2,7 +2,7 @@
 
 > Base: `main` at `8499c87d`. Read-only review of the backlog, cross-checked against the code,
 > `docs/TASK_COMPLETED/`, `docs/ARCHIVED/`, PR #726 (T260, the Dec 25 audit) and Issues
-> #732, #733 and #734. The category A features were implemented in separate PRs (list below).
+> #732, #733 and #734. The category A features were implemented in separate PRs (list below). This document is PR [#741](https://github.com/dPeluChe/exegol/pull/741).
 
 ## How it was classified
 
@@ -72,12 +72,12 @@ Effort: XS < S < M < L. Value: high / medium / low according to what the backlog
 
 | Task | PR | What it does |
 |---|---|---|
-| T257 | see the PR for `feat/t257-cli-updates-pick` | Per-CLI checkbox in the updates notice; only the checked ones are updated and restarted; an unchecked CLI is not offered again until a newer version; Later behaves the same; button disabled if none is checked |
-| T210 | see the PR for `feat/t210-projects-view-filters` | Filter (reuses `ProjectsFilterMenu` and `passesFilter`), group and sort (sidebar, last activity, name) in the Projects view; the Cmd+n badges keep following the project id |
-| T259 | see the PR for `fix/t259-browser-screenshot-timeout` | 12 s (visible) and 22 s (full page) limit, one retry on a capture error, actionable error for the agent |
-| T185.21 | see the PR for `fix/t185-tasks-archive-overwrite` | Checks `files.exists`; if the read fails, aborts; does not rewrite `.gitkeep`; shows errors in a toast |
-| T258 | see the PR for `feat/t258-store-in-reply-to` | Migration `w3_054` adds `messages.in_reply_to`; it is stored on enqueue |
-| T237 | see the PR for `fix/t237-stall-sleep-noise` | Compares wall clock with monotonic and listens to `powerMonitor`; a span with suspension is not logged |
+| T257 | [#735](https://github.com/dPeluChe/exegol/pull/735) | Per-CLI checkbox in the updates notice; only the checked ones are updated and restarted; an unchecked CLI is not offered again until a newer version; Later behaves the same; button disabled if none is checked |
+| T210 | [#736](https://github.com/dPeluChe/exegol/pull/736) | Filter (reuses `ProjectsFilterMenu` and `passesFilter`), group and sort (sidebar, last activity, name) in the Projects view; the Cmd+n badges keep following the project id |
+| T259 | [#737](https://github.com/dPeluChe/exegol/pull/737) | 12 s (visible) and 22 s (full page) limit, one retry on a capture error, actionable error for the agent |
+| T185.21 | [#738](https://github.com/dPeluChe/exegol/pull/738) | Checks `files.exists`; if the read fails, aborts; does not rewrite `.gitkeep`; shows errors in a toast |
+| T258 | [#739](https://github.com/dPeluChe/exegol/pull/739) | Migration `w3_054` adds `messages.in_reply_to`; it is stored on enqueue |
+| T237 | [#740](https://github.com/dPeluChe/exegol/pull/740) | Compares wall clock with monotonic and listens to `powerMonitor`; a span with suspension is not logged |
 
 Note on T257: the backlog says both "the rest stay offered next time" and "a CLI left out is not
 asked about again until a newer version". The second was followed, as it is the more specific.
