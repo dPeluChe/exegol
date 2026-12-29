@@ -272,8 +272,8 @@ contextBridge.exposeInMainWorld("api", {
     };
   },
   dialog: {
-    // biome-ignore lint/suspicious/noExplicitAny: Electron dialog options are dynamic
-    showOpenDialog: (options: any) => safe.invoke("dialog:showOpenDialog", options),
+    showOpenDialog: (options: Electron.OpenDialogOptions) =>
+      safe.invoke("dialog:showOpenDialog", options),
   },
   windowControls: {
     minimize: () => safe.send("window:minimize"),

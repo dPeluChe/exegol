@@ -8,6 +8,7 @@ import type { LoadFailure } from "./load-state";
 import { LogRing } from "./log-ring";
 import type { RawSnapshot } from "./page-scripts";
 import { type BrowserPaneHandle, type BrowserToolContext, setBrowserHost } from "./tool-guards";
+import { _setLoadSettleMsForTest } from "./tool-outcome";
 
 const ctx: BrowserToolContext = { agentId: "agent-a", projectId: "proj-a", accessMode: "write" };
 
@@ -98,6 +99,7 @@ describe("what an action reports", () => {
   };
 
   beforeEach(() => {
+    _setLoadSettleMsForTest(0);
     db = new Database(":memory:");
     runMigrations(db);
     db.prepare("INSERT INTO projects (id, name, path) VALUES ('proj-a', 'A', '/tmp/a')").run();
@@ -107,6 +109,7 @@ describe("what an action reports", () => {
   });
 
   afterEach(() => {
+    _setLoadSettleMsForTest();
     db.close();
     forgetBrowserAgent("agent-a");
     forgetPane("pane-a");

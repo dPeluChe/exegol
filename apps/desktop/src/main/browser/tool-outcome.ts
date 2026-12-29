@@ -20,6 +20,12 @@ import {
 } from "./tool-guards";
 
 const LOAD_SETTLE_MS = 400;
+let loadSettleMs = LOAD_SETTLE_MS;
+
+/** Tests only: shortens the wait after an action. Call with no argument to restore */
+export function _setLoadSettleMsForTest(ms: number = LOAD_SETTLE_MS): void {
+  loadSettleMs = ms;
+}
 const MAX_REPORTED_ERRORS = 5;
 const MAX_ERROR_TEXT = 300;
 const VIEW_SNAPSHOT: SnapshotOptions = { full: false, offset: 0, textOffset: 0 };
@@ -113,7 +119,7 @@ export async function pageSummary(
   mark: ActionMark,
   outcome: ActionOutcome = {},
 ) {
-  await delay(LOAD_SETTLE_MS);
+  await delay(loadSettleMs);
   const stillLoading = await pane.awaitLoad();
   if (stillLoading && !pane.loadState().failure) {
     return {
