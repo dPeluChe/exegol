@@ -29,20 +29,17 @@ export async function archiveCompletedTasks({
   const archiveEntry = `\n## Archived ${date}\n${archiveLines}\n`;
 
   const archivePath = `${projectPath}/docs/tasks_completed.md`;
-  try {
-    const existing = await trpcInvoke<{ content: string }>("files.readFile", {
+  // Create only when the archive is absent; a failed read (permissions, IO) aborts instead of
+  // rewriting the file with the new entry alone.
+  const { exists } = await trpcInvoke<{ exists: boolean }>("files.exists", { path: archivePath });
+  let archiveContent = `# Completed Tasks\n${archiveEntry}`;
+  if (exists) {
+    const previous = await trpcInvoke<{ content: string }>("files.readFile", {
       path: archivePath,
     });
-    await writeFile.mutateAsync({
-      path: archivePath,
-      content: `${existing.content}${archiveEntry}`,
-    });
-  } catch {
-    await writeFile.mutateAsync({
-      path: archivePath,
-      content: `# Completed Tasks\n${archiveEntry}`,
-    });
+    archiveContent = `${previous.content}${archiveEntry}`;
   }
+  await writeFile.mutateAsync({ path: archivePath, content: archiveContent });
 
   const sortedLines = completed.map((t) => t.line).sort((a, b) => b - a);
   const { lines, eol } = splitLines(content);
@@ -84,11 +81,10 @@ export async function createTodoFile({
 > Tags: #feature #bug #refactor #docs | Priority: !high !medium !low | Agent: @claude-code
 `;
   // Ensure docs/ directory exists
-  try {
-    await trpcInvoke("files.writeFile", { path: `${projectPath}/docs/.gitkeep`, content: "" });
-  } catch {
-    /* dir may already exist */
-  }
+  // Writing docs/.gitkeep creates the directory; skip it when the file is already there.
+  const gitkeep = `${projectPath}/docs/.gitkeep`;
+  const { exists } = await trpcInvoke<{ exists: boolean }>("files.exists", { path: gitkeep });
+  if (!exists) await trpcInvoke("files.writeFile", { path: gitkeep, content: "" });
   await writeFile.mutateAsync({ path: todoPath, content: template });
   return todoPath;
 }

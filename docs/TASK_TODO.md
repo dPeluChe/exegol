@@ -812,8 +812,7 @@ Moved here from T185 on 2026-12-01 (apply only if search is kept):
 16. History adapters: merged into T191; the "resume from history" button is T181's "Resume from
     history".
 17. Parallel runs Cancel / stuck `running`: merged into T185.3.
-21. Tasks swallows errors; archiving can overwrite `tasks_completed.md`
-    (`task-file-actions.ts:40`).
+21. ~~Tasks swallows errors; archiving can overwrite `tasks_completed.md`~~ done 2026-12-29.
 22. P2 debt: `trpcMutate<any>("agents.spawn")` x9; ~30 stale biome suppressions; unused renderer
     hooks (`use-trpc-mcp`, `-search`, `-budgets`, `-scoring`); MCP serverInfo version hardcoded 1.0.0;
     CLI package 0.4.0.
@@ -821,7 +820,7 @@ Moved here from T185 on 2026-12-01 (apply only if search is kept):
 **Left from the 2026-09-28 audit** (not release blockers; moved here 2026-12-01)
 - Files: unsaved edits are lost on rename of the open file (keep drafts in a store)
 - Watching: a card waiting for input cannot be collapsed. QA: saving a test does not refresh the
-  list. Tasks: auto-detect never retries once the project loads; `.gitkeep` overwrite; GitHub issue
+  list. Tasks: auto-detect never retries once the project loads; GitHub issue
   cards drag to nothing
 - Nits: prompts empty-state wording; tray "Show/Hide" label stale; Parallel Runs promote has no error
 

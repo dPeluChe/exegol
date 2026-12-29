@@ -21,6 +21,7 @@ import {
   toggleTask,
 } from "../../../lib/markdown-tasks";
 import { trpcInvoke } from "../../../lib/trpc-client";
+import { useToastStore } from "../../../stores/toasts";
 import { TaskColumn as TaskColumnComponent } from "./tasks/TaskColumn";
 import { TaskDetailModal } from "./tasks/TaskDetailModal";
 import { TasksEmptyState } from "./tasks/TasksEmptyState";
@@ -222,25 +223,41 @@ export function TasksSection() {
 
   const handleArchiveCompleted = useCallback(async () => {
     if (!fileData || !filePath || !project) return;
-    const newContent = await archiveCompletedTasks({
-      content: fileData.content,
-      filePath,
-      projectPath: project.path,
-      writeFile,
-    });
-    if (newContent !== null) {
-      await writeAndRefresh(newContent);
+    try {
+      const newContent = await archiveCompletedTasks({
+        content: fileData.content,
+        filePath,
+        projectPath: project.path,
+        writeFile,
+      });
+      if (newContent !== null) {
+        await writeAndRefresh(newContent);
+      }
+    } catch (err) {
+      useToastStore.getState().addToast({
+        type: "error",
+        title: "Could not archive completed tasks",
+        body: err instanceof Error ? err.message : undefined,
+      });
     }
   }, [fileData, filePath, project, writeFile, writeAndRefresh]);
 
   const handleCreateTodo = useCallback(async () => {
     if (!project) return;
-    const todoPath = await createTodoFile({
-      projectName: project.name,
-      projectPath: project.path,
-      writeFile,
-    });
-    setFilePath(todoPath);
+    try {
+      const todoPath = await createTodoFile({
+        projectName: project.name,
+        projectPath: project.path,
+        writeFile,
+      });
+      setFilePath(todoPath);
+    } catch (err) {
+      useToastStore.getState().addToast({
+        type: "error",
+        title: "Could not create docs/TODO.md",
+        body: err instanceof Error ? err.message : undefined,
+      });
+    }
   }, [project, writeFile, setFilePath]);
 
   const handleDropTask = useCallback(

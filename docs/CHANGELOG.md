@@ -24,6 +24,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Archiving completed tasks never overwrites an existing `docs/tasks_completed.md` when it cannot be read, and the Tasks board shows an error instead of failing silently
 - Resuming a session shows its name in Exegol and in its CLI everywhere: the launcher's chips, Continue last (all CLIs), "Resume a session by name" and Recent sessions. Claude's own titles were missed in most sessions and the first message shown instead
 - Continue last in Claude Code opens exactly the session it names, never one a live agent is running
 - Automatic Claude runs (`claude -p`, the SDK) no longer fill the resume list or count as the last session to continue
