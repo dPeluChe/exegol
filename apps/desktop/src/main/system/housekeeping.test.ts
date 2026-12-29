@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { tokenKeyFor } from "../mcp/exegol-mcp-token-file";
 import {
   type AgentFileTarget,
@@ -25,7 +25,11 @@ const NOW = Date.now();
 const OLD = (NOW - 3 * 24 * 60 * 60 * 1000) / 1000;
 
 let root = "";
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  vi.useRealTimers();
+  if (root) rmSync(root, { recursive: true, force: true });
+  root = "";
+});
 
 function file(path: string, old = true) {
   mkdirSync(join(path, ".."), { recursive: true });
@@ -131,5 +135,86 @@ describe("mcpTokenTarget", () => {
     expect(result).toMatchObject({ files: 1 });
     expect(existsSync(orphan)).toBe(false);
     for (const kept of [live, fresh, foreign]) expect(existsSync(kept)).toBe(true);
+  });
+});
+
+describe("agentFileTargets(liveIds)", () => {
+  it("removes an ended session's files and keeps the live and the fresh ones", async () => {
+    const { paths, targets: base } = fixture();
+    const targets = agentFileTargets(() => new Set([LIVE])).map((t, i) => ({
+      ...t,
+      dir: base[i]?.dir ?? "",
+    }));
+    const FRESH = "fresh".padEnd(21, "3");
+    const at = (label: string, id: string, old = true) =>
+      file(join(paths.exegolDir, label, `${id}.json`), old);
+    const labels = ["hooks", "mcp", "model-settings"];
+    const ended = labels.map((l) => at(l, ARCHIVED));
+    const kept = [...labels.map((l) => at(l, LIVE)), ...labels.map((l) => at(l, FRESH, false))];
+    // ARCHIVED is still a row in the DB: only `keep` decides, so the reset-DB guard stays out
+    const result = await sweepOrphanAgentFiles(targets, () => new Set([ARCHIVED, LIVE]), NOW);
+    expect(result.files).toBe(ended.length);
+    for (const p of ended) expect(existsSync(p)).toBe(false);
+    for (const p of kept) expect(existsSync(p)).toBe(true);
+  });
+});
+
+/** `run` on fake timers with the DB, folders and sweeps stubbed: the real folders are never listed
+ *  (a fresh module copy, so the other tests keep the real fs) */
+async function loadSchedule() {
+  vi.resetModules();
+  const store = new Map<string, unknown>();
+  const optimize = vi.fn();
+  const sweepRecordingsMock = vi.fn(async () => {});
+  vi.doMock("node:fs/promises", () => ({
+    lstat: async () => {
+      throw new Error("ENOENT");
+    },
+    readdir: async () => [],
+    unlink: async () => {},
+  }));
+  vi.doMock("../db/client", () => ({ optimizeDatabase: optimize }));
+  vi.doMock("../dictation/recordings", () => ({ sweepRecordings: sweepRecordingsMock }));
+  vi.doMock("../db/queries/agent-live", () => ({
+    listAllLiveAgentIds: () => new Set<string>(),
+    listLiveAgentFolders: () => [],
+  }));
+  vi.doMock("../db/queries/settings", () => ({
+    getAppSettings: () => ({ dictation: {}, worktreeJanitor: false, worktreeWarnGb: 0 }),
+    getJsonSetting: (_db: unknown, key: string, fallback: unknown) => store.get(key) ?? fallback,
+    setJsonSetting: (_db: unknown, key: string, value: unknown) => store.set(key, value),
+  }));
+  vi.doMock("./worktree-housekeeping", () => ({
+    sweepOrphanWorktrees: async () => ({ removed: 0, droppedRows: 0, kept: 0 }),
+  }));
+  vi.doMock("./worktree-cleanup", () => ({ heavyWorktrees: async () => null }));
+  vi.doMock("./worktree-janitor", () => ({ runWorktreeJanitor: async () => undefined }));
+  const mod = await import("./housekeeping");
+  return { ...mod, optimize, store, sweepRecordingsMock };
+}
+
+describe("scheduleHousekeeping", () => {
+  it("runs on every daily tick even though last.at is stamped after the tick started", async () => {
+    const { scheduleHousekeeping, HOUSEKEEPING_KEY, optimize, store, sweepRecordingsMock } =
+      await loadSchedule();
+    vi.useFakeTimers();
+    sweepRecordingsMock.mockImplementation(async () => {
+      // The sweeps take seconds: `last.at` lands after the tick fired
+      vi.setSystemTime(Date.now() + 5_000);
+    });
+    scheduleHousekeeping({} as never);
+    await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+    expect(optimize).toHaveBeenCalledTimes(1);
+    const last = store.get(HOUSEKEEPING_KEY) as { at: number };
+    expect(last.at).toBeGreaterThan(0);
+    // A restart-like early tick (an hour later) still skips
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    sweepRecordingsMock.mockImplementation(async () => {});
+    const day = 24 * 60 * 60 * 1000;
+    await vi.advanceTimersByTimeAsync(day);
+    expect(optimize.mock.calls.length).toBeGreaterThanOrEqual(2);
+    const afterSecond = optimize.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(day);
+    expect(optimize.mock.calls.length).toBe(afterSecond + 1);
   });
 });

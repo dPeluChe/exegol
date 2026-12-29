@@ -6,7 +6,7 @@ import { MODEL_SETTINGS_DIR } from "../agents/launch-model";
 import { WORKTREE_ROOTS } from "../agents/worktrees";
 import { HOOKS_DIR } from "../agents/wrappers";
 import { optimizeDatabase } from "../db/client";
-import { listLiveAgentFolders } from "../db/queries/agent-live";
+import { listAllLiveAgentIds, listLiveAgentFolders } from "../db/queries/agent-live";
 import { getAppSettings, getJsonSetting, setJsonSetting } from "../db/queries/settings";
 import { sweepRecordings } from "../dictation/recordings";
 import { broadcast } from "../lib/event-bus";
@@ -21,6 +21,9 @@ import { type JanitorResult, runWorktreeJanitor } from "./worktree-janitor";
 
 const AGENT_ID = /^[A-Za-z0-9_-]{21}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** A tick arrives DAY_MS after the last one started, but `last.at` is stamped after the sweeps ran:
+ *  the gate needs slack or it skips a day. A restart within this window still skips */
+export const HOUSEKEEPING_MIN_INTERVAL_MS = DAY_MS - 60 * 60 * 1000;
 const START_DELAY_MS = 2 * 60 * 1000;
 export const HOUSEKEEPING_KEY = "housekeeping_last_run";
 
@@ -44,14 +47,18 @@ export interface HousekeepingResult {
   janitor?: JanitorResult;
 }
 
-/** Agent history (scrollback) is never swept: it stays as long as the session's row */
-export function agentFileTargets(): AgentFileTarget[] {
+/** Agent history (scrollback) is never swept: it stays as long as the session's row.
+ *  With `liveIds`, these files are kept only for live sessions: an ended session never needs its
+ *  files again (a resume writes them anew), and `minAgeMs` protects a session that just spawned or
+ *  is reattaching from the sidecar (its row is live, and its files are at most a day old) */
+export function agentFileTargets(liveIds?: () => ReadonlySet<string>): AgentFileTarget[] {
+  const keep = liveIds ? { keep: liveIds } : {};
   return [
     // Claude Code hook settings: written at every spawn, never removed
-    { label: "hooks", dir: HOOKS_DIR, suffixes: [".json"] },
+    { label: "hooks", dir: HOOKS_DIR, suffixes: [".json"], ...keep },
     // Per-agent MCP config: removed on a clean exit only, and it carries the agent's token
-    { label: "mcp", dir: MCP_CONFIG_DIR, suffixes: [".json"] },
-    { label: "model-settings", dir: MODEL_SETTINGS_DIR, suffixes: [".json"] },
+    { label: "mcp", dir: MCP_CONFIG_DIR, suffixes: [".json"], ...keep },
+    { label: "model-settings", dir: MODEL_SETTINGS_DIR, suffixes: [".json"], ...keep },
   ];
 }
 
@@ -153,10 +160,13 @@ export function scheduleHousekeeping(db: Database.Database): void {
       dictationSettingsOf(getAppSettings(db).dictation).recordingsRetentionDays,
     );
     const last = getJsonSetting<HousekeepingResult | null>(db, HOUSEKEEPING_KEY, null);
-    if (last && Date.now() - last.at < DAY_MS) return;
+    if (last && Date.now() - last.at < HOUSEKEEPING_MIN_INTERVAL_MS) return;
     optimizeDatabase(db);
     const result = await sweepOrphanAgentFiles(
-      [...agentFileTargets(), mcpTokenTarget(() => listLiveAgentFolders(db))],
+      [
+        ...agentFileTargets(() => listAllLiveAgentIds(db)),
+        mcpTokenTarget(() => listLiveAgentFolders(db)),
+      ],
       () => agentIds(db),
     );
     const worktrees = await sweepOrphanWorktrees(db, Object.values(WORKTREE_ROOTS));

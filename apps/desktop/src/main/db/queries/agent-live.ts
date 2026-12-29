@@ -128,6 +128,14 @@ export function listLiveAgentIds(db: Database.Database, projectId: string): stri
   return rows.map((r) => r.id);
 }
 
+/** Ids of every live session, across projects, shells included */
+export function listAllLiveAgentIds(db: Database.Database): ReadonlySet<string> {
+  const rows = db
+    .prepare(`SELECT id FROM agents WHERE status IN (${liveIn()})`)
+    .all(...LIVE_STATUSES) as { id: string }[];
+  return new Set(rows.map((r) => r.id));
+}
+
 /** Live non-shell sessions and their CLI, for the MCP status map */
 export function listLiveAgentClis(db: Database.Database): { id: string; cliType: string }[] {
   return db
