@@ -15,7 +15,7 @@ Keys are written for macOS; on Linux and Windows `Cmd` is `Ctrl+Shift` (see
   Add Project checks the folder as you pick it: one already added offers Go to project, one with
   no repo offers Initialize git and add (`git init`, no commit), and a folder inside a repo offers
   its root. The Projects view (`Cmd+Shift+A`; pressed there, Add Project) shows compact cards
-  with a search box and a repo count on a workspace. Your last 3 projects stay open in the
+  with a search box, a filter (live agents, waiting on you, suspended, none), a group selector, a sort (sidebar order, last active, name) and a repo count on a workspace. Your last 3 projects stay open in the
   background, so switching back keeps their terminals, browser pages, forms and scroll.
 - **One top bar**: the project's layout tabs, layout presets, Inbox, GitHub, the CLI launcher,
   Project and Monitor share a single 40 px row, so terminals keep their height. A tab is named

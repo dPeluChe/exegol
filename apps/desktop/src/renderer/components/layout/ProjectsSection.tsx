@@ -2,6 +2,7 @@ import { LIVE_STATUSES, type Project } from "@exegol/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronsDownUp, FolderPlus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useProjectFacts } from "../../hooks/use-project-facts";
 import { type SuspendedSession, useSuspendedSessions } from "../../hooks/use-suspended-sessions";
 import {
   useCreateProjectGroup,
@@ -9,7 +10,6 @@ import {
   useProjects,
   useSetProjectGroup,
 } from "../../hooks/use-trpc";
-import { needsYou } from "../../lib/agent-groups";
 import { shortcutLabel, useProjectShortcuts } from "../../lib/live-tabs";
 import { passesFilter } from "../../lib/project-filter";
 import { autoOrderProjects } from "../../lib/project-order";
@@ -154,25 +154,14 @@ export function ProjectsSection() {
     [stored, auto, shortcuts, active],
   );
   const filter = useAppStore((s) => s.projectsFilter);
-  const suspendedByProject = useSuspendedSessions();
-  const attentionItems = useAgentStore((s) => s.attentionItems);
-  const projects = useMemo(() => {
-    if (!ordered || filter === "all") return ordered;
-    const live = new Set<string>();
-    const suspended = new Set(suspendedByProject.keys());
-    for (const a of Object.values(agents)) {
-      // Agents only: a plain terminal pane is not a live session here
-      if (a.cliType === "shell" || !LIVE_STATUSES.has(a.status)) continue;
-      if (a.suspended) suspended.add(a.projectId);
-      else live.add(a.projectId);
-    }
-    const attention = new Set<string>();
-    for (const item of Object.values(attentionItems)) {
-      const agent = agents[item.agentId];
-      if (agent && needsYou(agent, item)) attention.add(item.projectId);
-    }
-    return ordered.filter((p) => passesFilter(p.id, filter, { live, suspended, attention }));
-  }, [ordered, filter, agents, attentionItems, suspendedByProject]);
+  const facts = useProjectFacts();
+  const projects = useMemo(
+    () =>
+      !ordered || filter === "all"
+        ? ordered
+        : ordered.filter((p) => passesFilter(p.id, filter, facts)),
+    [ordered, filter, facts],
+  );
   const queryClient = useQueryClient();
   const setProjectGroup = useSetProjectGroup();
   const createGroup = useCreateProjectGroup();
