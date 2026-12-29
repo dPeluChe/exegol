@@ -1,4 +1,4 @@
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import {
@@ -50,15 +50,23 @@ export async function readBinaryVersion(binPath: string, fresh = false): Promise
 
 function runVersion(binPath: string): Promise<string | null> {
   return new Promise((resolve) => {
-    exec(
-      `"${binPath}" --version`,
-      { env: shellEnv(), timeout: 3_000, windowsHide: true },
-      (err, stdout) => {
-        if (err) return resolve(null);
-        const m = stdout.trim().match(/\d+\.\d+[.\w-]*/);
-        resolve(m ? m[0] : null);
-      },
-    );
+    const done = (err: Error | null, stdout: string) => {
+      if (err) return resolve(null);
+      const m = stdout.trim().match(/\d+\.\d+[.\w-]*/);
+      resolve(m ? m[0] : null);
+    };
+    const opts = { env: shellEnv(), timeout: 3_000, windowsHide: true };
+    // No shell string: binPath is an argv entry. Windows batch shims need cmd.exe to run at all
+    if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binPath)) {
+      execFile(
+        process.env.ComSpec || "cmd.exe",
+        ["/d", "/s", "/c", binPath, "--version"],
+        opts,
+        done,
+      );
+    } else {
+      execFile(binPath, ["--version"], opts, done);
+    }
   });
 }
 
