@@ -316,6 +316,7 @@ export function enqueue(
         content: message.text,
         clientKey: row.clientKey ?? null,
         deliveryState: "queued",
+        inReplyTo: message.inReplyTo,
       }).id
     : `fu_${randomUUID()}`;
   const pending: PendingMessage = {

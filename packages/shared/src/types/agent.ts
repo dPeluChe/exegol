@@ -413,6 +413,8 @@ export type AgentMessage = {
   /** The receiver pulled it (messages_check) */
   readAt: number | null;
   deliveryState: MessageDeliveryState | null;
+  /** The message id this one answers (the sender's `inReplyTo`), null when it answers none */
+  inReplyTo: string | null;
 };
 
 /** What the PR watch last saw for one agent (T142) */

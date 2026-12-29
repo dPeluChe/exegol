@@ -228,7 +228,7 @@ Review rounds are not to be limited: the aim is that each one costs less. Amount
 - [ ] Deliver waiting messages together (M): `deliverPendingAgentMessages` gives one per turn on purpose, so replies interleave; 410 messages were already waiting when another agent's turn ended (up to $29)
 - [ ] Messages that do not wake (M): `agent_send` with something like `wake: false`, held until the receiver's next turn. 356 of 886 messages with no reply expected led to no work (up to $32). Never the default: an approval that unblocks a merge must wake
 - [ ] Context size and idle time per session in `agents_list` and `fleet_status` (M), from the last usage record of Claude's and Codex's transcripts, so a separate task goes to a fresh session
-- [ ] Store `in_reply_to` on `messages` (S): today it only shows in the header, so messages per thread or review cannot be counted
+- [x] Store `in_reply_to` on `messages` (S): today it only shows in the header, so messages per thread or review cannot be counted
 - [ ] Price Codex's GPT-6 models in `tokens/pricing.ts` (S): their usage shows as unpriced. Warn once in the log when a model takes its family's price because its version is not listed, which is how Opus 5.5 was misread
 - [ ] Compare two weeks later (see How to compare in the research note)
 
