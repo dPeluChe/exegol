@@ -1,137 +1,137 @@
-# Exegol — Triage de `docs/TASK_TODO.md`, 29 dic 2026
+# Exegol — Triage of `docs/TASK_TODO.md`, 29 Dec 2026
 
-> Base: `main` en `8499c87d`. Revisión de solo lectura del backlog, cruzada con el código, con
-> `docs/TASK_COMPLETED/`, `docs/ARCHIVED/`, el PR #726 (T260, auditoría del 25 dic) y los Issues
-> #732, #733 y #734. Las features de categoría A se implementaron en PRs aparte (lista abajo).
+> Base: `main` at `8499c87d`. Read-only review of the backlog, cross-checked against the code,
+> `docs/TASK_COMPLETED/`, `docs/ARCHIVED/`, PR #726 (T260, the Dec 25 audit) and Issues
+> #732, #733 and #734. The category A features were implemented in separate PRs (list below).
 
-## Cómo se clasificó
+## How it was classified
 
-- **A — aplicar ahora**: alcance chico o mediano, especificación clara, sin decisión de producto
-  pendiente, riesgo bajo y probable con tests en Linux.
-- **B — viable, necesita decisión de Antonio**: cambia comportamiento, toca configuración de la
-  persona, es grande (L), depende de otra decisión o necesita validación en vivo antes de elegir.
-- **C — descartar, aparcada o ya hecha**: aparcada por Antonio, superada por otra tarea, solo
-  verificación en vivo, o ya cubierta por un PR/Issue abierto.
+- **A — apply now**: small or medium scope, clear spec, no pending product decision, low risk
+  and likely testable on Linux.
+- **B — viable, needs a decision from Antonio**: changes behavior, touches the person's
+  configuration, is large (L), depends on another decision or needs live validation before choosing.
+- **C — drop, parked or already done**: parked by Antonio, superseded by another task, live
+  verification only, or already covered by an open PR/Issue.
 
-Esfuerzo: XS < S < M < L. Valor: alto / medio / bajo según lo que el backlog mismo registra
-(prioridad y uso medido).
+Effort: XS < S < M < L. Value: high / medium / low according to what the backlog itself records
+(priority and measured usage).
 
-## Resumen
+## Summary
 
-| Tarea | Qué pide (pendiente) | Estado en el código | Cat. | Esfuerzo | Razón en una línea |
+| Task | What it asks for (pending) | State in the code | Cat. | Effort | Reason in one line |
 |---|---|---|---|---|---|
-| T257 | Elegir qué CLIs actualizar en el aviso | No hecho | **A** | S | Spec clara, solo renderer → PR |
-| T210 | Filtros y orden en la vista Projects | Parcial (tarjetas compactas y búsqueda desde 2026-11-07; filtro del sidebar en #716) | **A** | S | Reutiliza el filtro del sidebar → PR |
-| T259 | `browser_screenshot` sin respuesta en 30 s | Sin límite propio en `capturePage` | **A** | S | Límite y reintento defensivos → PR; falta reproducir en vivo |
-| T185.21 | Archivar tareas puede sobrescribir `tasks_completed.md` | Confirmado: cualquier error de lectura reescribía el archivo | **A** | XS | Pérdida de datos, arreglo chico → PR |
-| T258 (`in_reply_to`) | Guardar `in_reply_to` en `messages` | Solo en memoria y en el encabezado | **A** | S | Migración aditiva → PR |
-| T237 (`[Stall]`) | No contar como stall un tramo con suspensión del sistema | Solo ignoraba tramos > 10 s | **A** | S | Diagnóstico, sin cambio de producto → PR |
-| T244 | Barras de panel angosto | No hecho | A (siguiente) | S-M | UI clara; conviene validarla a ojo |
-| T225 | Company chat: qué hizo cada herramienta | El chat solo guarda nombres | A (siguiente) | S-M | Pedido de Antonio; cuidar no mostrar salidas ni contenido |
-| T235 | Detalles de OSC 7501 (`msg`, `error`, `kind=auth`) | El parser Rust ignora `msg` y `error` | A (siguiente) | S | Toca Rust y el módulo nativo no compila en esta caja |
-| T242 (avisos ×N, tamaños de archivo) | Ideas chicas | No hecho | A (siguiente) | S | Bajo riesgo, valor bajo |
-| T179.3 | Comandos recientes arriba en la paleta | No hecho | A (siguiente) | XS | Pequeño |
-| T185.16 | Settings definidos tres veces | Sigue | A (siguiente) | S | Refactor con tests; riesgo de deriva |
-| T193.4 | `spawn-helper` sin bit de ejecución | Sin hook `afterPack` | A (siguiente) | XS | Solo verificable en un DMG de macOS |
-| T258 (precios GPT-6) | Precio de los GPT-6 de Codex | `gpt-6-*` queda sin precio | B | S | Los ids de Codex (`gpt-6-astra`, `gpt-6-mini`) no coinciden con los de la página oficial |
-| T258 (resto) | MCP por proyecto, mensajes juntos, `wake: false`, contexto por sesión | No hecho | B | S-M | Cambia entrega de mensajes y costo; Antonio lo dejó "on record" |
-| T256 | Sesiones vivas sin uso | Suspensión a 12 h hecha (#713) | B | S por ítem | "Analizar antes de decidir" |
-| T255 | Agentes sin shell interactiva | No hecho | B | M | Cambia el arranque de todos los CLIs; pide verificación en vivo |
-| T252 | Puente nativo del MCP | No hecho | B | M | Binario nuevo que firmar en 3 sistemas |
-| T253 | Servidores MCP por npx | No hecho | B | S-M | Primero medir |
-| T227 | Reinicio: reanudar solo lo visible (C3) | Espera decisión | B | M | Cambia comportamiento |
-| T226 | Ollama y búsqueda de proyecto sin uso | Sin UI | B | S | Conectar o quitar |
-| T213 | Reestructura y secciones sin uso | Fases 1-6 hechas | B | L | Decidir ocultar o quitar Pipelines, Parallel Runs, QA, Prompts |
-| T142 | Token de GitHub para agentes, guardas de merge, comentarios | Parcial | B | M | Decisión de seguridad pendiente (GH_TOKEN a agentes) |
-| T173 | Identidad MCP por sesión | opencode y Gemini hechos | B | M | Falta medir Devin y agy en vivo antes de cerrar el hueco |
-| T203 | Simulador iOS | PR draft #359 | B | L | API privada, binario de terceros |
-| T206 / T207 / T208 | Cliente API, Docker, base de datos | No hecho | B | L / M / L | "Siguiente feature grande" a elegir por Antonio |
-| T228 | Views fase 2+ | Fase 1 hecha | B | M por fase | Candidata a siguiente feature grande |
-| T230 / T229 | Asistentes, agendas, workers remotos | Análisis | B | ? | No decidido |
-| T233 / T234 | Herramientas de terminal, OSC 7577 | No hecho | B | M-L | Guardas y reglas de confianza por decidir |
-| T238 | Endurecer CI y releases | Parcial | B | M | Firma de updates y branch protection son del dueño; se cruza con #733/#734 |
-| T240 | UI generativa | Piloto hecho | B | M | Antonio tiene que probar la ventana rediseñada |
-| T212 | Find de Monaco no cierra con Esc | No reproducido | B | S | Necesita reproducción en la app |
-| T218 / T219 | Recuperar tras error de API; sobrevivir update | Parcial | B | M | T219 en espera de Windows |
-| T222 / T201 | Voz y dictado | Parcial | B | M | Licencias y elección de motor |
-| T224 | Commander | Parcial | B | M | Varias decisiones abiertas |
-| T165 / T174 | Mensajería y ideas de competidores | Muchas parciales | B | M | Diseño y decisiones |
-| T185.10 | Polls de git y PR | Parcial | B | M | Rendimiento medio-alto, cambia refresco |
-| T195 | Build universal | arm64 | B | M | ¿Hay usuarios Intel? |
-| T254 / T249 / T217 | Kanvas, LobeHub, colabs | Ideas | B | M | Prioridad baja o medición pendiente |
-| T231 / T250 | Navegador de agentes, texto externo | Parcial | B | S-M | Seguridad, pide diseño |
-| T260 (PR #726) | Auditoría 25 dic | #728, #729, #730, #731 la atienden | C | — | Ya en PRs abiertos |
-| BUG-29 | Tokens por sesión en 0 | Issue #732 | C | — | Ya registrado |
-| Dependencias vulnerables | — | Issue #733 | C | — | Ya registrado |
-| Bundle, scrollback, caché CI, log-parser | — | Issue #734 | C | — | Ya registrado |
-| T239 | Revisión por hunk | Análisis hecho | C | — | Aparcada por Antonio (2026-12-07) |
-| Aparcadas | T73, T71, T97, T114, T154, T46, T92, T60, T153, T188, T189, T122, T93, T94, T134-T139, T58 | — | C | — | Aparcadas; no reabrir sin pedido |
-| Verify live / plataformas | Listas de verificación | — | C | — | Son verificaciones de Rigo, Neptali o Antonio, no features |
+| T257 | Choose which CLIs to update in the notice | Not done | **A** | S | Clear spec, renderer only → PR |
+| T210 | Filters and sorting in the Projects view | Partial (compact cards and search since 2026-11-07; sidebar filter in #716) | **A** | S | Reuses the sidebar filter → PR |
+| T259 | `browser_screenshot` with no response in 30 s | No limit of its own on `capturePage` | **A** | S | Defensive limit and retry → PR; still needs a live repro |
+| T185.21 | Archiving tasks can overwrite `tasks_completed.md` | Confirmed: any read error rewrote the file | **A** | XS | Data loss, small fix → PR |
+| T258 (`in_reply_to`) | Store `in_reply_to` in `messages` | Only in memory and in the header | **A** | S | Additive migration → PR |
+| T237 (`[Stall]`) | Don't count a span with system suspension as a stall | Only ignored spans > 10 s | **A** | S | Diagnostics, no product change → PR |
+| T244 | Narrow-pane bars | Not done | A (next) | S-M | Clear UI; worth checking by eye |
+| T225 | Company chat: what each tool did | The chat only stores names | A (next) | S-M | Antonio's request; take care not to show outputs or content |
+| T235 | OSC 7501 details (`msg`, `error`, `kind=auth`) | The Rust parser ignores `msg` and `error` | A (next) | S | Touches Rust and the native module does not build on this box |
+| T242 (×N notices, file sizes) | Small ideas | Not done | A (next) | S | Low risk, low value |
+| T179.3 | Recent commands on top in the palette | Not done | A (next) | XS | Small |
+| T185.16 | Settings defined three times | Still the case | A (next) | S | Refactor with tests; risk of drift |
+| T193.4 | `spawn-helper` without the execute bit | No `afterPack` hook | A (next) | XS | Only verifiable in a macOS DMG |
+| T258 (GPT-6 prices) | Price of the Codex GPT-6 models | `gpt-6-*` stays unpriced | B | S | The Codex ids (`gpt-6-astra`, `gpt-6-mini`) don't match the official page |
+| T258 (rest) | Per-project MCP, batched messages, `wake: false`, per-session context | Not done | B | S-M | Changes message delivery and cost; Antonio left it "on record" |
+| T256 | Live sessions with no use | 12 h suspension done (#713) | B | S per item | "Analyze before deciding" |
+| T255 | Agents without an interactive shell | Not done | B | M | Changes the startup of every CLI; needs live verification |
+| T252 | Native MCP bridge | Not done | B | M | New binary to sign on 3 systems |
+| T253 | MCP servers via npx | Not done | B | S-M | Measure first |
+| T227 | Restart: resume only what is visible (C3) | Awaiting decision | B | M | Changes behavior |
+| T226 | Ollama and project search with no use | No UI | B | S | Wire up or remove |
+| T213 | Restructure and unused sections | Phases 1-6 done | B | L | Decide whether to hide or remove Pipelines, Parallel Runs, QA, Prompts |
+| T142 | GitHub token for agents, merge guards, comments | Partial | B | M | Security decision pending (GH_TOKEN to agents) |
+| T173 | MCP identity per session | opencode and Gemini done | B | M | Devin and agy need live measurement before closing the gap |
+| T203 | iOS simulator | Draft PR #359 | B | L | Private API, third-party binary |
+| T206 / T207 / T208 | API client, Docker, database | Not done | B | L / M / L | "Next big feature" for Antonio to choose |
+| T228 | Views phase 2+ | Phase 1 done | B | M per phase | Candidate for the next big feature |
+| T230 / T229 | Assistants, agendas, remote workers | Analysis | B | ? | Undecided |
+| T233 / T234 | Terminal tools, OSC 7577 | Not done | B | M-L | Guards and trust rules to be decided |
+| T238 | Harden CI and releases | Partial | B | M | Update signing and branch protection belong to the owner; overlaps with #733/#734 |
+| T240 | Generative UI | Pilot done | B | M | Antonio needs to try the redesigned window |
+| T212 | Monaco find does not close with Esc | Not reproduced | B | S | Needs a repro in the app |
+| T218 / T219 | Recover after an API error; survive an update | Partial | B | M | T219 waiting on Windows |
+| T222 / T201 | Voice and dictation | Partial | B | M | Licenses and engine choice |
+| T224 | Commander | Partial | B | M | Several open decisions |
+| T165 / T174 | Messaging and competitor ideas | Many partial | B | M | Design and decisions |
+| T185.10 | Git and PR polls | Partial | B | M | Medium-high performance impact, changes refresh |
+| T195 | Universal build | arm64 | B | M | Are there Intel users? |
+| T254 / T249 / T217 | Kanvas, LobeHub, colabs | Ideas | B | M | Low priority or measurement pending |
+| T231 / T250 | Agent browser, external text | Partial | B | S-M | Security, needs design |
+| T260 (PR #726) | Dec 25 audit | #728, #729, #730, #731 address it | C | — | Already in open PRs |
+| BUG-29 | Tokens per session at 0 | Issue #732 | C | — | Already filed |
+| Vulnerable dependencies | — | Issue #733 | C | — | Already filed |
+| Bundle, scrollback, CI cache, log-parser | — | Issue #734 | C | — | Already filed |
+| T239 | Per-hunk review | Analysis done | C | — | Parked by Antonio (2026-12-07) |
+| Parked | T73, T71, T97, T114, T154, T46, T92, T60, T153, T188, T189, T122, T93, T94, T134-T139, T58 | — | C | — | Parked; do not reopen unless asked |
+| Verify live / platforms | Verification checklists | — | C | — | These are checks for Rigo, Neptali or Antonio, not features |
 
-## Categoría A: implementado
+## Category A: implemented
 
-| Tarea | PR | Qué hace |
+| Task | PR | What it does |
 |---|---|---|
-| T257 | ver PR de `feat/t257-cli-updates-pick` | Casilla por CLI en el aviso de actualizaciones; solo se actualizan y reinician las marcadas; una CLI desmarcada no se vuelve a ofrecer hasta una versión más nueva; Later igual; botón deshabilitado si no hay ninguna marcada |
-| T210 | ver PR de `feat/t210-projects-view-filters` | Filtro (reutiliza `ProjectsFilterMenu` y `passesFilter`), grupo y orden (sidebar, última actividad, nombre) en la vista Projects; las insignias Cmd+n siguen al id del proyecto |
-| T259 | ver PR de `fix/t259-browser-screenshot-timeout` | Límite de 12 s (visible) y 22 s (página completa), un reintento ante error de captura, error accionable para el agente |
-| T185.21 | ver PR de `fix/t185-tasks-archive-overwrite` | Comprueba `files.exists`; si la lectura falla, aborta; no reescribe `.gitkeep`; muestra errores en toast |
-| T258 | ver PR de `feat/t258-store-in-reply-to` | Migración `w3_054` agrega `messages.in_reply_to`; se guarda al encolar |
-| T237 | ver PR de `fix/t237-stall-sleep-noise` | Compara reloj de pared con monotónico y escucha `powerMonitor`; un tramo con suspensión no se registra |
+| T257 | see the PR for `feat/t257-cli-updates-pick` | Per-CLI checkbox in the updates notice; only the checked ones are updated and restarted; an unchecked CLI is not offered again until a newer version; Later behaves the same; button disabled if none is checked |
+| T210 | see the PR for `feat/t210-projects-view-filters` | Filter (reuses `ProjectsFilterMenu` and `passesFilter`), group and sort (sidebar, last activity, name) in the Projects view; the Cmd+n badges keep following the project id |
+| T259 | see the PR for `fix/t259-browser-screenshot-timeout` | 12 s (visible) and 22 s (full page) limit, one retry on a capture error, actionable error for the agent |
+| T185.21 | see the PR for `fix/t185-tasks-archive-overwrite` | Checks `files.exists`; if the read fails, aborts; does not rewrite `.gitkeep`; shows errors in a toast |
+| T258 | see the PR for `feat/t258-store-in-reply-to` | Migration `w3_054` adds `messages.in_reply_to`; it is stored on enqueue |
+| T237 | see the PR for `fix/t237-stall-sleep-noise` | Compares wall clock with monotonic and listens to `powerMonitor`; a span with suspension is not logged |
 
-Nota de T257: el backlog dice a la vez "the rest stay offered next time" y "a CLI left out is not
-asked about again until a newer version". Se siguió la segunda, que es la más específica.
+Note on T257: the backlog says both "the rest stay offered next time" and "a CLI left out is not
+asked about again until a newer version". The second was followed, as it is the more specific.
 
-### A siguiente (no implementado en esta ronda)
-T244, T225, T235, T242 (avisos repetidos ×N), T179.3, T185.16 y T193.4 son chicas y claras, pero
-T244 y T225 necesitan revisión visual, y T235 y T193.4 tocan Rust o el empaquetado de macOS, que no
-se pueden validar en esta caja.
+### A next (not implemented in this round)
+T244, T225, T235, T242 (repeated notices ×N), T179.3, T185.16 and T193.4 are small and clear, but
+T244 and T225 need visual review, and T235 and T193.4 touch Rust or macOS packaging, which cannot
+be validated on this box.
 
-## Categoría B: propuestas y decisión pedida
+## Category B: proposals and decision requested
 
-1. **T258 precios GPT-6.** La página oficial de precios de OpenAI (leída 2026-12-29) lista
-   `gpt-6.3-astra` (8 / 40 USD por 1M, contexto corto), `gpt-6.2-sol` (2 / 10), `gpt-6.1-terra`
-   (1 / 5) y `gpt-6-luna` (0.10 / 0.50). El test de `model-lists` muestra que Codex usa
-   `gpt-6-astra` y `gpt-6-mini`. **Decidir**: confirmar con una sesión real de Codex qué ids
-   escribe en sus logs y a qué modelo oficial corresponde cada uno antes de poner precios. Mientras
-   tanto, "sin precio" es más honesto que un precio equivocado.
-2. **T258 mensajes.** Entregar juntos los mensajes en espera y `wake: false`. **Decidir** si se
-   acepta que las respuestas se intercalen distinto y quién puede mandar sin despertar.
-3. **T256.** Mostrar en Monitor > Resources las sesiones vivas sin uso, con Suspender. Es de bajo
-   riesgo y solo muestra; detectar procesos huérfanos con ppid 1 es aparte. **Decidir** si se
-   construye la vista.
-4. **T255.** Capturar el entorno de login una vez y arrancar la CLI sin shell interactiva, con
-   respaldo a `-ic`. Ahorra ~0.4-2.5 s por arranque y los zsh huérfanos de powerlevel10k.
-   **Decidir** después de probar con cada CLI y en Linux.
-5. **T252.** Puente nativo en Rust para el MCP (~0.5 GB menos con 30 sesiones). **Decidir** si vale
-   el costo de firmar y empaquetar un binario más en tres sistemas.
-6. **T226.** **Decidir** conectar la búsqueda de proyecto (notas, paleta) o quitar `search`,
-   `indexer`, el bloque de Ollama y el chequeo del Doctor.
-7. **T213.** **Decidir** ocultar (S, reversible) o quitar (M) Pipelines, Parallel Runs, QA Tests y
-   Prompts, que tenían 0 filas.
-8. **T227 C3.** **Decidir** si un reinicio reanuda solo lo visible, lo fijado y el Commander.
-9. **T142.** **Decidir** si los agentes reciben el token guardado como `GH_TOKEN`.
-10. **Siguiente feature grande.** El orden sugerido por el revisor: T228 fase 2, T207 Docker, T208
-    SQLite de solo lectura, T230 UI de agendas, T203 simulador (draft #359), T206 cliente API.
-    **Decidir** cuál va primero.
-11. **T240.** Antonio prueba la ventana rediseñada y el tipo tabla antes de seguir.
-12. **T212.** Reproducir en la app el widget de búsqueda que no cierra con Esc.
-13. **T238.** Firma de metadatos de actualización y protección de rama: pasos del dueño.
-14. **T195.** Build universal solo si hay Mac Intel que atender.
+1. **T258 GPT-6 prices.** OpenAI's official pricing page (read 2026-12-29) lists
+   `gpt-6.3-astra` (8 / 40 USD per 1M, short context), `gpt-6.2-sol` (2 / 10), `gpt-6.1-terra`
+   (1 / 5) and `gpt-6-luna` (0.10 / 0.50). The `model-lists` test shows that Codex uses
+   `gpt-6-astra` and `gpt-6-mini`. **Decide**: confirm with a real Codex session which ids it
+   writes in its logs and which official model each one maps to before setting prices. Meanwhile,
+   "unpriced" is more honest than a wrong price.
+2. **T258 messages.** Deliver waiting messages together, and `wake: false`. **Decide** whether
+   it is acceptable for replies to interleave differently and who may send without waking.
+3. **T256.** Show idle live sessions in Monitor > Resources, with Suspend. It is low risk and
+   display-only; detecting orphan processes with ppid 1 is separate. **Decide** whether to build
+   the view.
+4. **T255.** Capture the login environment once and start the CLI without an interactive shell,
+   falling back to `-ic`. Saves ~0.4-2.5 s per startup and the orphaned powerlevel10k zsh processes.
+   **Decide** after testing with each CLI and on Linux.
+5. **T252.** Native Rust bridge for the MCP (~0.5 GB less with 30 sessions). **Decide** whether it
+   is worth the cost of signing and packaging one more binary on three systems.
+6. **T226.** **Decide** whether to wire up project search (notes, palette) or remove `search`,
+   `indexer`, the Ollama block and the Doctor check.
+7. **T213.** **Decide** whether to hide (S, reversible) or remove (M) Pipelines, Parallel Runs, QA
+   Tests and Prompts, which had 0 rows.
+8. **T227 C3.** **Decide** whether a restart resumes only what is visible, pinned, and the Commander.
+9. **T142.** **Decide** whether agents receive the stored token as `GH_TOKEN`.
+10. **Next big feature.** The order suggested by the reviewer: T228 phase 2, T207 Docker, T208
+    read-only SQLite, T230 agenda UI, T203 simulator (draft #359), T206 API client.
+    **Decide** which goes first.
+11. **T240.** Antonio tries the redesigned window and the table type before continuing.
+12. **T212.** Reproduce in the app the search widget that does not close with Esc.
+13. **T238.** Update metadata signing and branch protection: owner steps.
+14. **T195.** Universal build only if there are Intel Macs to support.
 
-## Categoría C
-- T260 y los Issues #732, #733, #734 ya están registrados; #728-#731 atienden parte de T260.
-- T239 aparcada por Antonio.
-- Ideas aparcadas (lista de `TASK_TODO.md`): no reabrir sin pedido.
-- Las listas "Verify live" y de plataformas son verificaciones, no features.
+## Category C
+- T260 and Issues #732, #733, #734 are already filed; #728-#731 address part of T260.
+- T239 parked by Antonio.
+- Parked ideas (list in `TASK_TODO.md`): do not reopen unless asked.
+- The "Verify live" and platform lists are checks, not features.
 
-## Investigación externa
-- Precios GPT-6: <https://developers.openai.com/api/docs/pricing> (2026-12-29).
-- El propio backlog ya resume cómo lo hacen herramientas parecidas (Orca, Rex, Athas, Kanvas,
-  LobeHub, gentle-shell-gpui) en `docs/RESEARCH/`; no se encontró nada que cambie la clasificación.
+## External research
+- GPT-6 prices: <https://developers.openai.com/api/docs/pricing> (2026-12-29).
+- The backlog itself already summarizes how similar tools (Orca, Rex, Athas, Kanvas,
+  LobeHub, gentle-shell-gpui) do it in `docs/RESEARCH/`; nothing was found that changes the classification.
 
-## Lo que no se pudo validar
-- Nada se ejecutó en la app: la caja es Linux sin pantalla ni macOS. La UI de T257 y T210, el
-  comportamiento real de `capturePage` en paneles ocultos (T259) y la suspensión real del sistema
-  (T237) quedan para probar en el Mac de Antonio.
-- El módulo nativo de Rust no compila en esta caja (falta `pkg-config`); los tests de JS corren sin él.
+## What could not be validated
+- Nothing was run in the app: the box is Linux with no display and no macOS. The UI of T257 and T210,
+  the real behavior of `capturePage` on hidden panes (T259) and real system suspension (T237)
+  are left to be tested on Antonio's Mac.
+- The native Rust module does not build on this box (`pkg-config` is missing); the JS tests run without it.
