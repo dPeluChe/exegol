@@ -237,7 +237,7 @@ Review rounds are not to be limited: the aim is that each one costs less. Amount
 
 28 of 224 calls failed: 11 with no answer in 30 s, 5 with `UnknownVizError`, 2 with a page script timeout; the rest had no pane.
 - [ ] Reproduce with the pane in a hidden tab or a kept hidden project, where Chromium may draw no frame
-- [ ] Answer before the bridge's 30 s with a status the agent can act on, and retry once on `UnknownVizError`
+- [x] Answer before the bridge's 30 s with a status the agent can act on, and retry once on `UnknownVizError` (`browser/capture-guard.ts`, 2026-12-29; the live reproduction above is still open)
 
 ### T257: CLI updates notice, pick which CLIs to update `added: 2026-12-17`
 **Priority**: P3 (Antonio, 2026-12-17) | **Effort**: S | **Source**: the notice offering Antigravity 1.6.0 (3 sessions) and OpenCode 2.6.1 -> 2.6.3 (4 sessions) with one Update and restart for both

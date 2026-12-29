@@ -24,6 +24,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 12 s (22 s full page) with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
 - Resuming a session shows its name in Exegol and in its CLI everywhere: the launcher's chips, Continue last (all CLIs), "Resume a session by name" and Recent sessions. Claude's own titles were missed in most sessions and the first message shown instead
 - Continue last in Claude Code opens exactly the session it names, never one a live agent is running
 - Automatic Claude runs (`claude -p`, the SDK) no longer fill the resume list or count as the last session to continue
