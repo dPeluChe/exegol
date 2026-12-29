@@ -58,6 +58,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Resizing or closing a terminal whose session already ended no longer leaves the app waiting 10 seconds for an answer, which could raise a false "terminals not responding" warning. Terminal host 1.7.5, compatible
 - Sessions that print a lot in small pieces no longer slow the app down as their output piles up, and an attention notice reads only the end of the output
 
+### Fixed
+
+- The log no longer reports `[Stall]` lines for a laptop going to sleep and waking up
+
 ## [0.6.1] — 2026-12-11 — Terminals stop using up ptys, sessions restart onto updated CLIs, suspended sessions say why
 
 ### Added

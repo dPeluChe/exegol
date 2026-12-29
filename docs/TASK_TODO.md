@@ -292,8 +292,8 @@ DMG): 30+ sessions, 3 projects mounted, Company open and two agents streaming.
   133 ms. 233 `[Stall]` lines since 12-11: 129 inside a system sleep (noise, up to 9.9 s), 104 awake
   (p50 229 ms, p90 383 ms, max 534 ms), most "no tracked code", often waiting on shell promotion
   (`process table: timed out`). Render is not the bottleneck at this load: batching pushes waits
-- [ ] `[Stall]`: skip a stretch that spans a system suspend (`powerMonitor` suspend/resume), more
-  than half the lines are sleep
+- [x] `[Stall]`: skip a stretch that spans a system suspend (`powerMonitor` suspend/resume), more
+  than half the lines are sleep (2026-12-29, `spansSuspend` in `lib/main-stalls.ts`)
 - [ ] The awake 200-500 ms stalls with "no tracked code": a CPU profile of main
   (`~/.exegol/profile-startup` covers only the first 15 s) or more `trackTask` wraps to name them
 - [ ] Region times need a `package:local` build (`EXEGOL_REACT_PROFILING=1`): one session with 30+

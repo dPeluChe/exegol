@@ -2,7 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./logger", () => ({ logger: { warn: vi.fn(), info: vi.fn() } }));
 
-import { blame, stallLine, trackTask } from "./main-stalls";
+vi.mock("electron", () => ({ powerMonitor: { on: vi.fn(), off: vi.fn() } }));
+
+import { powerMonitor } from "electron";
+import {
+  blame,
+  spansSuspend,
+  stallLine,
+  startStallWatch,
+  stopStallWatch,
+  trackTask,
+} from "./main-stalls";
 
 describe("blame", () => {
   const sync = [
@@ -52,5 +62,36 @@ describe("trackTask", () => {
         throw new Error("boom");
       }),
     ).toThrow("boom");
+  });
+});
+
+describe("spansSuspend", () => {
+  const prev = { wall: 1_000_000, mono: 5_000 };
+
+  it("is false for a plain stall: both clocks moved together", () => {
+    expect(spansSuspend(prev, { wall: 1_000_400, mono: 5_400 }, [])).toBe(false);
+  });
+
+  it("is true when the wall clock gained on the monotonic one (sleep on macOS and Linux)", () => {
+    expect(spansSuspend(prev, { wall: 1_008_000, mono: 5_300 }, [])).toBe(true);
+  });
+
+  it("is true when a power event fell inside the stretch (Windows, clocks agree)", () => {
+    expect(spansSuspend(prev, { wall: 1_004_000, mono: 9_000 }, [7_000])).toBe(true);
+    expect(spansSuspend(prev, { wall: 1_004_000, mono: 9_000 }, [4_000, 9_500])).toBe(false);
+  });
+});
+
+describe("startStallWatch / stopStallWatch", () => {
+  it("listens to suspend and resume once and releases them on stop", () => {
+    const on = vi.mocked(powerMonitor.on);
+    const off = vi.mocked(powerMonitor.off);
+    on.mockClear();
+    off.mockClear();
+    startStallWatch();
+    startStallWatch();
+    expect(on.mock.calls.map((c) => c[0])).toEqual(["suspend", "resume"]);
+    stopStallWatch();
+    expect(off.mock.calls.map((c) => c[0])).toEqual(["suspend", "resume"]);
   });
 });
