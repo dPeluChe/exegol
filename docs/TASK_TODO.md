@@ -56,7 +56,6 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T252 a native bridge for Exegol's MCP: about 0.5 GB less at 30 sessions (measured 2026-12-22; HTTP not recommended)
 - T256 what idle live sessions hold: decide the idle suspend default (5.3 GB in 17 sessions idle 6-24 h), show them, processes left behind
 - T253 stdio MCP servers through npx: measure the start time, show them, Doctor offers the cheaper form
-- T257 CLI updates notice: pick which CLIs to update and restart (S)
 - T258 cost of context and messages between agents: MCP per project first, then batching, messages that do not wake, context per session
 - T259 `browser_screenshot` gives no answer in 30 s (11 of 224 calls)
 - Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
@@ -238,14 +237,6 @@ Review rounds are not to be limited: the aim is that each one costs less. Amount
 28 of 224 calls failed: 11 with no answer in 30 s, 5 with `UnknownVizError`, 2 with a page script timeout; the rest had no pane.
 - [ ] Reproduce with the pane in a hidden tab or a kept hidden project, where Chromium may draw no frame
 - [ ] Answer before the bridge's 30 s with a status the agent can act on, and retry once on `UnknownVizError`
-
-### T257: CLI updates notice, pick which CLIs to update `added: 2026-12-17`
-**Priority**: P3 (Antonio, 2026-12-17) | **Effort**: S | **Source**: the notice offering Antigravity 1.6.0 (3 sessions) and OpenCode 2.6.1 -> 2.6.3 (4 sessions) with one Update and restart for both
-
-`CliUpdatesNotice` updates and restarts every CLI it lists at once. Some updates are better left for later (a CLI whose new version is not trusted yet, or whose sessions are mid-work), so each CLI should be pickable.
-
-- [ ] A checkbox per CLI in the notice, all on by default; Update and restart runs only the picked ones, the rest stay offered next time
-- [ ] Later stays as is; a CLI left out is not asked about again until a newer version than the one shown
 
 ### T252: A native bridge for Exegol's MCP `added: 2026-12-16`
 **Priority**: P2 | **Effort**: M | **Source**: `RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md`, "Measured again" (option B; option A, HTTP, not recommended)

@@ -5,7 +5,9 @@ vi.mock("../../hooks/use-cli-updates", () => ({
   useCliUpdates: vi.fn(),
 }));
 vi.mock("../common/SessionChips", () => ({ SessionChips: vi.fn() }));
-const { cliUpdateRows, dismissedAfter, noticeOpen } = await import("./CliUpdatesNotice");
+const { cliUpdateRows, dismissedAfter, noticeOpen, pickedRows } = await import(
+  "./CliUpdatesNotice"
+);
 
 const status = (cliType: string, installed: string, latest: string | null, cmd: string | null) => ({
   cliType,
@@ -67,5 +69,26 @@ describe("cliUpdateRows", () => {
     expect(noticeOpen([a], afterB)).toBe(false);
     const newerA = { status: status("codex", "0.174.0", "0.176.0", "codex update") };
     expect(dismissedAfter(afterB, [newerA])).toBe("claude-code@2.1.341,codex@0.176.0");
+  });
+});
+
+describe("picking CLIs", () => {
+  const agy = { status: status("agy", "1.5.0", "1.6.0", "agy update") };
+  const opencode = { status: status("opencode", "2.6.1", "2.6.3", "opencode update") };
+
+  it("keeps the checked rows; a newer version of an unchecked CLI is checked again", () => {
+    expect(pickedRows([agy, opencode], new Set())).toEqual([agy, opencode]);
+    expect(pickedRows([agy, opencode], new Set(["agy@1.6.0"]))).toEqual([opencode]);
+    const newer = { status: status("agy", "1.5.0", "1.7.0", "agy update") };
+    expect(pickedRows([newer], new Set(["agy@1.6.0"]))).toEqual([newer]);
+    expect(pickedRows([agy], new Set(["agy@1.6.0"]))).toEqual([]);
+  });
+
+  it("an unchecked CLI is dismissed at the version shown, and reopens for a newer one", () => {
+    const next = dismissedAfter(null, [agy, opencode]);
+    expect(next).toBe("agy@1.6.0,opencode@2.6.3");
+    expect(noticeOpen([agy, opencode], next)).toBe(false);
+    const newer = { status: status("agy", "1.5.0", "1.7.0", "agy update") };
+    expect(noticeOpen([newer, opencode], next)).toBe(true);
   });
 });

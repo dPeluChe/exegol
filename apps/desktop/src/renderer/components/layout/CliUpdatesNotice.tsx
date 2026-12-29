@@ -69,6 +69,15 @@ export function noticeOpen(rows: Pick<Row, "status">[], dismissed: string | null
   return rows.some((r) => !seen.has(rowKey(r)));
 }
 
+/** The rows still checked: a row is unchecked by its CLI and version, so a newer version offered
+ *  later starts checked again */
+export function pickedRows<T extends Pick<Row, "status">>(
+  rows: T[],
+  unchecked: ReadonlySet<string>,
+): T[] {
+  return rows.filter((r) => !unchecked.has(rowKey(r)));
+}
+
 function readDismissed(): string | null {
   try {
     return localStorage.getItem(DISMISSED_KEY);
@@ -89,8 +98,16 @@ export function CliUpdatesNotice() {
   const [closedKey, setClosedKey] = useState<string | null>(readDismissed);
   const open = noticeOpen(rows, closedKey);
 
-  const close = () => {
-    const next = dismissedAfter(closedKey, rows);
+  const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set());
+  const picked = pickedRows(rows, unchecked);
+  const toggle = (key: string) =>
+    setUnchecked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+
+  const remember = (next: string) => {
     setClosedKey(next);
     try {
       localStorage.setItem(DISMISSED_KEY, next);
@@ -99,8 +116,10 @@ export function CliUpdatesNotice() {
     }
   };
 
-  const toUpdate = rows.filter((r) => r.status.updateAvailable && r.status.updateCommand);
-  const behind = rows.flatMap((r) => r.behind);
+  const close = () => remember(dismissedAfter(closedKey, rows));
+
+  const toUpdate = picked.filter((r) => r.status.updateAvailable && r.status.updateCommand);
+  const behind = picked.flatMap((r) => r.behind);
 
   const apply = () => {
     const restarts = useCliRestartStore.getState();
@@ -118,6 +137,7 @@ export function CliUpdatesNotice() {
         ).catch((err) => console.error("[CliUpdates] Update failed to start:", err));
       }
     }
+    // Every row shown is remembered, unchecked ones too: left out means not asked again until a newer version
     close();
   };
 
@@ -140,7 +160,14 @@ export function CliUpdatesNotice() {
           <ul className="space-y-2">
             {rows.map((r) => (
               <li key={r.status.cliType} className="text-[11px]">
-                <div className="flex items-center gap-2">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    aria-label={`Update ${nameOf(r.status.cliType)}`}
+                    checked={!unchecked.has(rowKey(r))}
+                    onChange={() => toggle(rowKey(r))}
+                    className="accent-accent"
+                  />
                   <AgentIcon provider={r.status.cliType} size={16} />
                   <span className="font-medium text-text-primary">{nameOf(r.status.cliType)}</span>
                   <span className="text-text-muted">
@@ -152,7 +179,7 @@ export function CliUpdatesNotice() {
                       ? `${r.behind.length} session${r.behind.length > 1 ? "s" : ""} on an older version`
                       : `${r.sessions.length} session${r.sessions.length > 1 ? "s" : ""}`}
                   </span>
-                </div>
+                </label>
                 {r.status.updateAvailable && r.status.updateCommand && (
                   <p className="mt-0.5 truncate pl-6 font-mono text-[10px] text-text-muted">
                     {r.status.installMethod && `${INSTALL_METHOD_LABEL[r.status.installMethod]}: `}
@@ -190,7 +217,8 @@ export function CliUpdatesNotice() {
             <button
               type="button"
               onClick={apply}
-              className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-accent/90"
+              disabled={picked.length === 0}
+              className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-accent/90 disabled:opacity-40 disabled:hover:bg-accent"
             >
               {toUpdate.length > 0 ? "Update and restart" : "Restart sessions"}
             </button>
