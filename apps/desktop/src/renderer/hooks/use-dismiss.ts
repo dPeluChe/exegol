@@ -12,13 +12,16 @@ export function useDismiss(
       if (ref.current && !ref.current.contains(e.target as Node)) onDismiss();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onDismiss();
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onDismiss();
     };
     window.addEventListener("mousedown", onMouseDown);
-    window.addEventListener("keydown", onKey);
+    // Capture: before the view or window behind, which leaves a prevented Esc alone
+    window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("mousedown", onMouseDown);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   }, [ref, active, onDismiss]);
 }

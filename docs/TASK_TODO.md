@@ -482,9 +482,8 @@ focus inside a read-only editor. Also check the Files pane's find widget behaves
 **Priority**: P2 | **Effort**: S | **Source**: user, 2026-10-27 (screenshot of the projects view
 with 28 projects). `ProjectList.tsx` renders one large card per project in a 1-3 column grid
 (`ProjectList.tsx:222`), so only ~18 fit on screen and finding one means scrolling. Compact
-cards and search shipped 2026-11-07 (`TASK_COMPLETED/2612.md`).
-- [ ] Filters: with live agents, group, recently active; sort by last active or name
-- [ ] Keep keyboard order and the Cmd+n badges consistent with the sidebar
+cards and search shipped 2026-11-07, filters and sort 2026-12-29 (`TASK_COMPLETED/2612.md`).
+- [ ] Arrow keys between the cards, in the order shown (filters, sort and the Cmd+n badges are done)
 
 ### T208: Database pane (SQLite and Postgres first) `added: 2026-10-13`
 **Priority**: P2 | **Effort**: L | **Source**: user idea 2026-10-13. Survey of the user's projects

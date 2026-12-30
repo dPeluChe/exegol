@@ -16,6 +16,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The Projects view filters by live agents, waiting on you, suspended sessions or group, and sorts by last active or name; it combines with the search, starts in the order the sidebar shows, and after a search or filter Enter opens the first project shown. Esc in its filter menu, or any menu like it, closes only the menu
 - The CLI updates notice has a checkbox per CLI (all on): Update and restart updates and restarts only the checked ones, and a CLI left unchecked stays unchecked until it has a newer version
 - Images in a file preview zoom and pan: trackpad pinch, Ctrl or Cmd + wheel, double click, corner buttons or + - 0; drag or scroll to move around
 - An alert when a session, or a project's sessions together, holds more than half of the machine's cores for 5 minutes, naming the program (Settings > General > Sessions: Off, 25%, 50%, 75%). Shorter spikes never alert and nothing is stopped
