@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import type {
   Agent,
   AgentScoreRow,
@@ -12,6 +12,7 @@ import { coreRust } from "../../agents/spawn-env";
 import { getScrollbackPath } from "../../ipc/procedures/scrollback";
 import { runNative } from "../../lib/concurrency";
 import { logger } from "../../lib/logger";
+import { getPtyHost } from "../../terminal/pty-host";
 import { getAgent } from "./agents";
 import { mapScoreRow } from "./scoring";
 import { usageByAgent } from "./session-usage";
@@ -186,11 +187,11 @@ async function computeDiffStat(
 
 function tailScrollback(agentId: string, lineCount: number): string[] {
   try {
-    const path = getScrollbackPath(agentId);
-    if (!existsSync(path)) return [];
-    const stripped = stripTerminalControlBytes(readFileSync(path, "utf-8"));
-    const lines = stripped.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    return lines.slice(-lineCount);
+    // A live session's file can be a minute behind, and its screen costs less than its whole text
+    const lines =
+      getPtyHost().screenLines(agentId) ??
+      stripTerminalControlBytes(readFileSync(getScrollbackPath(agentId), "utf-8")).split(/\r?\n/);
+    return lines.filter((l) => l.trim().length > 0).slice(-lineCount);
   } catch {
     return [];
   }
