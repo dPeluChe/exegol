@@ -165,6 +165,13 @@ function isReference(target: GhTarget, paused: boolean): Promise<boolean> {
     .catch(() => false);
 }
 
+/** A refresh that failed over a good answer: thrown so the cache keeps that answer and its time */
+class NotRefreshed extends Error {
+  constructor(readonly result: RepoResult) {
+    super("not refreshed");
+  }
+}
+
 /** Open PRs and issues of one repo. Cached: every view of the bar asks */
 function loadRepo(target: GhTarget, fresh: boolean): Promise<RepoResult> {
   const ref = { name: target.repo, folder: target.folder };
@@ -172,14 +179,23 @@ function loadRepo(target: GhTarget, fresh: boolean): Promise<RepoResult> {
   if (!owner || !name) return Promise.resolve({ failed: "other" });
   const args = ["api", "graphql", "-f", `query=${REPO_QUERY}`, "-F", `owner=${owner}`];
   args.push("-F", `name=${name}`, "-F", `n=${LIST_LIMIT}`);
-  return overviewCache.getOrCompute(
-    repoKey(target),
-    () =>
-      ghSlot(() => gh(args, target, { use: "poll" }))
-        .then((json): RepoResult => parseOverview(json, ref) ?? { failed: "other" })
-        .catch((err): RepoResult => ({ failed: isAuthFailure(err) ? "auth" : "other" })),
-    fresh,
-  );
+  const key = repoKey(target);
+  const ask = () =>
+    ghSlot(() => gh(args, target, { use: "poll" }))
+      .then((json): RepoResult => parseOverview(json, ref) ?? { failed: "other" })
+      .catch((err): RepoResult => ({ failed: isAuthFailure(err) ? "auth" : "other" }));
+  return overviewCache
+    .getOrCompute(
+      key,
+      async () => {
+        const result = await ask();
+        const last = fresh ? overviewCache.peek(key)?.value : undefined;
+        if ("failed" in result && last && !("failed" in last)) throw new NotRefreshed(result);
+        return result;
+      },
+      fresh,
+    )
+    .catch((err): RepoResult => (err instanceof NotRefreshed ? err.result : { failed: "other" }));
 }
 
 interface PollInput {
@@ -276,8 +292,10 @@ export async function projectOverview(
     now: Date.now(),
     pace,
   });
-  await mapWithConcurrency(due, REPOS_AT_ONCE, (t) => loadRepo(t, fresh));
-  return mergeOverview(
+  const answers = await mapWithConcurrency(due, REPOS_AT_ONCE, (t) => loadRepo(t, fresh));
+  const failed = fresh ? answers.filter((r) => "failed" in r) : [];
+  const why = unavailableOf(failed);
+  const overview = mergeOverview(
     own.map((t) => {
       // Past its TTL too: a repo not polled now still shows what it last said
       const last = overviewCache.peek(repoKey(t));
@@ -289,6 +307,7 @@ export async function projectOverview(
       };
     }),
   );
+  return why ? { ...overview, notRefreshed: { repos: failed.length, why } } : overview;
 }
 
 /** Each repo gets its own branch: a worktree is reused by branch name across a project */

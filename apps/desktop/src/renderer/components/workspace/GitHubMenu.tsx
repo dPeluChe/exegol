@@ -109,7 +109,7 @@ export function GitHubMenu() {
             />
           ) : (
             <>
-              <RefreshRow projectId={projectId} checkedAt={data.checkedAt} />
+              <RefreshRow projectId={projectId} overview={data} />
               <TaskList
                 overview={data}
                 manyRepos={manyRepos}
@@ -124,17 +124,11 @@ export function GitHubMenu() {
   );
 }
 
-function RefreshRow({
-  projectId,
-  checkedAt,
-}: {
-  projectId: string;
-  checkedAt: number | undefined;
-}) {
+function RefreshRow({ projectId, overview }: { projectId: string; overview: GitHubOverview }) {
   const refresh = useRefreshGitHubOverview(projectId);
   return (
     <div className="flex items-center justify-between px-3 pt-1 text-[10px] text-text-muted">
-      {checkedAgo(checkedAt)}
+      {checkedAgo(overview)}
       <button
         type="button"
         onClick={() => refresh.mutate()}

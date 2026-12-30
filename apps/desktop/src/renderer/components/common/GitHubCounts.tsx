@@ -20,8 +20,8 @@ function itemLines(items: Item[]): string[] {
 const TONE = "flex shrink-0 items-center gap-0.5 text-[9px] tabular-nums";
 
 /** Its own component, so the age is the one at the time the tooltip opens */
-function RefreshHint({ checkedAt }: { checkedAt: number | undefined }) {
-  return <p className="mt-1 text-text-muted">{checkedAgo(checkedAt)}. Click to refresh</p>;
+function RefreshHint({ overview }: { overview: GitHubOverview | undefined }) {
+  return <p className="mt-1 text-text-muted">{checkedAgo(overview)}. Click to refresh</p>;
 }
 
 /** GitHub's own marks: the pull request glyph for PRs, the circled dot for issues. A click asks
@@ -37,7 +37,7 @@ export function GitHubCounts({
   const prs = overview?.prs ?? [];
   const issues = overview?.issues ?? [];
   const tip = {
-    footer: <RefreshHint checkedAt={overview?.checkedAt} />,
+    footer: <RefreshHint overview={overview} />,
     onClick: () => {
       if (!refresh.isPending) refresh.mutate();
     },

@@ -271,6 +271,14 @@ describe("a refresh the person asks for", () => {
     expect(asked()).toBe(1);
     await load(true);
     expect(asked()).toBe(2);
+
+    exec.mockRejectedValue({ code: 1, stderr: "could not connect" });
+    const failed = await load(true);
+    expect(failed.notRefreshed).toEqual({ repos: 1, why: "unreachable" });
+    expect(failed.unavailable).toBeUndefined();
+    const later = await load(false);
+    expect(later.repos.map((r) => r.status)).toEqual(["ok"]);
+    expect(later.notRefreshed).toBeUndefined();
   });
 });
 

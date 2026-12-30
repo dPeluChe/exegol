@@ -16,8 +16,22 @@ export const UNAVAILABLE_TEXT: Record<GitHubUnavailable, { label: string; title:
   unreachable: { label: "Offline", title: "GitHub did not answer" },
 };
 
-export const checkedAgo = (at: number | undefined) =>
-  at ? `Checked ${formatTimeAgoLong(Math.floor(at / 1000))}` : "Not checked yet";
+/** With several repos the time is the oldest's: a background poll asks a few at a time */
+export function checkedAgo(overview: Pick<GitHubOverview, "checkedAt" | "repos"> | undefined) {
+  if (!overview?.checkedAt) return "Not checked yet";
+  const ago = formatTimeAgoLong(Math.floor(overview.checkedAt / 1000));
+  const n = overview.repos.length;
+  return n > 1 ? `${n} repos, oldest checked ${ago}` : `Checked ${ago}`;
+}
+
+/** Why a refresh fell short, or null when every repo answered */
+export function notRefreshedText(overview: GitHubOverview): string | null {
+  const why = overview.unavailable ?? overview.notRefreshed?.why;
+  if (!why) return null;
+  const { title } = UNAVAILABLE_TEXT[why];
+  const [failed, all] = [overview.notRefreshed?.repos ?? 0, overview.repos.length];
+  return all > 1 && failed > 0 ? `${title} (${failed} of ${all} repos)` : title;
+}
 
 export const sameRepo = (a: GitHubRepoRef, b: GitHubRepoRef) =>
   a.folder === b.folder && a.name === b.name;

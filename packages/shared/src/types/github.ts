@@ -45,6 +45,8 @@ export type GitHubOverview = {
   repos: GitHubRepoStatus[];
   /** When GitHub last answered, in ms: the oldest of the repos that did */
   checkedAt?: number;
+  /** Repos that did not answer a refresh: they keep what they said before */
+  notRefreshed?: { repos: number; why: GitHubUnavailable };
   /** Why there is nothing to show; absent while any repo answers */
   unavailable?: GitHubUnavailable;
 };

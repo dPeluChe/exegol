@@ -1,6 +1,6 @@
 import type { GitHubIssue, GitHubOverview } from "@exegol/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { UNAVAILABLE_TEXT } from "../lib/github-repos";
+import { notRefreshedText } from "../lib/github-repos";
 import { trpcInvoke, trpcMutate } from "../lib/trpc-client";
 import { useAppStore } from "../stores/app";
 import { toastError } from "../stores/toasts";
@@ -12,6 +12,8 @@ const ACTIVE_POLL_MS = 120_000;
 const ACTIVE_STALE_MS = 110_000;
 /** The other projects, and any with nothing to ask (`unavailable` rarely changes) */
 const BACKGROUND_POLL_MS = 600_000;
+
+const notRefreshed = toastError("PRs and issues not refreshed");
 
 // Polls stop while Exegol has no focus, so coming back asks for whatever went stale
 export function useGitHubOverview(projectId: string | null) {
@@ -41,17 +43,18 @@ export function useFullGitHubOverview(projectId: string | null, enabled: boolean
   });
 }
 
-/** The person asks for this project now. With no answer the counts stay as they were, and it says why */
+/** The person asks for this project now. A repo that does not answer keeps what it said, and a
+ *  toast says why */
 export function useRefreshGitHubOverview(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      const now = await trpcInvoke<GitHubOverview>("github.overview", { projectId, fresh: true });
-      if (now.unavailable) throw new Error(UNAVAILABLE_TEXT[now.unavailable].title);
-      return now;
+    mutationFn: () => trpcInvoke<GitHubOverview>("github.overview", { projectId, fresh: true }),
+    onSuccess: (now) => {
+      queryClient.setQueryData(overviewKey(projectId), now);
+      const problem = notRefreshedText(now);
+      if (problem) notRefreshed(new Error(problem));
     },
-    onSuccess: (now) => queryClient.setQueryData(overviewKey(projectId), now),
-    onError: toastError("PRs and issues not refreshed"),
+    onError: notRefreshed,
   });
 }
 
