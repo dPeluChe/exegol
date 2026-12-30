@@ -128,11 +128,15 @@ export function listLiveAgentIds(db: Database.Database, projectId: string): stri
   return rows.map((r) => r.id);
 }
 
-/** Ids of every live session, across projects, shells included */
-export function listAllLiveAgentIds(db: Database.Database): ReadonlySet<string> {
+/** Live sessions of every project, shells included, and those that ended in the last `endedWithinSec`:
+ *  one marked crashed while the terminal host was out of reach can still be recovered */
+export function listLiveOrRecentAgentIds(
+  db: Database.Database,
+  endedWithinSec: number,
+): ReadonlySet<string> {
   const rows = db
-    .prepare(`SELECT id FROM agents WHERE status IN (${liveIn()})`)
-    .all(...LIVE_STATUSES) as { id: string }[];
+    .prepare(`SELECT id FROM agents WHERE status IN (${liveIn()}) OR stopped_at > unixepoch() - ?`)
+    .all(...LIVE_STATUSES, endedWithinSec) as { id: string }[];
   return new Set(rows.map((r) => r.id));
 }
 

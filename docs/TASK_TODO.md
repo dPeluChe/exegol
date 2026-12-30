@@ -231,10 +231,6 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
       with a message that says the transcript no longer exists; show the current `cleanupPeriodDays` in
       Settings or Doctor and never write it without permission. Done when: a test resumes a missing id and
       the person reads why and can start again.
-- [ ] **The daily housekeeping skips days.** `system/housekeeping.ts:156` asks for 24 full hours since a
-      stamp taken after the tick started, and the next tick arrives milliseconds early. Two days were
-      missing in a log. Fix: compare with `DAY_MS` minus one hour. Done when: a test with ticks exactly
-      24 h apart runs all of them.
 
 #### Tests
 - [ ] **Windows CI fails on races.** 16 of the 22 runs with a failure or a retry in 30 days failed only in
@@ -258,12 +254,6 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
       `[build] jobs` in `packages/core-rust/.cargo/config.toml`, no `concurrency` in `turbo.json` (10).
       Fix: 3 and 2 workers outside CI, `jobs = 4`, `"concurrency": "2"`. Done when: a local run stays within
       them and CI takes the same as before.
-- [ ] **Per-agent config files are never removed.** The sweep in `system/housekeeping.ts:48-56` compares
-      `hooks`, `mcp` and `model-settings` with every agent id ever stored, and those rows are kept on
-      purpose, so nothing qualifies: about 2,100 files on one machine. Some can hold MCP server settings a
-      person chose for a project, so they should not outlive the session. Fix: keep only live ids, as
-      `mcpTokenTarget` (`:133`) does, counting the sidecar sessions not reattached yet. Done when: a test
-      removes the files of an ended session and keeps those of one waiting to be reattached.
 
 ### T255: Agents started without an interactive shell (capture the environment once) `added: 2026-12-16`
 **Priority**: P3, to keep in mind (Antonio, 2026-12-16) | **Effort**: M | **Source**: zsh investigation 2026-12-16

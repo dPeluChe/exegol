@@ -38,25 +38,25 @@ function file(path: string, old = true) {
   return path;
 }
 
-function fixture() {
+const known = () => new Set([LIVE, ARCHIVED]);
+
+function fixture(keep: () => ReadonlySet<string> = known) {
   root = mkdtempSync(join(tmpdir(), "exegol-housekeeping-"));
   const paths = { exegolDir: join(root, "exegol"), userData: join(root, "userData") };
   // Same labels and suffixes as the real targets, rooted in the temp dir
-  const targets: AgentFileTarget[] = agentFileTargets().map((t) => ({
+  const targets: AgentFileTarget[] = agentFileTargets(keep).map((t) => ({
     ...t,
     dir: join(paths.exegolDir, t.label),
   }));
   return { paths, targets };
 }
 
-const known = () => new Set([LIVE, ARCHIVED]);
-
 describe("sweepOrphanAgentFiles", () => {
   it("never targets agent history (scrollback)", () => {
-    expect(agentFileTargets().map((t) => t.label)).toEqual(["hooks", "mcp", "model-settings"]);
+    expect(agentFileTargets(known).map((t) => t.label)).toEqual(["hooks", "mcp", "model-settings"]);
   });
 
-  it("removes only old files of ids missing from the DB", async () => {
+  it("removes only old files of ids not to keep", async () => {
     const { paths, targets } = fixture();
     const keep = [
       file(join(paths.exegolDir, "hooks", `${LIVE}.json`)),
@@ -90,8 +90,8 @@ describe("sweepOrphanAgentFiles", () => {
     expect(existsSync(outside)).toBe(true);
   });
 
-  it("skips when orphaned ids outnumber twice the known ones (reset DB)", async () => {
-    const { paths, targets } = fixture();
+  it("skips when ids missing from the DB outnumber twice the known ones (reset DB)", async () => {
+    const { paths, targets } = fixture(() => new Set([LIVE]));
     const ids = ["a", "b", "c", "d", "e", "f"].map((c) => c.repeat(21));
     const files = ids.map((id) => file(join(paths.exegolDir, "hooks", `${id}.json`)));
     const reset = await sweepOrphanAgentFiles(targets, () => new Set([LIVE, ids[0] ?? ""]), NOW);
@@ -99,11 +99,11 @@ describe("sweepOrphanAgentFiles", () => {
     for (const p of files) expect(existsSync(p)).toBe(true);
     const known3 = new Set([LIVE, ARCHIVED, ids[0] ?? ""]);
     const ok = await sweepOrphanAgentFiles(targets, () => known3, NOW);
-    expect(ok.files).toBe(5);
+    expect(ok.files).toBe(6);
   });
 
   it("does nothing when the agents table is empty", async () => {
-    const { paths, targets } = fixture();
+    const { paths, targets } = fixture(() => new Set());
     const p = file(join(paths.exegolDir, "hooks", `${GONE}.json`));
     const result = await sweepOrphanAgentFiles(targets, () => new Set(), NOW);
     expect(result.files).toBe(0);
@@ -138,21 +138,15 @@ describe("mcpTokenTarget", () => {
   });
 });
 
-describe("agentFileTargets(liveIds)", () => {
-  it("removes an ended session's files and keeps the live and the fresh ones", async () => {
-    const { paths, targets: base } = fixture();
-    const targets = agentFileTargets(() => new Set([LIVE])).map((t, i) => ({
-      ...t,
-      dir: base[i]?.dir ?? "",
-    }));
-    const FRESH = "fresh".padEnd(21, "3");
-    const at = (label: string, id: string, old = true) =>
-      file(join(paths.exegolDir, label, `${id}.json`), old);
+describe("agentFileTargets", () => {
+  it("removes an ended session's files though its row stays, keeps the live and fresh ones", async () => {
+    const { paths, targets } = fixture(() => new Set([LIVE]));
     const labels = ["hooks", "mcp", "model-settings"];
-    const ended = labels.map((l) => at(l, ARCHIVED));
-    const kept = [...labels.map((l) => at(l, LIVE)), ...labels.map((l) => at(l, FRESH, false))];
-    // ARCHIVED is still a row in the DB: only `keep` decides, so the reset-DB guard stays out
-    const result = await sweepOrphanAgentFiles(targets, () => new Set([ARCHIVED, LIVE]), NOW);
+    const at = (id: string, old = true) =>
+      labels.map((l) => file(join(paths.exegolDir, l, `${id}.json`), old));
+    const ended = at(ARCHIVED);
+    const kept = [...at(LIVE), ...at("fresh".padEnd(21, "3"), false)];
+    const result = await sweepOrphanAgentFiles(targets, known, NOW);
     expect(result.files).toBe(ended.length);
     for (const p of ended) expect(existsSync(p)).toBe(false);
     for (const p of kept) expect(existsSync(p)).toBe(true);
@@ -165,7 +159,6 @@ async function loadSchedule() {
   vi.resetModules();
   const store = new Map<string, unknown>();
   const optimize = vi.fn();
-  const sweepRecordingsMock = vi.fn(async () => {});
   vi.doMock("node:fs/promises", () => ({
     lstat: async () => {
       throw new Error("ENOENT");
@@ -174,9 +167,9 @@ async function loadSchedule() {
     unlink: async () => {},
   }));
   vi.doMock("../db/client", () => ({ optimizeDatabase: optimize }));
-  vi.doMock("../dictation/recordings", () => ({ sweepRecordings: sweepRecordingsMock }));
+  vi.doMock("../dictation/recordings", () => ({ sweepRecordings: async () => {} }));
   vi.doMock("../db/queries/agent-live", () => ({
-    listAllLiveAgentIds: () => new Set<string>(),
+    listLiveOrRecentAgentIds: () => new Set<string>(),
     listLiveAgentFolders: () => [],
   }));
   vi.doMock("../db/queries/settings", () => ({
@@ -190,31 +183,31 @@ async function loadSchedule() {
   vi.doMock("./worktree-cleanup", () => ({ heavyWorktrees: async () => null }));
   vi.doMock("./worktree-janitor", () => ({ runWorktreeJanitor: async () => undefined }));
   const mod = await import("./housekeeping");
-  return { ...mod, optimize, store, sweepRecordingsMock };
+  return { ...mod, optimize, store };
 }
 
 describe("scheduleHousekeeping", () => {
-  it("runs on every daily tick even though last.at is stamped after the tick started", async () => {
-    const { scheduleHousekeeping, HOUSEKEEPING_KEY, optimize, store, sweepRecordingsMock } =
-      await loadSchedule();
+  const DAY = 24 * 60 * 60 * 1000;
+  const START = 2 * 60 * 1000;
+
+  it("runs on every daily tick, though the first run was stamped after the clock started", async () => {
+    const { scheduleHousekeeping, optimize } = await loadSchedule();
     vi.useFakeTimers();
-    sweepRecordingsMock.mockImplementation(async () => {
-      // The sweeps take seconds: `last.at` lands after the tick fired
-      vi.setSystemTime(Date.now() + 5_000);
-    });
     scheduleHousekeeping({} as never);
-    await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+    await vi.advanceTimersByTimeAsync(START);
     expect(optimize).toHaveBeenCalledTimes(1);
-    const last = store.get(HOUSEKEEPING_KEY) as { at: number };
-    expect(last.at).toBeGreaterThan(0);
-    // A restart-like early tick (an hour later) still skips
-    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
-    sweepRecordingsMock.mockImplementation(async () => {});
-    const day = 24 * 60 * 60 * 1000;
-    await vi.advanceTimersByTimeAsync(day);
-    expect(optimize.mock.calls.length).toBeGreaterThanOrEqual(2);
-    const afterSecond = optimize.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(day);
-    expect(optimize.mock.calls.length).toBe(afterSecond + 1);
+    await vi.advanceTimersByTimeAsync(DAY - START);
+    expect(optimize).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(DAY);
+    expect(optimize).toHaveBeenCalledTimes(3);
+  });
+
+  it("skips after a restart on the same day", async () => {
+    const { scheduleHousekeeping, HOUSEKEEPING_KEY, optimize, store } = await loadSchedule();
+    vi.useFakeTimers();
+    store.set(HOUSEKEEPING_KEY, { at: Date.now() - DAY / 2 });
+    scheduleHousekeeping({} as never);
+    await vi.advanceTimersByTimeAsync(START);
+    expect(optimize).not.toHaveBeenCalled();
   });
 });

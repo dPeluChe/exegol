@@ -6,7 +6,7 @@ import { MODEL_SETTINGS_DIR } from "../agents/launch-model";
 import { WORKTREE_ROOTS } from "../agents/worktrees";
 import { HOOKS_DIR } from "../agents/wrappers";
 import { optimizeDatabase } from "../db/client";
-import { listAllLiveAgentIds, listLiveAgentFolders } from "../db/queries/agent-live";
+import { listLiveAgentFolders, listLiveOrRecentAgentIds } from "../db/queries/agent-live";
 import { getAppSettings, getJsonSetting, setJsonSetting } from "../db/queries/settings";
 import { sweepRecordings } from "../dictation/recordings";
 import { broadcast } from "../lib/event-bus";
@@ -21,21 +21,20 @@ import { type JanitorResult, runWorktreeJanitor } from "./worktree-janitor";
 
 const AGENT_ID = /^[A-Za-z0-9_-]{21}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** A tick arrives DAY_MS after the last one started, but `last.at` is stamped after the sweeps ran:
- *  the gate needs slack or it skips a day. A restart within this window still skips */
-export const HOUSEKEEPING_MIN_INTERVAL_MS = DAY_MS - 60 * 60 * 1000;
+/** `last.at` is stamped after the tick started, so a full DAY_MS would skip every other day */
+const MIN_INTERVAL_MS = DAY_MS - 60 * 60 * 1000;
 const START_DELAY_MS = 2 * 60 * 1000;
 export const HOUSEKEEPING_KEY = "housekeeping_last_run";
 
-/** A folder of `<agentId><suffix>` files that nothing removes once the agent row is gone */
+/** A folder of `<agentId><suffix>` files that nothing removes once the session ended */
 export interface AgentFileTarget {
   label: string;
   dir: string;
   suffixes: readonly string[];
-  /** The file name minus its suffix; an agent id by default */
+  /** The file name minus its suffix; an agent id by default. Another id skips the reset-DB guard */
   id?: RegExp;
-  /** Ids to keep instead of the DB's agent ids; such a target skips the reset-DB guard */
-  keep?: () => ReadonlySet<string>;
+  /** Files with other ids are removed */
+  keep: () => ReadonlySet<string>;
 }
 
 export interface HousekeepingResult {
@@ -47,18 +46,14 @@ export interface HousekeepingResult {
   janitor?: JanitorResult;
 }
 
-/** Agent history (scrollback) is never swept: it stays as long as the session's row.
- *  With `liveIds`, these files are kept only for live sessions: an ended session never needs its
- *  files again (a resume writes them anew), and `minAgeMs` protects a session that just spawned or
- *  is reattaching from the sidecar (its row is live, and its files are at most a day old) */
-export function agentFileTargets(liveIds?: () => ReadonlySet<string>): AgentFileTarget[] {
-  const keep = liveIds ? { keep: liveIds } : {};
+/** Agent history (scrollback) is never swept: it stays as long as the session's row. These files are
+ *  written at every spawn, resume included, so an ended session (its row stays) needs none of them */
+export function agentFileTargets(keep: () => ReadonlySet<string>): AgentFileTarget[] {
   return [
-    // Claude Code hook settings: written at every spawn, never removed
-    { label: "hooks", dir: HOOKS_DIR, suffixes: [".json"], ...keep },
-    // Per-agent MCP config: removed on a clean exit only, and it carries the agent's token
-    { label: "mcp", dir: MCP_CONFIG_DIR, suffixes: [".json"], ...keep },
-    { label: "model-settings", dir: MODEL_SETTINGS_DIR, suffixes: [".json"], ...keep },
+    { label: "hooks", dir: HOOKS_DIR, suffixes: [".json"], keep },
+    // Removed on a clean exit only, and it carries the agent's token
+    { label: "mcp", dir: MCP_CONFIG_DIR, suffixes: [".json"], keep },
+    { label: "model-settings", dir: MODEL_SETTINGS_DIR, suffixes: [".json"], keep },
   ];
 }
 
@@ -89,8 +84,7 @@ async function listCandidates(target: AgentFileTarget, cutoff: number): Promise<
 }
 
 /**
- * Removes per-agent files whose agent id is not in the DB. Files are listed BEFORE the ids are
- * read, and only files older than `minAgeMs` qualify, so an agent created mid-sweep is never hit
+ * Removes per-agent files whose id is not one to keep. Files are listed BEFORE the ids are read, and only files older than `minAgeMs` qualify, so an agent created mid-sweep is never hit
  */
 export async function sweepOrphanAgentFiles(
   targets: readonly AgentFileTarget[],
@@ -108,10 +102,12 @@ export async function sweepOrphanAgentFiles(
     sets.set(source, set);
     return set;
   };
-  const orphans = candidates.filter((c) => !read(c.target.keep ?? knownIds).has(c.id));
-  const guarded = new Set(orphans.filter((c) => !c.target.keep).map((c) => c.id));
-  // More orphaned ids than twice the known ones: a reset or swapped DB, not leftovers
-  if (guarded.size > 0 && guarded.size > 2 * read(knownIds).size) {
+  const orphans = candidates.filter((c) => !read(c.target.keep).has(c.id));
+  const unknown = new Set(
+    orphans.filter((c) => !c.target.id && !read(knownIds).has(c.id)).map((c) => c.id),
+  );
+  // More ids the DB never saw than twice the known ones: a reset or swapped DB, not leftovers
+  if (unknown.size > 0 && unknown.size > 2 * read(knownIds).size) {
     logger.warn("[Housekeeping] skipped: the agents table looks reset");
     return { ...result, skipped: "db-looks-reset" };
   }
@@ -160,11 +156,11 @@ export function scheduleHousekeeping(db: Database.Database): void {
       dictationSettingsOf(getAppSettings(db).dictation).recordingsRetentionDays,
     );
     const last = getJsonSetting<HousekeepingResult | null>(db, HOUSEKEEPING_KEY, null);
-    if (last && Date.now() - last.at < HOUSEKEEPING_MIN_INTERVAL_MS) return;
+    if (last && Date.now() - last.at < MIN_INTERVAL_MS) return;
     optimizeDatabase(db);
     const result = await sweepOrphanAgentFiles(
       [
-        ...agentFileTargets(() => listAllLiveAgentIds(db)),
+        ...agentFileTargets(() => listLiveOrRecentAgentIds(db, DAY_MS / 1000)),
         mcpTokenTarget(() => listLiveAgentFolders(db)),
       ],
       () => agentIds(db),
