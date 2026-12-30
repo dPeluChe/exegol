@@ -30,7 +30,9 @@ export function projectsCommand(): void {
 
   for (const proj of projects) {
     const agents =
-      proj.agent_count > 0 ? `\x1b[32m${proj.agent_count} agent(s)\x1b[0m` : "\x1b[90mno agents\x1b[0m";
+      proj.agent_count > 0
+        ? `\x1b[32m${proj.agent_count} agent(s)\x1b[0m`
+        : "\x1b[90mno agents\x1b[0m";
     console.log(`  ${proj.name.padEnd(20)} ${proj.default_branch.padEnd(12)} ${agents}`);
     console.log(`  \x1b[90m${proj.path}\x1b[0m`);
     console.log();

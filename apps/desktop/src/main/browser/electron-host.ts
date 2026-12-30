@@ -17,12 +17,12 @@ import {
   isPreviewSession,
 } from "../files-preview/preview-host";
 import { broadcast } from "../lib/event-bus";
-import { delay } from "../lib/timeout";
 import { untrustedBlock } from "../lib/untrusted-text";
 import { ExegolToolError } from "../mcp/exegol-protocol";
 import { getNotificationBus } from "../notifications/bus";
 import { getProjectPorts } from "../system/ports";
 import { getMainWindow } from "../windows/main-window-ref";
+import { guardedCapture } from "./capture-guard";
 import { handBack, listPaneStates, onBrowserControlChange, takeOver, wakePane } from "./control";
 import {
   installPageEvents,
@@ -122,13 +122,17 @@ function handleFor(r: Registered, wc: WebContents): BrowserPaneHandle {
     },
     awaitLoad: () => awaitPageLoad(wc),
     loadState: () => loadOf(wc.id),
-    capture: async (fullPage) => {
-      if (fullPage) return opaqueJpeg(await captureFullPage(wc, AGENT_FULL_PAGE), 80);
-      // Right after a navigation there may be no frame to copy yet
-      const img = await wc.capturePage().catch(() => delay(300).then(() => wc.capturePage()));
-      const fits = img.getSize().width <= SCREENSHOT_MAX_WIDTH;
-      return opaqueJpeg(fits ? img : img.resize({ width: SCREENSHOT_MAX_WIDTH }), 80);
-    },
+    capture: (fullPage, startedAt) =>
+      guardedCapture(
+        async () => {
+          if (fullPage) return opaqueJpeg(await captureFullPage(wc, AGENT_FULL_PAGE), 80);
+          const img = await wc.capturePage();
+          const fits = img.getSize().width <= SCREENSHOT_MAX_WIDTH;
+          return opaqueJpeg(fits ? img : img.resize({ width: SCREENSHOT_MAX_WIDTH }), 80);
+        },
+        fullPage,
+        startedAt,
+      ),
     moveMouse: (x, y) => {
       markAgentInput(wc.id);
       const zoom = wc.getZoomFactor();

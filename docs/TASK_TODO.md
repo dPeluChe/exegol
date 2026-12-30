@@ -56,9 +56,8 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T252 a native bridge for Exegol's MCP: about 0.5 GB less at 30 sessions (measured 2026-12-22; HTTP not recommended)
 - T256 what idle live sessions hold: decide the idle suspend default (5.3 GB in 17 sessions idle 6-24 h), show them, processes left behind
 - T253 stdio MCP servers through npx: measure the start time, show them, Doctor offers the cheaper form
-- T257 CLI updates notice: pick which CLIs to update and restart (S)
 - T258 cost of context and messages between agents: MCP per project first, then batching, messages that do not wake, context per session
-- T259 `browser_screenshot` gives no answer in 30 s (11 of 224 calls)
+- T259 `browser_screenshot` of a pane that draws no frame: reproduce it (it answers in time now)
 - Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
 
 **D. From the gentle-shell-gpui review** (Antonio, 2026-12-07, in this order; `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`)
@@ -200,6 +199,49 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 
 ## Active Backlog
 
+### T260: Audit, 25 Dec 2026 `added: 2026-12-26`
+**Priority**: P1 the first two, P2 the rest | **Effort**: XS-M each | **Source**: read-only audit of `8499c87d`; nothing was fixed, lines refer to that day
+
+Paths are under `apps/desktop/src/main/` unless they start at the root.
+
+#### Bugs
+- [ ] **BUG-29: tokens and cost per session are always 0** (issue #732). History hides them, the parallel-run comparator
+      shows a cost of zero in every column, which is where one decides which run was worth it, and Scoring
+      says "Avg Tokens 0". The only writer (`db/queries/token-usage.ts:89`) stores `session_id` and never
+      `agent_id`; the readers add up by `agent_id` (`db/queries/agent-history.ts:144`,
+      `db/queries/parallel-runs.ts:161`, `agents/scoring.ts:159`, `getPipelineRunCost` in
+      `token-usage.ts:60`). Broken since `274e611f` (4 Jul 2026) removed the per-agent writer as dead code.
+      Fix: join `token_usage.session_id` with `agents.claude_session_id` and index the first; take the id
+      out of the rollout name for Codex; compute the score when it is read, because the import may run
+      later. A resumed session shares the id with the old row: split by dates or count it once.
+      Done when: a test imports usage and History, the comparator and Scoring show its cost once.
+- [ ] **Resuming a Claude session whose transcript is gone fails every time, with no explanation.** Claude
+      Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). `listResumable`
+      (`ipc/procedures/agents-resume.ts:199`) offers them without looking, the new row inherits the dead id
+      (`agents/agent-spawn-flow.ts:168`), and only "continue the last one" sets `blindResume` (`:213`). Found
+      by reading, not run; 0 of 274 logged resumes ended in under 15 s. Fix: treat a resume by id the same way,
+      with a message that says the transcript no longer exists; show the current `cleanupPeriodDays` in
+      Settings or Doctor and never write it without permission. Done when: a test resumes a missing id and
+      the person reads why and can start again.
+
+#### Tests
+- [ ] **Windows CI fails on races.** 16 of the 22 runs with a failure or a retry in 30 days failed only in
+      `windows-tests`, and 5 passed on a retry of the same commit. The two logs read were
+      `pty-scrollback.test.ts` (ENOENT) and `os-contract.test.ts` (timeout). Done when: both are fixed at
+      the cause, not with a retry, and 20 runs in a row pass.
+
+#### Performance and cost
+- [ ] **P2-9: every active session rewrites its whole scrollback every 5 s** (issue #734). `terminal/pty-session-types.ts:51`
+      and `terminal/pty-scrollback.ts:47-74`: 157 full rewrites and 15.5 MB per minute with 15 sessions, and
+      154 ms of CPU per cycle, 3.1% of a core (measured outside the app). Fix: wait by size, 5 s for small
+      ones and 30 to 60 s above about 100 KB; wrap it in `trackTask`; the mode without sidecar stays at 5 s.
+      The price: a power cut can lose up to a minute of a big session, and `tailScrollback` sees an older
+      tail. Done when: the same measure gives about 1.5 MB per minute (estimated).
+- [ ] **P0-5: cargo and turbo take almost every core** (the test workers are capped since 2026-12-29). No
+      `[build] jobs` in `packages/core-rust/.cargo/config.toml`, no `concurrency` in `turbo.json` (10).
+      Fix: `jobs = 4`, `"concurrency": "2"`. Done when: a local build stays within them and CI takes the
+      same as before.
+
 ### T255: Agents started without an interactive shell (capture the environment once) `added: 2026-12-16`
 **Priority**: P3, to keep in mind (Antonio, 2026-12-16) | **Effort**: M | **Source**: zsh investigation 2026-12-16
 
@@ -237,15 +279,8 @@ Review rounds are not to be limited: the aim is that each one costs less. Amount
 
 28 of 224 calls failed: 11 with no answer in 30 s, 5 with `UnknownVizError`, 2 with a page script timeout; the rest had no pane.
 - [ ] Reproduce with the pane in a hidden tab or a kept hidden project, where Chromium may draw no frame
-- [ ] Answer before the bridge's 30 s with a status the agent can act on, and retry once on `UnknownVizError`
-
-### T257: CLI updates notice, pick which CLIs to update `added: 2026-12-17`
-**Priority**: P3 (Antonio, 2026-12-17) | **Effort**: S | **Source**: the notice offering Antigravity 1.6.0 (3 sessions) and OpenCode 2.6.1 -> 2.6.3 (4 sessions) with one Update and restart for both
-
-`CliUpdatesNotice` updates and restarts every CLI it lists at once. Some updates are better left for later (a CLI whose new version is not trusted yet, or whose sessions are mid-work), so each CLI should be pickable.
-
-- [ ] A checkbox per CLI in the notice, all on by default; Update and restart runs only the picked ones, the rest stay offered next time
-- [ ] Later stays as is; a CLI left out is not asked about again until a newer version than the one shown
+- The answer before 30 s and the retry shipped 2026-12-29 (`browser/capture-guard.ts`)
+- [ ] A full page capture that never ends leaves its style in the page (hidden scrollbars) until a reload, and a second one saves that as the original: allow one at a time per pane
 
 ### T252: A native bridge for Exegol's MCP `added: 2026-12-16`
 **Priority**: P2 | **Effort**: M | **Source**: `RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md`, "Measured again" (option B; option A, HTTP, not recommended)
@@ -448,9 +483,8 @@ focus inside a read-only editor. Also check the Files pane's find widget behaves
 **Priority**: P2 | **Effort**: S | **Source**: user, 2026-10-27 (screenshot of the projects view
 with 28 projects). `ProjectList.tsx` renders one large card per project in a 1-3 column grid
 (`ProjectList.tsx:222`), so only ~18 fit on screen and finding one means scrolling. Compact
-cards and search shipped 2026-11-07 (`TASK_COMPLETED/2612.md`).
-- [ ] Filters: with live agents, group, recently active; sort by last active or name
-- [ ] Keep keyboard order and the Cmd+n badges consistent with the sidebar
+cards and search shipped 2026-11-07, filters and sort 2026-12-29 (`TASK_COMPLETED/2612.md`).
+- [ ] Arrow keys between the cards, in the order shown (filters, sort and the Cmd+n badges are done)
 
 ### T208: Database pane (SQLite and Postgres first) `added: 2026-10-13`
 **Priority**: P2 | **Effort**: L | **Source**: user idea 2026-10-13. Survey of the user's projects
@@ -812,7 +846,6 @@ Moved here from T185 on 2026-12-01 (apply only if search is kept):
 16. History adapters: merged into T191; the "resume from history" button is T181's "Resume from
     history".
 17. Parallel runs Cancel / stuck `running`: merged into T185.3.
-21. ~~Tasks swallows errors; archiving can overwrite `tasks_completed.md`~~ done 2026-12-29.
 22. P2 debt: `trpcMutate<any>("agents.spawn")` x9; ~30 stale biome suppressions; unused renderer
     hooks (`use-trpc-mcp`, `-search`, `-budgets`, `-scoring`); MCP serverInfo version hardcoded 1.0.0;
     CLI package 0.4.0.
