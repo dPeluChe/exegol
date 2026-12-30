@@ -128,6 +128,18 @@ export function listLiveAgentIds(db: Database.Database, projectId: string): stri
   return rows.map((r) => r.id);
 }
 
+/** Live sessions of every project, shells included, and those that ended in the last `endedWithinSec`:
+ *  a margin for a process that outlives its row (the terminal host out of reach) */
+export function listLiveOrRecentAgentIds(
+  db: Database.Database,
+  endedWithinSec: number,
+): ReadonlySet<string> {
+  const rows = db
+    .prepare(`SELECT id FROM agents WHERE status IN (${liveIn()}) OR stopped_at > unixepoch() - ?`)
+    .all(...LIVE_STATUSES, endedWithinSec) as { id: string }[];
+  return new Set(rows.map((r) => r.id));
+}
+
 /** Live non-shell sessions and their CLI, for the MCP status map */
 export function listLiveAgentClis(db: Database.Database): { id: string; cliType: string }[] {
   return db

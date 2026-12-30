@@ -200,6 +200,53 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 
 ## Active Backlog
 
+### T260: Audit, 25 Dec 2026 `added: 2026-12-26`
+**Priority**: P1 the first two, P2 the rest | **Effort**: XS-M each | **Source**: read-only audit of `8499c87d`; nothing was fixed, lines refer to that day
+
+Paths are under `apps/desktop/src/main/` unless they start at the root.
+
+#### Bugs
+- [ ] **BUG-29: tokens and cost per session are always 0** (issue #732). History hides them, the parallel-run comparator
+      shows a cost of zero in every column, which is where one decides which run was worth it, and Scoring
+      says "Avg Tokens 0". The only writer (`db/queries/token-usage.ts:89`) stores `session_id` and never
+      `agent_id`; the readers add up by `agent_id` (`db/queries/agent-history.ts:144`,
+      `db/queries/parallel-runs.ts:161`, `agents/scoring.ts:159`, `getPipelineRunCost` in
+      `token-usage.ts:60`). Broken since `274e611f` (4 Jul 2026) removed the per-agent writer as dead code.
+      Fix: join `token_usage.session_id` with `agents.claude_session_id` and index the first; take the id
+      out of the rollout name for Codex; compute the score when it is read, because the import may run
+      later. A resumed session shares the id with the old row: split by dates or count it once.
+      Done when: a test imports usage and History, the comparator and Scoring show its cost once.
+- [ ] **Resuming a Claude session whose transcript is gone fails every time, with no explanation.** Claude
+      Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). `listResumable`
+      (`ipc/procedures/agents-resume.ts:199`) offers them without looking, the new row inherits the dead id
+      (`agents/agent-spawn-flow.ts:168`), and only "continue the last one" sets `blindResume` (`:213`). Found
+      by reading, not run; 0 of 274 logged resumes ended in under 15 s. Fix: treat a resume by id the same way,
+      with a message that says the transcript no longer exists; show the current `cleanupPeriodDays` in
+      Settings or Doctor and never write it without permission. Done when: a test resumes a missing id and
+      the person reads why and can start again.
+
+#### Tests
+- [ ] **Windows CI fails on races.** 16 of the 22 runs with a failure or a retry in 30 days failed only in
+      `windows-tests`, and 5 passed on a retry of the same commit. The two logs read were
+      `pty-scrollback.test.ts` (ENOENT) and `os-contract.test.ts` (timeout). Done when: both are fixed at
+      the cause, not with a retry, and 20 runs in a row pass.
+- [ ] **P2-14: two tests wait 400 real ms per action.** `browser/tool-outcome.ts:22` (`LOAD_SETTLE_MS`)
+      makes `pane-ownership.test.ts` (8.0 s) and `tool-outcome.test.ts` (7.9 s) the slowest of a 72 s suite.
+      Fix: let a test set that wait to 0. Done when: both finish in about 2 s together (estimated) with the
+      same cases.
+
+#### Performance and cost
+- [ ] **P2-9: every active session rewrites its whole scrollback every 5 s** (issue #734). `terminal/pty-session-types.ts:51`
+      and `terminal/pty-scrollback.ts:47-74`: 157 full rewrites and 15.5 MB per minute with 15 sessions, and
+      154 ms of CPU per cycle, 3.1% of a core (measured outside the app). Fix: wait by size, 5 s for small
+      ones and 30 to 60 s above about 100 KB; wrap it in `trackTask`; the mode without sidecar stays at 5 s.
+      The price: a power cut can lose up to a minute of a big session, and `tailScrollback` sees an older
+      tail. Done when: the same measure gives about 1.5 MB per minute (estimated).
+- [ ] **P0-5: cargo and turbo take almost every core** (the test workers are capped since 2026-12-29). No
+      `[build] jobs` in `packages/core-rust/.cargo/config.toml`, no `concurrency` in `turbo.json` (10).
+      Fix: `jobs = 4`, `"concurrency": "2"`. Done when: a local build stays within them and CI takes the
+      same as before.
+
 ### T255: Agents started without an interactive shell (capture the environment once) `added: 2026-12-16`
 **Priority**: P3, to keep in mind (Antonio, 2026-12-16) | **Effort**: M | **Source**: zsh investigation 2026-12-16
 
