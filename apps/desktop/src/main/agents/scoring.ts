@@ -3,7 +3,7 @@
  *
  * 3-tier approach inspired by gstack's test pyramid:
  * - Tier 1 (free, auto): Parse stdout for files_changed, compiles, tests_pass, task_completed
- * - Tier 2 (structured): exit_reason, turns_used, tokens_spent, files_modified_count
+ * - Tier 2 (structured): exit_reason, turns_used, files_modified_count
  * - Tier 3 (future): LLM-as-judge quality eval (optional, gated behind API key)
  *
  * Non-fatal: scoring never blocks agent completion (best-effort, try/catch).
@@ -154,13 +154,6 @@ export function scoreAgent(
   scrollback: string,
 ): void {
   try {
-    const tokenRow = db
-      .prepare(
-        "SELECT COALESCE(SUM(input_tokens + output_tokens), 0) as total FROM token_usage WHERE agent_id = ?",
-      )
-      .get(agentId) as { total: number } | undefined;
-
-    const tokensSpent = tokenRow?.total ?? 0;
     const tier1 = parseTier1FromScrollback(scrollback);
     const exitReason = resolveExitReason(exitCode, agentStatus);
     const overallScore = calculateOverallScore(tier1, exitCode, exitReason);
@@ -170,9 +163,9 @@ export function scoreAgent(
     db.prepare(
       `INSERT OR REPLACE INTO agent_scores
        (agent_id, files_changed, compiles, tests_passed, task_completed,
-        exit_code, exit_reason, turns_used, tokens_spent, files_modified_count,
+        exit_code, exit_reason, turns_used, files_modified_count,
         overall_score, scored_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       agentId,
       tier1.filesChanged,
@@ -182,7 +175,6 @@ export function scoreAgent(
       exitCode,
       exitReason,
       tier1.turnsUsed,
-      tokensSpent,
       tier1.filesModifiedCount,
       overallScore,
       now,

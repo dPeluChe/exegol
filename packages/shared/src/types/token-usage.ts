@@ -7,6 +7,14 @@ export type TokenUsageSummary = {
   periodEnd: number;
 };
 
+/** What one agent spent, its earlier and later resumes apart */
+export type AgentUsage = {
+  /** Input, cache and output, as the Usage page counts them */
+  tokens: number;
+  /** Null when no record has a price */
+  costUsd: number | null;
+};
+
 /** Rows whose model has no price: counted here, never in costUsd */
 export type UnpricedUsage = { records: number; tokens: number };
 

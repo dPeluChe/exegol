@@ -18,7 +18,7 @@
 | P2-5 | `showOpenDialog` done in #731; `log-parser.ts` in issue #734 |
 | P2-6 | Done in #731 |
 | P2-7 | Done: [CONVENTIONS.md](../CONVENTIONS.md) |
-| P1-4 | Issue #732 |
+| P1-4 | Fixed 2026-12-30 (issue #732) |
 | P1-5 | Issue #733 |
 | P2-1, P2-4 | Issue #734 |
 

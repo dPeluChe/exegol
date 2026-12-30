@@ -1,5 +1,6 @@
 import type { AgentScoreRow, ScoringStats } from "@exegol/shared";
 import type Database from "libsql";
+import { usageByAgent } from "./session-usage";
 
 // ─── Row mapper ─────────────────────────────────────────────────────────────
 
@@ -13,7 +14,6 @@ export function mapScoreRow(row: Record<string, unknown>): AgentScoreRow {
     exitCode: row.exit_code as number,
     exitReason: row.exit_reason as AgentScoreRow["exitReason"],
     turnsUsed: row.turns_used as number,
-    tokensSpent: row.tokens_spent as number,
     filesModifiedCount: row.files_modified_count as number,
     overallScore: row.overall_score as number,
     scoredAt: row.scored_at as number,
@@ -46,8 +46,7 @@ export function getProjectScoringStats(db: Database.Database, projectId: string)
          COUNT(*) as total,
          AVG(s.overall_score) as avg_score,
          AVG(CASE WHEN s.exit_reason = 'success' THEN 1.0 ELSE 0.0 END) as success_rate,
-         AVG(s.turns_used) as avg_turns,
-         AVG(s.tokens_spent) as avg_tokens
+         AVG(s.turns_used) as avg_turns
        FROM agent_scores s
        JOIN agents a ON s.agent_id = a.id
        WHERE a.project_id = ?`,
@@ -69,12 +68,25 @@ export function getProjectScoringStats(db: Database.Database, projectId: string)
     )
     .all(projectId) as Record<string, unknown>[];
 
+  const scored = db
+    .prepare(
+      "SELECT s.agent_id AS id FROM agent_scores s JOIN agents a ON s.agent_id = a.id WHERE a.project_id = ?",
+    )
+    .all(projectId) as { id: string }[];
+  const usage = [
+    ...usageByAgent(
+      db,
+      scored.map((s) => s.id),
+    ).values(),
+  ];
+  const tokens = usage.reduce((sum, u) => sum + u.tokens, 0);
+
   return {
     totalScored: (overallRow.total as number) ?? 0,
     avgScore: Math.round(((overallRow.avg_score as number) ?? 0) * 100) / 100,
     successRate: Math.round(((overallRow.success_rate as number) ?? 0) * 100) / 100,
     avgTurns: Math.round((overallRow.avg_turns as number) ?? 0),
-    avgTokens: Math.round((overallRow.avg_tokens as number) ?? 0),
+    avgTokens: usage.length > 0 ? Math.round(tokens / usage.length) : null,
     byCliType: byCliRows.map((r) => ({
       cliType: r.cli_type as string,
       count: r.count as number,

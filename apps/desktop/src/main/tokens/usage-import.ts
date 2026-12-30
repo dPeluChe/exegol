@@ -16,6 +16,7 @@ const WINDOW_SEC = 30 * 86400;
 const OVERLAP_SEC = 300;
 const START_DELAY_MS = 90 * 1000;
 const INTERVAL_MS = 30 * 60 * 1000;
+const REFRESH_AFTER_SEC = 60;
 
 export interface UsageImportState {
   /** Unix seconds the last import started */
@@ -101,15 +102,30 @@ export function onUsageChanged(db: Database.Database): void {
   broadcast("tokenUsage:updated");
 }
 
+function importUsage(db: Database.Database): Promise<void> {
+  return trackTask("usage import", () => runUsageImport(db))
+    .then(async ({ imported }) => {
+      if (imported === 0) return;
+      await new Promise((resolve) => setImmediate(resolve));
+      onUsageChanged(db);
+    })
+    .catch((err) => logger.warn("[TokenUsage] import failed:", err));
+}
+
+let refreshedAt = 0;
+
+/** For a view read right after a session ends, which the next import can be 30 min away from. Not
+ *  before the first one: that reads a month of logs */
+export async function refreshUsage(db: Database.Database): Promise<void> {
+  const last = getJsonSetting<UsageImportState | null>(db, USAGE_IMPORT_KEY, null);
+  const now = Date.now() / 1000;
+  if (!last || now - Math.max(last.at, refreshedAt) < REFRESH_AFTER_SEC) return;
+  refreshedAt = now;
+  await importUsage(db);
+}
+
 export function scheduleUsageImport(db: Database.Database): void {
-  const run = () =>
-    trackTask("usage import", () => runUsageImport(db))
-      .then(async ({ imported }) => {
-        if (imported === 0) return;
-        await new Promise((resolve) => setImmediate(resolve));
-        onUsageChanged(db);
-      })
-      .catch((err) => logger.warn("[TokenUsage] import failed:", err));
+  const run = () => importUsage(db);
   untilQuit(setTimeout(run, START_DELAY_MS));
   untilQuit(setInterval(run, INTERVAL_MS));
 }

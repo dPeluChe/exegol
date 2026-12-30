@@ -1,4 +1,5 @@
 import type { Agent } from "./agent";
+import type { AgentUsage } from "./token-usage";
 
 // ─── Task Queue ─────────────────────────────────────────────────────────────
 
@@ -60,11 +61,8 @@ export type ParallelRunColumn = {
     filesChanged: number;
     taskCompleted: boolean;
   } | null;
-  cost: {
-    totalCostUsd: number;
-    totalInputTokens: number;
-    totalOutputTokens: number;
-  } | null;
+  /** Null until the CLI's log has a record of the run */
+  usage: AgentUsage | null;
   durationSeconds: number | null;
   lastLines: string[];
 };

@@ -1,7 +1,9 @@
 import type { TokenUsageSummary } from "@exegol/shared";
 import type Database from "libsql";
+import { providerSessionId } from "../../agents/provider-session-id";
 import type { ParsedTokenEntry } from "../../tokens/log-parser";
 import type { UsageRow } from "../../tokens/usage-aggregation";
+import { usageByAgent } from "./session-usage";
 
 /** Every agent and log scan, all projects */
 export function getAllTokenUsageSummary(db: Database.Database, since: number): TokenUsageSummary {
@@ -54,16 +56,13 @@ export function getPipelineRunCost(db: Database.Database, pipelineRunId: string)
     return { totalCost: 0, totalTokens: 0, perStep: [] };
   }
 
-  const usageStmt = db.prepare(
-    `SELECT COALESCE(SUM(estimated_cost_usd), 0.0) AS cost,
-      COALESCE(SUM(input_tokens + output_tokens), 0) AS tokens
-     FROM token_usage WHERE agent_id = ?`,
+  const usage = usageByAgent(
+    db,
+    steps.flatMap((s) => s.agentId ?? []),
   );
-
-  const perStep: PipelineRunStepCost[] = steps.map((s) => {
-    if (!s.agentId) return { stepIndex: s.stepIndex, agentId: null, cost: 0, tokens: 0 };
-    const usage = usageStmt.get(s.agentId) as { cost: number; tokens: number };
-    return { stepIndex: s.stepIndex, agentId: s.agentId, cost: usage.cost, tokens: usage.tokens };
+  const perStep: PipelineRunStepCost[] = steps.map(({ stepIndex, agentId }) => {
+    const spent = agentId ? usage.get(agentId) : undefined;
+    return { stepIndex, agentId, cost: spent?.costUsd ?? 0, tokens: spent?.tokens ?? 0 };
   });
 
   return {
@@ -198,18 +197,22 @@ export function listCliSpendRows(
     .all(since, until) as { cli: string; model: string; costSource: string; costUsd: number }[];
 }
 
-/** A name per session key (agent id or Claude session id): alias, else the task */
+/** A name per session key (agent id, Claude or Codex session id): alias, else the task */
 export function usageSessionLabels(db: Database.Database, keys: string[]): Map<string, string> {
   if (keys.length === 0) return new Map();
   const marks = keys.map(() => "?").join(",");
   const rows = db
     .prepare(
-      `SELECT id, claude_session_id AS claudeSessionId, alias, task_description AS task
-       FROM agents WHERE id IN (${marks}) OR claude_session_id IN (${marks})`,
+      `SELECT id, cli_type AS cliType, claude_session_id AS claudeSessionId,
+         resume_command AS resumeCommand, alias, task_description AS task
+       FROM agents
+       WHERE id IN (${marks}) OR claude_session_id IN (${marks}) OR resume_command IN (${marks})`,
     )
-    .all(...keys, ...keys) as {
+    .all(...keys, ...keys, ...keys.map((k) => `codex resume ${k}`)) as {
     id: string;
+    cliType: string;
     claudeSessionId: string | null;
+    resumeCommand: string | null;
     alias: string | null;
     task: string;
   }[];
@@ -217,7 +220,8 @@ export function usageSessionLabels(db: Database.Database, keys: string[]): Map<s
   for (const r of rows) {
     const label = r.alias ?? r.task;
     labels.set(r.id, label);
-    if (r.claudeSessionId) labels.set(r.claudeSessionId, label);
+    const session = providerSessionId(r.cliType, r.claudeSessionId, r.resumeCommand);
+    if (session) labels.set(session, label);
   }
   return labels;
 }

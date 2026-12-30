@@ -11,12 +11,13 @@ import {
   XCircle,
 } from "lucide-react";
 import { useState } from "react";
-import { formatCost, formatTokens } from "../../../lib/format";
+import { formatTokens } from "../../../lib/format";
 import { switchSection } from "../../../lib/switch-section";
 import { trpcInvoke, trpcMutate } from "../../../lib/trpc-client";
 import { AgentIcon } from "../../common/AgentIcon";
 import { ConfirmDialog } from "../../common/ConfirmDialog";
 import { EmptyState } from "../../common/EmptyState";
+import { costOf } from "./usage-parts";
 
 interface ParallelRunComparatorProps {
   runId: string;
@@ -235,7 +236,7 @@ function ColumnCard({
 }
 
 function ColumnStats({ column }: { column: ColumnCardProps["column"] }) {
-  const { diffStat, score, cost, durationSeconds } = column;
+  const { diffStat, score, usage, durationSeconds } = column;
   return (
     <div className="grid grid-cols-2 gap-1.5 text-[10px]">
       <Stat
@@ -250,10 +251,8 @@ function ColumnStats({ column }: { column: ColumnCardProps["column"] }) {
       />
       <Stat
         label="Cost"
-        value={cost ? formatCost(cost.totalCostUsd) : "—"}
-        detail={
-          cost ? `${formatTokens(cost.totalInputTokens + cost.totalOutputTokens)} tok` : undefined
-        }
+        value={usage ? costOf(usage) : "—"}
+        detail={usage ? `${formatTokens(usage.tokens)} tok` : undefined}
       />
       <Stat
         label="Duration"

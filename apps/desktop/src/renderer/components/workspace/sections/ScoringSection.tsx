@@ -3,7 +3,7 @@ import { cn } from "@exegol/ui";
 import { Award, CheckCircle, FileEdit, XCircle, Zap } from "lucide-react";
 import { useProjectContext } from "../../../contexts/ProjectContext";
 import { useProjectScores, useScoringStats } from "../../../hooks/use-trpc";
-import { formatTimeAgoLong } from "../../../lib/format";
+import { formatTimeAgoLong, formatTokens } from "../../../lib/format";
 import { EmptyState, LoadingSpinner } from "../../common";
 import { ScoreBadge } from "../../common/ScoreBadge";
 
@@ -187,9 +187,7 @@ export function ScoringSection() {
         <MetricCard label="Avg Turns" value={stats.avgTurns} />
         <MetricCard
           label="Avg Tokens"
-          value={
-            stats.avgTokens > 1000 ? `${Math.round(stats.avgTokens / 1000)}k` : stats.avgTokens
-          }
+          value={stats.avgTokens === null ? "—" : formatTokens(stats.avgTokens)}
         />
       </div>
 

@@ -4,11 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 import { FileClock, GitBranch, History, Terminal } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import { useProjectContext } from "../../../contexts/ProjectContext";
-import { formatCost, formatDuration, formatTimeAgo, formatTokens } from "../../../lib/format";
+import { formatDuration, formatTimeAgo, formatTokens } from "../../../lib/format";
 import { SEMANTIC_BADGE, statusToSemantic } from "../../../lib/semantic-colors";
 import { trpcInvoke } from "../../../lib/trpc-client";
 import { EmptyState, FilterChip, ScoreBadge } from "../../common";
 import { AgentIcon } from "../../common/AgentIcon";
+import { costOf } from "./usage-parts";
 
 /**
  * A bare "18%" is a number nobody can place, and a native `title` is barely
@@ -204,15 +205,13 @@ function HistoryRowDetails({
   onToggleOutput: () => void;
 }) {
   const elapsed = formatDuration(entry.startedAt, entry.endedAt);
-  const tokens = entry.inputTokens + entry.outputTokens;
 
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-[10px] text-text-muted">
       {elapsed && <span title="From first activity to last">{elapsed}</span>}
-      {tokens > 0 && (
+      {entry.tokens > 0 && (
         <span>
-          {formatTokens(tokens)}
-          {entry.costUsd > 0 && ` · ${formatCost(entry.costUsd)}`}
+          {formatTokens(entry.tokens)} tok · {costOf(entry)}
         </span>
       )}
       {entry.branch && (

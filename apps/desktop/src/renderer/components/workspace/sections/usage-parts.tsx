@@ -9,7 +9,8 @@ import { limitBarColor } from "./resource-format";
 const CHART_HEIGHT = 60;
 const CHART_WIDTH = 600;
 
-export const costOf = (t: UsageTotals) => (t.costUsd === null ? "unpriced" : formatCost(t.costUsd));
+export const costOf = (t: Pick<UsageTotals, "costUsd">) =>
+  t.costUsd === null ? "unpriced" : formatCost(t.costUsd);
 
 export function TrendChart({ days }: { days: UsageReport["byDay"] }) {
   if (days.length === 0) {
