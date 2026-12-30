@@ -129,7 +129,7 @@ export function listLiveAgentIds(db: Database.Database, projectId: string): stri
 }
 
 /** Live sessions of every project, shells included, and those that ended in the last `endedWithinSec`:
- *  one marked crashed while the terminal host was out of reach can still be recovered */
+ *  a margin for a process that outlives its row (the terminal host out of reach) */
 export function listLiveOrRecentAgentIds(
   db: Database.Database,
   endedWithinSec: number,
