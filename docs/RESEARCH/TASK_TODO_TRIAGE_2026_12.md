@@ -72,17 +72,18 @@ Effort: XS < S < M < L. Value: high / medium / low according to what the backlog
 
 | Task | PR | What it does |
 |---|---|---|
-| T257 | [#735](https://github.com/dPeluChe/exegol/pull/735) | Per-CLI checkbox in the updates notice; only the checked ones are updated and restarted; an unchecked CLI is not offered again until a newer version; Later behaves the same; button disabled if none is checked |
-| T210 | [#736](https://github.com/dPeluChe/exegol/pull/736) | Filter (reuses `ProjectsFilterMenu` and `passesFilter`), group and sort (sidebar, last activity, name) in the Projects view; the Cmd+n badges keep following the project id |
-| T259 | [#737](https://github.com/dPeluChe/exegol/pull/737) | 12 s (visible) and 22 s (full page) limit, one retry on a capture error, actionable error for the agent |
-| T185.21 | [#738](https://github.com/dPeluChe/exegol/pull/738) | Checks `files.exists`; if the read fails, aborts; does not rewrite `.gitkeep`; shows errors in a toast |
+| T257 | [#735](https://github.com/dPeluChe/exegol/pull/735) | Per-CLI checkbox in the updates notice; only the checked ones are updated and restarted; one left out does not reopen the notice, and stays unchecked, until a newer version |
+| T210 | [#736](https://github.com/dPeluChe/exegol/pull/736) | Filter (reuses `ProjectsFilterMenu` and `passesFilter`), group and sort (the sidebar's order, last activity, name) in the Projects view; the Cmd+n badges keep following the project id |
+| T259 | [#737](https://github.com/dPeluChe/exegol/pull/737) | 12 s (visible) and 22 s (full page) limit, 25 s for the whole call, one retry on a capture error, actionable error for the agent |
+| T185.21 | [#738](https://github.com/dPeluChe/exegol/pull/738) | Archiving never writes over an archive it did not read whole; Create TODO.md opens an existing `docs/TODO.md`; shows errors in a toast |
 | T258 | [#739](https://github.com/dPeluChe/exegol/pull/739) | Migration `w3_054` adds `messages.in_reply_to`; it is stored on enqueue |
-| T237 | [#740](https://github.com/dPeluChe/exegol/pull/740) | Compares wall clock with monotonic and listens to `powerMonitor`; a span with suspension is not logged |
+| T237 | [#740](https://github.com/dPeluChe/exegol/pull/740) | Nothing between `powerMonitor`'s suspend and resume is logged (comparing clocks does not work on macOS) |
 
 Note on T257: the backlog says both "the rest stay offered next time" and "a CLI left out is not
 asked about again until a newer version". The second was followed, as it is the more specific.
 
 ### A next (not implemented in this round)
+
 T244, T225, T235, T242 (repeated notices ×N), T179.3, T185.16 and T193.4 are small and clear, but
 T244 and T225 need visual review, and T235 and T193.4 touch Rust or macOS packaging, which cannot
 be validated on this box.
@@ -120,17 +121,20 @@ be validated on this box.
 14. **T195.** Universal build only if there are Intel Macs to support.
 
 ## Category C
+
 - T260 and Issues #732, #733, #734 are already filed; #728-#731 address part of T260.
 - T239 parked by Antonio.
 - Parked ideas (list in `TASK_TODO.md`): do not reopen unless asked.
 - The "Verify live" and platform lists are checks, not features.
 
 ## External research
+
 - GPT-6 prices: <https://developers.openai.com/api/docs/pricing> (2026-12-29).
 - The backlog itself already summarizes how similar tools (Orca, Rex, Athas, Kanvas,
   LobeHub, gentle-shell-gpui) do it in `docs/RESEARCH/`; nothing was found that changes the classification.
 
 ## What could not be validated
+
 - Nothing was run in the app: the box is Linux with no display and no macOS. The UI of T257 and T210,
   the real behavior of `capturePage` on hidden panes (T259) and real system suspension (T237)
   are left to be tested on Antonio's Mac.

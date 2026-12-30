@@ -45,7 +45,8 @@ export interface BrowserPaneHandle {
   awaitLoad(): Promise<boolean>;
   loadState(): Pick<PageLoad, "failure" | "stopped">;
   /** JPEG, at most 1280px wide */
-  capture(fullPage: boolean): Promise<Buffer>;
+  /** `startedAt`: when the tool call began, so the answer still comes in time */
+  capture(fullPage: boolean, startedAt: number): Promise<Buffer>;
   sendKey(keyCode: string, modifiers: string[]): void;
   moveMouse(x: number, y: number): void;
   /** False when there is nowhere to go */

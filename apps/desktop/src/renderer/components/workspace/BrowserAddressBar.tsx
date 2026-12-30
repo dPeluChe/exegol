@@ -57,6 +57,8 @@ interface BrowserAddressBarProps {
   extra?: React.ReactNode;
 }
 
+const EMPTY_PORTS: HelperPort[] = [];
+
 export function BrowserAddressBar({
   urlInput,
   currentUrl,
@@ -66,7 +68,7 @@ export function BrowserAddressBar({
   qaMode,
   qaActionCount,
   uniquePorts,
-  helperPorts = [],
+  helperPorts = EMPTY_PORTS,
   projectId,
   preferredPort,
   setUrlInputValue,

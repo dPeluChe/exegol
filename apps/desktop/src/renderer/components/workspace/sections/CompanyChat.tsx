@@ -214,6 +214,14 @@ function ChatInput({ agent, onTerminal, dictation, mentions }: InputProps) {
     const now = useChatDraftStore.getState().drafts[agent.id] ?? "";
     setDraft(`${now}${now && !now.endsWith(" ") ? " " : ""}${text}`);
   };
+  const attachClipboardImage = async () => {
+    try {
+      const path = await window.api.terminal.saveClipboardImage();
+      if (path) attach(`${path} `);
+    } catch (err) {
+      toastError("Could not paste the image")(err);
+    }
+  };
   const [dropping, setDropping] = useState(false);
   const [typed, setTyped] = useState<string | null>(null);
   const send = useMutation({
@@ -300,10 +308,7 @@ function ChatInput({ agent, onTerminal, dictation, mentions }: InputProps) {
             if (!files && !hasClipboardImage(e.clipboardData)) return;
             e.preventDefault();
             if (files) attach(files);
-            else
-              void window.api.terminal.saveClipboardImage().then((path) => {
-                if (path) attach(`${path} `);
-              });
+            else void attachClipboardImage();
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || mention.onKeyDown(e)) return;

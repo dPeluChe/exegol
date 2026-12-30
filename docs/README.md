@@ -7,13 +7,13 @@
 | Location | Contents |
 |----------|----------|
 | `TASK_TODO.md` | **Active board** — pending tasks only, priority-ordered |
+| `CONVENTIONS.md` | Engineering conventions for people and agents: file size, DRY, React, TypeScript, errors, security, tests, docs layout |
 | `TASK_COMPLETED/` | Completed task archive, monthly files (`YYMM.md`) |
 | `CHANGELOG.md` | Release-oriented history (what a user cares about per version) |
 | `ARCHITECTURE/` | How each subsystem works, one file per area (index in `CLAUDE.md`), and capability docs |
 | `PROJECT_DEFINITION/` | Vision, problem statement, stack decisions, feature roadmap (living set, created 2026-03) |
 | `GUIDES/` | Features, keyboard shortcuts, release & distribution, pipeline evidence in CI, dictation model bench |
 | `RESEARCH/` | Analyses that feed the board: competitive reviews, stack reviews, audits, benchmarks |
-| `REVIEWS/` | Dated reviews of the board and the code, one file per review (`YYYY-MM-DD-<topic>.md`) |
 | `AGENT_PROMPTS/` | Briefs handed to agents working in worktrees |
 | `ARCHIVED/` | Obsolete docs kept for historical context (see `ARCHIVED/README.md`) |
 
@@ -23,7 +23,9 @@
 |----------|------------|
 | [TASK_TODO.md](./TASK_TODO.md) | The single source of truth for pending work |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) / [../AGENTS.md](../AGENTS.md) | How to contribute, for people and for AI agents |
-| [REVIEWS/2026-12-29-task-todo-triage.md](./REVIEWS/2026-12-29-task-todo-triage.md) | Triage of the `TASK_TODO.md` features against the code, 2026-12-29 |
+| [RESEARCH/TASK_TODO_TRIAGE_2026_12.md](./RESEARCH/TASK_TODO_TRIAGE_2026_12.md) | The board read against the code on 29 Dec 2026: what to apply, what needs a decision, what to leave |
+| [CONVENTIONS.md](./CONVENTIONS.md) | How we write code: size ceiling, DRY, React renders, strict TS and Biome, errors, Electron security, tests and CI |
+| [RESEARCH/TECHNICAL_REVIEW_2026_12.md](./RESEARCH/TECHNICAL_REVIEW_2026_12.md) | Whole-repo review of 29 Dec 2026: baseline, P0/P1/P2 findings with file:line and their state |
 | [RESEARCH/QM_REVIEW_2026_11.md](./RESEARCH/QM_REVIEW_2026_11.md) | qm read against Exegol: ranked ideas with file pointers, what to discard; items 1-3 (idempotent messages, wake chain cap, handoff wording) done |
 | [RESEARCH/REMOTE_WORKERS_SANDBOXES_2026_11.md](./RESEARCH/REMOTE_WORKERS_SANDBOXES_2026_11.md) | Workers in cloud sandboxes instead of local worktrees: what Exegol would need, limits, providers and prices, open source managers (T229, not decided) |
 | [RESEARCH/BOTS_AND_OUTSIDE_AGENTS_2026_11.md](./RESEARCH/BOTS_AND_OUTSIDE_AGENTS_2026_11.md) | Orca Bots, TaroBird and TalkTo read against Exegol: assistants, schedules, a deploy watcher, outside agents (T230, not decided) |

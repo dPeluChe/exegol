@@ -1,3 +1,4 @@
+import { powerMonitor } from "electron";
 import { logger } from "./logger";
 
 // T237: when main stops answering, say which tracked code ran meanwhile (measured: the synchronous
@@ -95,9 +96,30 @@ export function stallLine(blockMs: number, b: Blame, suppressed: typeof held): s
   ].join(" | ");
 }
 
+let asleep = false;
+let sleptSinceTick = false;
+
+/** A sleeping Mac wakes for a moment many times with no event of its own, so the whole time between
+ *  suspend and resume counts, not only the ticks beside them. The clocks cannot tell: Node's
+ *  monotonic one goes on in sleep on macOS */
+const onSuspend = () => {
+  asleep = true;
+};
+/** Can land before the first tick awake, whose stretch is still sleep */
+const onResume = () => {
+  asleep = false;
+  sleptSinceTick = true;
+};
+
 /** The tick came late, or a tracked stretch ran long between two ticks */
 function tick(last: number): void {
   const now = performance.now();
+  const slept = asleep || sleptSinceTick;
+  sleptSinceTick = false;
+  if (slept) {
+    longest = null;
+    return;
+  }
   const lateMs = now - last - tickMs;
   const long = longest;
   longest = null;
@@ -115,14 +137,21 @@ function tick(last: number): void {
   held = { count: 0, worstMs: 0 };
 }
 
-export function startStallWatch(): void {
-  if (timer) return;
+function startTicks(): void {
   let last = performance.now();
   timer = setInterval(() => {
     tick(last);
     last = performance.now();
   }, tickMs);
   timer.unref?.();
+}
+
+/** Needs the app ready: `powerMonitor` does not work before */
+export function startStallWatch(): void {
+  if (timer) return;
+  powerMonitor.on("suspend", onSuspend);
+  powerMonitor.on("resume", onResume);
+  startTicks();
 }
 
 /** Ticks every 50 ms while a window has the focus, else every second */
@@ -132,6 +161,5 @@ export function setStallWatchPace(focused: boolean): void {
   tickMs = next;
   if (!timer) return;
   clearInterval(timer);
-  timer = null;
-  startStallWatch();
+  startTicks();
 }

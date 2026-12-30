@@ -15,7 +15,8 @@ Keys are written for macOS; on Linux and Windows `Cmd` is `Ctrl+Shift` (see
   Add Project checks the folder as you pick it: one already added offers Go to project, one with
   no repo offers Initialize git and add (`git init`, no commit), and a folder inside a repo offers
   its root. The Projects view (`Cmd+Shift+A`; pressed there, Add Project) shows compact cards
-  with a search box and a repo count on a workspace. Your last 3 projects stay open in the
+  with a search box, a filter (live agents, waiting on you, suspended, none), a group selector, a
+  sort (sidebar order, last active, name) and a repo count on a workspace. Your last 3 projects stay open in the
   background, so switching back keeps their terminals, browser pages, forms and scroll.
 - **One top bar**: the project's layout tabs, layout presets, Inbox, GitHub, the CLI launcher,
   Project and Monitor share a single 40 px row, so terminals keep their height. A tab is named
@@ -143,7 +144,9 @@ Keys are written for macOS; on Linux and Windows `Cmd` is `Ctrl+Shift` (see
 - **CLI updates**: a session offers Restart to update when its CLI has a newer install, and
   Update when a newer release is out; the conversation resumes on the new version. The update
   command matches how the running copy was installed; Settings > CLIs lists duplicate installs
-  and how to remove the extras; a CLI that updated itself offers Restart session.
+  and how to remove the extras; the startup notice has a checkbox
+  per CLI and Update and restart acts only on the checked ones (one left out stays unchecked until
+  it has a newer version); a CLI that updated itself offers Restart session.
 - **Terminal or chat view**: switch any agent between the raw terminal and a readable chat.
 - **Agent tools (MCP)**: every agent gets an Exegol MCP server: inbox, notes, messages between
   agents (and `messages_list`, a session's own sent and received messages, read-only), the

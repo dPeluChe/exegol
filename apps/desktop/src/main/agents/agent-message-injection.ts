@@ -87,7 +87,7 @@ function unreadRows(db: Database.Database, agentId: string) {
       fromLabel: label,
       replyTarget: label,
       expectsReply: true,
-      inReplyTo: null,
+      inReplyTo: m.inReplyTo ?? null,
     };
     return { ref, body: m.content as string | null };
   });

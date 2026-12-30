@@ -1,4 +1,3 @@
-import { exec } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import {
@@ -22,7 +21,13 @@ import {
   updateCommandFor,
 } from "../agents/cli-install-method";
 import { getProviderRegistry } from "../agents/registry";
-import { _getFullPath, commandOnPath, findAllOnPath, shellPathReady } from "../agents/shell-path";
+import {
+  _getFullPath,
+  commandOnPath,
+  execCli,
+  findAllOnPath,
+  shellPathReady,
+} from "../agents/shell-path";
 import { logger } from "../lib/logger";
 
 const shellEnv = () => ({ ...process.env, PATH: _getFullPath() });
@@ -48,18 +53,14 @@ export async function readBinaryVersion(binPath: string, fresh = false): Promise
   return version;
 }
 
-function runVersion(binPath: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    exec(
-      `"${binPath}" --version`,
-      { env: shellEnv(), timeout: 3_000, windowsHide: true },
-      (err, stdout) => {
-        if (err) return resolve(null);
-        const m = stdout.trim().match(/\d+\.\d+[.\w-]*/);
-        resolve(m ? m[0] : null);
-      },
-    );
-  });
+async function runVersion(binPath: string): Promise<string | null> {
+  try {
+    const opts = { env: shellEnv(), timeout: 3_000, windowsHide: true };
+    const { stdout } = await execCli(binPath, ["--version"], opts);
+    return stdout.match(/\d+\.\d+[.\w-]*/)?.[0] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 const LATEST_TTL_MS = 6 * 60 * 60 * 1000;
