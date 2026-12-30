@@ -221,12 +221,6 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
       the cause, not with a retry, and 20 runs in a row pass.
 
 #### Performance and cost
-- [ ] **P2-9: every active session rewrites its whole scrollback every 5 s** (issue #734). `terminal/pty-session-types.ts:51`
-      and `terminal/pty-scrollback.ts:47-74`: 157 full rewrites and 15.5 MB per minute with 15 sessions, and
-      154 ms of CPU per cycle, 3.1% of a core (measured outside the app). Fix: wait by size, 5 s for small
-      ones and 30 to 60 s above about 100 KB; wrap it in `trackTask`; the mode without sidecar stays at 5 s.
-      The price: a power cut can lose up to a minute of a big session, and `tailScrollback` sees an older
-      tail. Done when: the same measure gives about 1.5 MB per minute (estimated).
 - [ ] **P0-5: cargo and turbo take almost every core** (the test workers are capped since 2026-12-29). No
       `[build] jobs` in `packages/core-rust/.cargo/config.toml`, no `concurrency` in `turbo.json` (10).
       Fix: `jobs = 4`, `"concurrency": "2"`. Done when: a local build stays within them and CI takes the

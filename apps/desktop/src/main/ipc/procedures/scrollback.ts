@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { access, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { app } from "electron";
@@ -33,6 +34,20 @@ const fileExists = (path: string) =>
 
 const getScrollbackPath = (agentId: string) => scrollbackFile(agentId, "log");
 const getSerializedPath = (agentId: string) => scrollbackFile(agentId, "serialized");
+
+/** A live session's text as its terminal has it (the file can be a minute behind), else the saved
+ *  one; null when it has neither */
+export function readScrollback(agentId: string): string | null {
+  const path = getScrollbackPath(agentId);
+  const host = getPtyHost();
+  const live = host.hasContent(agentId) ? host.getSnapshot(agentId) : null;
+  if (live) return live;
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return null;
+  }
+}
 
 export const scrollbackRouter = router({
   /** Get scrollback content. Prefers: live snapshot > serialized file > raw log. */

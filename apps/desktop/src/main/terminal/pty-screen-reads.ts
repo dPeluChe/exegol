@@ -31,6 +31,12 @@ export function parsedLiveSnapshot(
   });
 }
 
+/** The rows a live session shows now; null when it has none or nothing was printed yet */
+export function screenLines(sessions: Map<string, Session>, id: string): string[] | null {
+  const emulator = sessions.get(id)?.emulator;
+  return emulator?.hasContent ? emulator.visibleLines() : null;
+}
+
 /** The numbered dialog the session's screen shows now, if any */
 export function screenDialog(sessions: Map<string, Session>, id: string): ScreenDialog | null {
   const lines = sessions.get(id)?.emulator.visibleLines();

@@ -17,7 +17,14 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 import { HeadlessEmulator } from "./headless-emulator";
-import { flushScrollbackSync, queueScrollbackFlush } from "./pty-scrollback";
+import {
+  flushPendingScrollback,
+  flushScrollbackSync,
+  queueScrollbackFlush,
+  rescheduleScrollbackFlush,
+  scheduleScrollbackFlush,
+  scrollbackDelay,
+} from "./pty-scrollback";
 import type { Session } from "./pty-session-types";
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -95,6 +102,78 @@ describe("scrollback flush dirty check", () => {
     expect(readFileSync(sb.scrollbackPath as string, "utf-8")).toBe(b.snapshot());
     a.dispose();
     b.dispose();
+  });
+
+  it("saves a long history less often, unless this file is its only copy", async () => {
+    const emulator = new HeadlessEmulator(80, 24);
+    const s = Object.assign(session(emulator, "d1"), { mode: "sidecar", flushTimer: null });
+    const sized = async (chars: number) => {
+      vi.spyOn(emulator, "snapshot").mockReturnValueOnce("x".repeat(chars));
+      emulator.write("more");
+      await settle();
+      flushScrollbackSync(s as Session);
+      return scrollbackDelay(s as Session);
+    };
+    expect(scrollbackDelay(s as Session)).toBe(5_000);
+    expect(await sized(9_000)).toBe(5_000);
+    expect(await sized(300_000)).toBe(30_000);
+    expect(await sized(2_000_000)).toBe(60_000);
+    expect(scrollbackDelay({ ...s, mode: "legacy" } as Session)).toBe(5_000);
+
+    emulator.dispose();
+  });
+
+  it("Clear Terminal does not wait for the delay of the history it cleared", () => {
+    vi.useFakeTimers();
+    try {
+      const emulator = new HeadlessEmulator(80, 24);
+      const s = Object.assign(session(emulator, "e1"), { mode: "sidecar", flushTimer: null });
+      const saves = vi.spyOn(emulator, "snapshot").mockReturnValueOnce("x".repeat(600_000));
+      emulator.write("long");
+      flushScrollbackSync(s as Session);
+      scheduleScrollbackFlush(s as Session);
+      expect(s.flushTimer).not.toBeNull();
+      emulator.clear();
+      rescheduleScrollbackFlush(s as Session);
+      vi.advanceTimersByTime(5_100);
+      expect(saves).toHaveBeenCalledTimes(2);
+      emulator.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a quit saves the sessions whose save was still waiting, and only those", async () => {
+    const [a, b] = [new HeadlessEmulator(80, 24), new HeadlessEmulator(80, 24)];
+    const waiting = Object.assign(session(a, "f1"), { flushTimer: null }) as Session;
+    const idle = Object.assign(session(b, "f2"), { flushTimer: null }) as Session;
+    a.write("last answer");
+    b.write("from the ring");
+    await settle();
+    scheduleScrollbackFlush(waiting);
+    flushPendingScrollback([waiting, idle]);
+    expect(waiting.flushTimer).toBeNull();
+    expect(readFileSync(waiting.scrollbackPath as string, "utf-8")).toContain("last answer");
+    expect(existsSync(idle.scrollbackPath as string)).toBe(false);
+    a.dispose();
+    b.dispose();
+  });
+
+  it("keeps saving after a Retry rebuilt the model, whose count of changes starts again", async () => {
+    const old = new HeadlessEmulator(80, 24);
+    const s = session(old, "g1");
+    for (let i = 0; i < 20; i++) old.write(`line ${i}\r\n`);
+    await settle();
+    flushScrollbackSync(s);
+    s.emulator = new HeadlessEmulator(80, 24);
+    s.emulator.write("after the retry");
+    await settle();
+    queueScrollbackFlush(s);
+    await vi.waitFor(() =>
+      expect(readFileSync(s.scrollbackPath as string, "utf-8")).toContain("after the retry"),
+    );
+    old.dispose();
+    s.emulator.dispose();
   });
 
   it("a slow periodic write never overwrites the final save made while it was in flight", async () => {

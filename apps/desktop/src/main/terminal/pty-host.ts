@@ -17,7 +17,12 @@ import {
 import type { SpawnPayload } from "./pty-ipc";
 import { doCreateLegacy, forceKillSession, type LegacyHostDeps } from "./pty-legacy-session";
 import * as screen from "./pty-screen-reads";
-import { flushScrollbackSync, scheduleScrollbackFlush } from "./pty-scrollback";
+import {
+  flushPendingScrollback,
+  flushScrollbackSync,
+  rescheduleScrollbackFlush,
+  scheduleScrollbackFlush,
+} from "./pty-scrollback";
 import { callSidecar, killPty, resizePty, sendNow } from "./pty-session-io";
 import { MAX_CONCURRENT_SPAWNS, type Session, type SessionCallbacks } from "./pty-session-types";
 import { resolveShellReady, scanForMarker } from "./pty-shell-ready";
@@ -162,6 +167,7 @@ export class PtyHost {
   }
 
   disconnectSidecar(): void {
+    flushPendingScrollback(this.sessions.values());
     this.sidecarClient?.disconnect();
     this.sidecarClient = null;
   }
@@ -302,7 +308,7 @@ export class PtyHost {
     const s = this.sessions.get(id);
     if (!s) return;
     s.emulator.clear();
-    scheduleScrollbackFlush(s);
+    rescheduleScrollbackFlush(s);
     if (s.mode === "sidecar") this.sidecarClient?.clear(id).catch(() => {});
     this.write(id, "\x0c");
   }
@@ -363,6 +369,10 @@ export class PtyHost {
 
   holdsEnter(id: string): boolean {
     return screen.holdsEnter(this.sessions, id);
+  }
+
+  screenLines(id: string): string[] | null {
+    return screen.screenLines(this.sessions, id);
   }
 
   textLines(id: string): ReturnType<HeadlessEmulator["textLines"]> | null {

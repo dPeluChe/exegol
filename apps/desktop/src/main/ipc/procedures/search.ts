@@ -1,10 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
 import { z } from "zod";
 import { hybridSearch, indexScrollback, rebuildIndex } from "../../db/queries/search";
 import { getAppSettings } from "../../db/queries/settings";
 import type { OllamaConfig } from "../../indexer/ollama-client";
 import { publicProcedure, router } from "../trpc";
-import { getScrollbackPath } from "./scrollback";
+import { readScrollback } from "./scrollback";
 
 export const searchRouter = router({
   /** Hybrid (FTS5 + Ollama-vector) search across indexed content (T125). */
@@ -35,17 +34,8 @@ export const searchRouter = router({
   indexAgent: publicProcedure
     .input(z.object({ agentId: z.string(), projectId: z.string(), taskDescription: z.string() }))
     .mutation(({ input, ctx }) => {
-      // Read scrollback file
-      let content: string;
-      try {
-        const filePath = getScrollbackPath(input.agentId);
-        if (!existsSync(filePath)) {
-          return { indexed: 0 };
-        }
-        content = readFileSync(filePath, "utf-8");
-      } catch {
-        return { indexed: 0 };
-      }
+      const content = readScrollback(input.agentId);
+      if (content === null) return { indexed: 0 };
 
       // Strip ANSI escape codes for cleaner FTS indexing
       const cleanContent = content.replace(
