@@ -125,6 +125,7 @@ export function CliUpdatesNotice() {
     const next = dismissedAfter(closedKey, rows);
     setClosedKey(next);
     saveKey(DISMISSED_KEY, next);
+    saveKey(LEFT_OUT_KEY, [...unchecked].join(","));
   };
 
   const toUpdate = picked.filter((r) => r.status.updateAvailable && r.status.updateCommand);
@@ -146,7 +147,6 @@ export function CliUpdatesNotice() {
         ).catch((err) => console.error("[CliUpdates] Update failed to start:", err));
       }
     }
-    saveKey(LEFT_OUT_KEY, [...unchecked].join(","));
     close();
   };
 
@@ -172,7 +172,6 @@ export function CliUpdatesNotice() {
                 <label className="flex items-center gap-2">
                   <input
                     type="checkbox"
-                    aria-label={`Update ${nameOf(r.status.cliType)}`}
                     checked={!unchecked.has(rowKey(r))}
                     onChange={() => toggle(rowKey(r))}
                     className="accent-accent"
