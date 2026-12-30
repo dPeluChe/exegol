@@ -1239,7 +1239,7 @@ below, context occupancy, is still open.)
    previous one and compaction is free (after compacting, the next report is simply smaller). And
    the window size is read from the CLI (`modelUsage[*].contextWindow`), never from a model table
    that goes stale. Ring in the terminal toolbar, amber 75% / red 90%.
-   → `main/tokens/log-parser.ts`, `renderer/components/terminal/TerminalToolbar.tsx`, a wave migration.
+   → `main/tokens/claude-log.ts` and `codex-log.ts`, `renderer/components/terminal/TerminalToolbar.tsx`, a wave migration.
    > Merged from T184.13, the 2026-09-28 audit token-price nit and the `COMPETITIVE_UPDATE_2026_10.md`
    > P2 "real cost from CLI events" on 2026-10-04 (one tokens and context track).
    - (T184.13) **Deterministic pre-compaction, ~30 lines and no API call**: at 90% of budget keep

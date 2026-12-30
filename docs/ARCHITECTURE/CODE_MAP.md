@@ -24,7 +24,8 @@ apps/desktop/src/
     terminal/       pty-host, sidecar entry/client/discovery/eviction/flusher, ring-buffer,
                     headless-emulator
     indexer/        project indexer (Ollama embeddings), chunker
-    tokens/         log-parser (CLI token logs)
+    tokens/         log-parser (scan of the CLI token logs), claude-log, codex-log, aider-log
+                    (one per CLI), usage-import, pricing
     hooks/          project-hooks
     pipeline/       executor, context, state-machine (T78), evaluator +
                     evaluator-step-handler (T88v2), evidence (T130), oplog-snapshots (T129)
