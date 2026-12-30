@@ -176,7 +176,7 @@ export function RoomCard({
             {waiting} inbox
           </button>
         )}
-        <GitHubCounts prs={prs} issues={overview?.issues ?? []} />
+        <GitHubCounts projectId={projectId} overview={overview} />
         <button
           type="button"
           onClick={() => showProject(projectId)}

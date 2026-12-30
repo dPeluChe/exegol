@@ -41,7 +41,7 @@ export function ProjectSignals({ projectId }: { projectId: string }) {
           <BellDot className="h-2.5 w-2.5" aria-hidden="true" />
         </CountTip>
       )}
-      <GitHubCounts prs={overview?.prs ?? []} issues={overview?.issues ?? []} />
+      <GitHubCounts projectId={projectId} overview={overview} />
       {waiting.length > 0 && (
         <CountTip
           label={`${waiting.length} waiting on you`}

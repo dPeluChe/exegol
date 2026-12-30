@@ -36,6 +36,19 @@ describe("AsyncLruCache", () => {
     expect(factory).toHaveBeenCalledTimes(2);
   });
 
+  it("asks again within the TTL when fresh, still readable meanwhile, and joins a running one", async () => {
+    const cache = new AsyncLruCache<string, number>(4, 2_000);
+    await cache.getOrCompute("k", async () => 1);
+    const d = deferred<number>();
+    const factory = vi.fn(() => d.promise);
+    const asked = [cache.getOrCompute("k", factory, true), cache.getOrCompute("k", factory, true)];
+    expect(cache.peek("k")?.value).toBe(1);
+    d.resolve(2);
+    expect(await Promise.all(asked)).toEqual([2, 2]);
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(cache.peek("k")?.value).toBe(2);
+  });
+
   it("does not keep a failure", async () => {
     const cache = new AsyncLruCache<string, number>(4, 2_000);
     await expect(

@@ -7,6 +7,7 @@ import type {
   GitHubUnavailable,
 } from "@exegol/shared";
 import { pathBase } from "@exegol/shared";
+import { formatTimeAgoLong } from "./format";
 
 export const UNAVAILABLE_TEXT: Record<GitHubUnavailable, { label: string; title: string }> = {
   "no-gh": { label: "No gh", title: "GitHub CLI (gh) is not installed" },
@@ -14,6 +15,9 @@ export const UNAVAILABLE_TEXT: Record<GitHubUnavailable, { label: string; title:
   "no-remote": { label: "No remote", title: "No GitHub remote in this project" },
   unreachable: { label: "Offline", title: "GitHub did not answer" },
 };
+
+export const checkedAgo = (at: number | undefined) =>
+  at ? `Checked ${formatTimeAgoLong(Math.floor(at / 1000))}` : "Not checked yet";
 
 export const sameRepo = (a: GitHubRepoRef, b: GitHubRepoRef) =>
   a.folder === b.folder && a.name === b.name;

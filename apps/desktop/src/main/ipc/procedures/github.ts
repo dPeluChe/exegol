@@ -99,20 +99,30 @@ async function taskText(
 
 export const githubRouter = router({
   /** Open PRs with CI and open issues for the top bar; `unavailable` says why there are none.
-   *  `full`: every repo now, for the open menu; else `dueRepos` picks */
+   *  `full`: every repo, for the open menu; `fresh`: every repo past the cache, for a refresh the
+   *  person asked for; else `dueRepos` picks */
   overview: publicProcedure
-    .input(z.object({ projectId: z.string(), full: z.boolean().optional() }))
+    .input(
+      z.object({
+        projectId: z.string(),
+        full: z.boolean().optional(),
+        fresh: z.boolean().optional(),
+      }),
+    )
     .query(async ({ ctx, input }) => {
       if (!(await detectGhCli())) return noOverview("no-gh");
       const project = getProject(ctx.db, input.projectId);
-      if (project && input.full) forgetProjectRepos(project.path);
+      const fresh = input.fresh ?? false;
+      const full = fresh || (input.full ?? false);
+      if (project && full) forgetProjectRepos(project.path);
       const repos = project ? await projectRepos(project.path) : [];
       if (repos.length === 0) return noOverview("no-remote");
       const env = ghEnv();
       return projectOverview(
         repos.map((r) => targetOf(r, env)),
         liveSessionsByRepo(ctx.db, input.projectId, repos),
-        input.full ?? false,
+        full,
+        fresh,
       );
     }),
 
