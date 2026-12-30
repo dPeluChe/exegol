@@ -8,6 +8,8 @@ export default defineConfig({
     // Tests that run real git (worktrees, snapshots) take over 5 s on the Windows runner
     testTimeout: process.platform === "win32" ? 30_000 : 5_000,
     hookTimeout: process.platform === "win32" ? 30_000 : 10_000,
+    // Cap local workers so a run does not saturate every core; CI keeps the default
+    maxWorkers: process.env.CI ? undefined : 3,
     include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
     // A test that reaches the real trs records the call in this folder, not the developer's ~/.trs
     env: { TRS_HOME: path.join(tmpdir(), "exegol-test-trs") },

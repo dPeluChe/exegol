@@ -20,15 +20,16 @@ import {
 } from "./tool-guards";
 
 const LOAD_SETTLE_MS = 400;
+const MAX_REPORTED_ERRORS = 5;
+const MAX_ERROR_TEXT = 300;
+const VIEW_SNAPSHOT: SnapshotOptions = { full: false, offset: 0, textOffset: 0 };
+
 let loadSettleMs = LOAD_SETTLE_MS;
 
 /** Tests only: shortens the wait after an action. Call with no argument to restore */
 export function _setLoadSettleMsForTest(ms: number = LOAD_SETTLE_MS): void {
   loadSettleMs = ms;
 }
-const MAX_REPORTED_ERRORS = 5;
-const MAX_ERROR_TEXT = 300;
-const VIEW_SNAPSHOT: SnapshotOptions = { full: false, offset: 0, textOffset: 0 };
 
 /** Taken before an action, so its result can say what the action did */
 export interface ActionMark {
