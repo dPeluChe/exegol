@@ -1,7 +1,7 @@
 import type { TokenUsageSummary } from "@exegol/shared";
 import type Database from "libsql";
 import { providerSessionId } from "../../agents/provider-session-id";
-import type { ParsedTokenEntry } from "../../tokens/log-parser";
+import type { ParsedTokenEntry } from "../../tokens/log-entry";
 import type { UsageRow } from "../../tokens/usage-aggregation";
 import { usageByAgent } from "./session-usage";
 

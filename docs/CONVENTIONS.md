@@ -9,7 +9,7 @@
 
 - **Ceiling: 400–500 lines per source file** (tests aside). Above 400, plan a split; above 500, split in the same change.
 - Split by **cohesion** (one responsibility per module), never by arbitrary line chunks.
-- Baseline at 2026-12-29: 1,249 source files, 45 above 400 lines, 1 above 500 (`apps/desktop/src/main/tokens/log-parser.ts`). Do not add to either count.
+- Baseline at 2026-12-29: 1,249 source files, 45 above 400 lines, none above 500 since 2026-12-30. Do not add to either count.
 
 ## 2. Reusable components and DRY
 

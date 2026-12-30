@@ -2,7 +2,9 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mayCarryClaudeUsage, parseCodexSessionFile, scanAllLogs } from "./log-parser";
+import { mayCarryClaudeUsage } from "./claude-log";
+import { parseCodexSessionFile } from "./codex-log";
+import { scanAllLogs } from "./log-parser";
 
 let home: string;
 const now = Math.floor(Date.now() / 1000);

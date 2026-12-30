@@ -1,7 +1,7 @@
 import Database from "libsql";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { scoreAgent } from "../../agents/scoring";
-import type { ParsedTokenEntry } from "../../tokens/log-parser";
+import type { ParsedTokenEntry } from "../../tokens/log-entry";
 import { runMigrations } from "../migrations";
 import { listSessionHistory } from "./agent-history";
 import { createParallelRun, enrichParallelRunForComparison } from "./parallel-runs";

@@ -1,6 +1,6 @@
 import Database from "libsql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ParsedTokenEntry } from "../../tokens/log-parser";
+import type { ParsedTokenEntry } from "../../tokens/log-entry";
 import { runMigrations } from "../migrations";
 import { getBudgetUsage } from "./budgets";
 import { importScannedTokenUsage } from "./token-usage";

@@ -2,7 +2,7 @@ import Database from "libsql";
 import { beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "../db/migrations";
 import { importScannedTokenUsage, listUsageRows } from "../db/queries/token-usage";
-import type { ParsedTokenEntry } from "./log-parser";
+import type { ParsedTokenEntry } from "./log-entry";
 import { aggregateUsage } from "./usage-aggregation";
 import { importWindow, projectForCwd } from "./usage-import";
 
