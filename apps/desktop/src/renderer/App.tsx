@@ -19,6 +19,7 @@ import { StatusBar } from "./components/layout/StatusBar";
 import { TitleBar } from "./components/layout/TitleBar";
 import { TerminalFileWindow } from "./components/terminal/TerminalFileWindow";
 import { PaneSwitcher } from "./components/workspace/PaneSwitcher";
+import { loadChatMarkdown } from "./components/workspace/sections/ChatMarkdown";
 import { WorkspaceView } from "./components/workspace/WorkspaceView";
 import { ProjectProvider } from "./contexts/ProjectContext";
 import { useActiveViewSync } from "./hooks/use-active-view-sync";
@@ -98,6 +99,10 @@ function AppEffects() {
   useActiveViewSync();
   useIdleSuspend();
   useWorktreesHeavy();
+  useMountEffect(() => {
+    const timer = setTimeout(loadChatMarkdown, 5_000);
+    return () => clearTimeout(timer);
+  });
   useWatchFollow();
   useStopClosedViews();
   useMountEffect(startPerfMonitor);

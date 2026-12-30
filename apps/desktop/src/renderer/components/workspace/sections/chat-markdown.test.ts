@@ -2,10 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { projectHref, sessionHref } from "../../../lib/name-links";
-import { ChatMarkdown, ChatNames } from "./ChatMarkdown";
+import { ChatNames } from "./ChatMarkdown";
+import { ChatMarkdownBody } from "./ChatMarkdownBody";
 
 const render = (text: string) =>
-  renderToStaticMarkup(createElement(ChatMarkdown, { text, agentId: "a1" }));
+  renderToStaticMarkup(createElement(ChatMarkdownBody, { text, agentId: "a1" }));
 
 describe("ChatMarkdown", () => {
   it("formats what agents write most", () => {
@@ -40,7 +41,7 @@ describe("ChatMarkdown", () => {
 
   it("with no session: links are text, or only web ones open when asked", () => {
     const clicks = (text: string, webLinks: boolean) =>
-      renderToStaticMarkup(createElement(ChatMarkdown, { text, webLinks })).match(/<button/g)
+      renderToStaticMarkup(createElement(ChatMarkdownBody, { text, webLinks })).match(/<button/g)
         ?.length ?? 0;
     expect(clicks("https://example.com/a", false)).toBe(0);
     expect(clicks("https://example.com/a", true)).toBe(1);
@@ -57,7 +58,7 @@ describe("ChatMarkdown", () => {
       createElement(
         ChatNames.Provider,
         { value: names },
-        createElement(ChatMarkdown, {
+        createElement(ChatMarkdownBody, {
           text: "amber (Blueprints) waits, see `amber`",
           agentId: "a0",
         }),
@@ -71,7 +72,7 @@ describe("ChatMarkdown", () => {
       createElement(
         ChatNames.Provider,
         { value: [{ name: "waits", href: projectHref("p2") }] },
-        createElement(ChatMarkdown, { text: "amber (Blueprints) waits", agentId: "a0" }),
+        createElement(ChatMarkdownBody, { text: "amber (Blueprints) waits", agentId: "a0" }),
       ),
     );
     expect(later.match(/<button/g)?.length).toBe(1);

@@ -28,6 +28,12 @@ jobs:
       - run: bun run test:shared
       - run: cargo test --locked --manifest-path packages/core-rust/Cargo.toml
       - run: bun run build
+      # What every start reads (the entry and its preloads): a heavy library goes behind a lazy import
+      - working-directory: apps/desktop/out/renderer
+        run: |
+          files=$(grep -oE 'assets/[^"]+\.js' index.html)
+          size=$(cat $files | wc -c)
+          echo "$size bytes in" $files; test "$size" -lt 2300000
   windows-tests:
     # Unit tests on Windows paths and shells, beside the macOS checks (free on a public repo)
     runs-on: windows-latest

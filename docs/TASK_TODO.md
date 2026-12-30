@@ -1536,7 +1536,7 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
 - Upgrade pass: Electron 41 → current stable (41 gets no more fixes: 8 advisories, one high about certificates, are fixed only from 42.11.16 on, checked 2026-12-30), streamdown 2.8 (entry chunk +370 kB, Mermaid through a plugin), Monaco 0.55 → 0.58 (0.55 carries DOMPurify 3.2.7 inside, 23 advisories, one high; 0.58 pins 3.4.17), React 18 → 19 (evaluate: emdash ships 19), xterm/addons, node-pty rebuild chain, Biome, TS
 - `spark audit` + `bun pm ls` review: prune unused deps, dedupe, license check pre-open-source
 - **knip**: pruned 2026-09-29 (unused exports 66 → 5, knip findings 90 → 8). No knip config is committed: decide between committing it with a `bun run knip` script, or dropping it.
-- Bundle budget: initial chunk ≤ 1MB enforced in CI (fonts already lazy — verify), track in BENCHMARKS.md
+- Entry chunk to 1 MB (1,518 kB on 2026-12-30, CI fails when it and its preloads pass 2,300): what is left is Exegol's own code, so the next step is lazy Dashboard modes and dialogs; fonts already lazy, verify
 - Rust: `cargo update` + clippy pedantic re-run; napi + memchr versions
 - File size: no source file over 500 LOC since the 2026-11-25 splits (`TASK_COMPLETED/2611.md`, "Size limit"; largest 497, `system/resources.ts`)
 - Dead surface inventory 2026-09-22: see T185.4
