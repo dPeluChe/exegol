@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import type { Agent, AgentScoreRow, ParallelRun, ParallelRunStatus } from "@exegol/shared";
+import type {
+  Agent,
+  AgentScoreRow,
+  AgentUsage,
+  ParallelRun,
+  ParallelRunStatus,
+} from "@exegol/shared";
 import type Database from "libsql";
 import { coreRust } from "../../agents/spawn-env";
 import { getScrollbackPath } from "../../ipc/procedures/scrollback";
@@ -8,6 +14,7 @@ import { runNative } from "../../lib/concurrency";
 import { logger } from "../../lib/logger";
 import { getAgent } from "./agents";
 import { mapScoreRow } from "./scoring";
+import { usageByAgent } from "./session-usage";
 import { getWorktreeByAgentId } from "./worktrees";
 
 // Compiled once: ANSI/OSC/CSI strip + residual single-byte controls.
@@ -98,7 +105,7 @@ interface ParallelRunColumn {
   worktreePath: string | null;
   diffStat: { filesChanged: number; insertions: number; deletions: number } | null;
   score: AgentScoreRow | null;
-  cost: { totalCostUsd: number; totalInputTokens: number; totalOutputTokens: number } | null;
+  usage: AgentUsage | null;
   durationSeconds: number | null;
   lastLines: string[];
 }
@@ -119,6 +126,7 @@ export async function enrichParallelRunForComparison(
   run: ParallelRun,
 ): Promise<ParallelRunDetails> {
   const columns: ParallelRunColumn[] = [];
+  const usage = usageByAgent(db, run.agentIds);
   for (const agentId of run.agentIds) {
     const agent = getAgent(db, agentId);
     if (!agent) continue;
@@ -129,7 +137,7 @@ export async function enrichParallelRunForComparison(
       worktreePath,
       diffStat: await computeDiffStat(worktreePath),
       score: getScoreRow(db, agentId),
-      cost: getCostSummary(db, agentId, run.createdAt),
+      usage: usage.get(agentId) ?? null,
       durationSeconds: computeDuration(agent),
       lastLines: tailScrollback(agentId, LAST_LINES_COUNT),
     });
@@ -141,33 +149,6 @@ function getScoreRow(db: Database.Database, agentId: string): AgentScoreRow | nu
   try {
     const row = db.prepare("SELECT * FROM agent_scores WHERE agent_id = ?").get(agentId);
     return row ? mapScoreRow(row as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
-
-function getCostSummary(
-  db: Database.Database,
-  agentId: string,
-  since: number,
-): { totalCostUsd: number; totalInputTokens: number; totalOutputTokens: number } | null {
-  try {
-    const row = db
-      .prepare(
-        `SELECT
-           COALESCE(SUM(input_tokens), 0) AS total_input,
-           COALESCE(SUM(output_tokens), 0) AS total_output,
-           COALESCE(SUM(estimated_cost_usd), 0.0) AS total_cost
-         FROM token_usage
-         WHERE agent_id = ? AND recorded_at >= ?`,
-      )
-      .get(agentId, since) as Record<string, unknown> | undefined;
-    if (!row) return null;
-    return {
-      totalCostUsd: (row.total_cost as number) ?? 0,
-      totalInputTokens: (row.total_input as number) ?? 0,
-      totalOutputTokens: (row.total_output as number) ?? 0,
-    };
   } catch {
     return null;
   }

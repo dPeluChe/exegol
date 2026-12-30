@@ -15,9 +15,8 @@ function fromLocal(session: LocalSession): HistoryEntry {
     // Claiming an outcome would make the two sources indistinguishable.
     status: null,
     score: null,
-    inputTokens: 0,
-    outputTokens: 0,
-    costUsd: 0,
+    tokens: 0,
+    costUsd: null,
     oplogEntries: 0,
     hasFinalOutput: false,
     archived: false,

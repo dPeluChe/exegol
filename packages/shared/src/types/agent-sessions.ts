@@ -56,9 +56,9 @@ export type HistoryEntry = {
   /** Null for a local session — a store on disk records no outcome. */
   status: string | null;
   score: number | null;
-  inputTokens: number;
-  outputTokens: number;
-  costUsd: number;
+  tokens: number;
+  /** Null when unknown or when no model it used has a price */
+  costUsd: number | null;
   oplogEntries: number;
   hasFinalOutput: boolean;
   archived: boolean;

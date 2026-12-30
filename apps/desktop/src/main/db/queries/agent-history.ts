@@ -2,6 +2,7 @@ import { type HistoryEntry, LIVE_STATUSES } from "@exegol/shared";
 import type Database from "libsql";
 import { providerSessionId } from "../../agents/provider-session-id";
 import { liveIn } from "./agents";
+import { usageByAgent } from "./session-usage";
 
 // ---------------------------------------------------------------------------
 // Recent Sessions
@@ -85,10 +86,6 @@ export function setAgentFinalOutput(db: Database.Database, id: string, output: s
  * alike. The dashboard answers "what is running"; this answers "what did I run,
  * with which agent, and how did it go", which is the question you ask the day
  * after (Antonio, 2026-08-18).
- *
- * Token sums come from a grouped join rather than correlated subqueries: a
- * session with twelve token rows must stay ONE row, and summing inside the join
- * gets all three totals in a single pass over token_usage.
  */
 export function listSessionHistory(
   db: Database.Database,
@@ -133,25 +130,17 @@ export function listSessionHistory(
            LIMIT ? OFFSET ?
        )
        SELECT page.*, w.branch_name, s.overall_score,
-              COALESCE(t.input_tokens, 0) AS input_tokens,
-              COALESCE(t.output_tokens, 0) AS output_tokens,
-              COALESCE(t.cost_usd, 0) AS cost_usd,
               (SELECT COUNT(*) FROM oplog o WHERE o.agent_id = page.id) AS oplog_entries
        FROM page
        LEFT JOIN worktrees w ON w.id = page.worktree_id
        LEFT JOIN agent_scores s ON s.agent_id = page.id
-       LEFT JOIN (
-         SELECT agent_id,
-                SUM(input_tokens) AS input_tokens,
-                SUM(output_tokens) AS output_tokens,
-                SUM(estimated_cost_usd) AS cost_usd
-         FROM token_usage
-         WHERE agent_id IN (SELECT id FROM page)
-         GROUP BY agent_id
-       ) t ON t.agent_id = page.id
        ORDER BY COALESCE(page.stopped_at, page.started_at) DESC, page.id DESC`,
     )
     .all(...values) as Record<string, unknown>[];
+  const usage = usageByAgent(
+    db,
+    rows.map((r) => r.id as string),
+  );
 
   return rows.map((r) => ({
     origin: "exegol" as const,
@@ -164,9 +153,8 @@ export function listSessionHistory(
     endedAt: (r.stopped_at as number) ?? null,
     status: r.status as string,
     score: (r.overall_score as number) ?? null,
-    inputTokens: (r.input_tokens as number) ?? 0,
-    outputTokens: (r.output_tokens as number) ?? 0,
-    costUsd: (r.cost_usd as number) ?? 0,
+    tokens: usage.get(r.id as string)?.tokens ?? 0,
+    costUsd: usage.get(r.id as string)?.costUsd ?? null,
     oplogEntries: (r.oplog_entries as number) ?? 0,
     hasFinalOutput: Boolean(r.has_final_output),
     archived: r.archived_at !== null,

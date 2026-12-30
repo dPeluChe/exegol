@@ -161,7 +161,8 @@ describe("parseCodexSessionFile", () => {
   it("keeps only the final cumulative token_count, with the session_meta model", async () => {
     const dir = join(home, ".codex", "sessions", "2026", "10", "04");
     mkdirSync(dir, { recursive: true });
-    const file = join(dir, "rollout-1.jsonl");
+    const id = "019a1b2c-0000-7000-8000-000000000001";
+    const file = join(dir, `rollout-2026-10-04T10-00-00-${id}.jsonl`);
     const count = (input: number, output: number) =>
       JSON.stringify({
         timestamp: iso(now - 30),
@@ -195,6 +196,7 @@ describe("parseCodexSessionFile", () => {
     const { entries } = await parseCodexSessionFile(file, since);
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
+      sessionId: id,
       model: "gpt-5",
       inputTokens: 50,
       cacheReadTokens: 200,

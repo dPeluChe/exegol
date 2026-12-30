@@ -26,6 +26,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- History, the parallel run comparator and Scoring show the tokens and cost of each session: they always said 0. A resumed session shows in each run only what that run spent, a model with no known price says unpriced instead of $0.00, and tokens count the cache, as the Usage page does
 - The log no longer reports `[Stall]` lines while the machine sleeps
 - Tasks board: archiving never overwrites a `docs/tasks_completed.md` it could not read whole, Create TODO.md opens an existing `docs/TODO.md` instead of replacing it with the template, and both show an error instead of failing silently
 - An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s

@@ -346,4 +346,14 @@ export const wave3Migrations: Migration[] = [
     id: "w3_054_messages_in_reply_to",
     sql: "ALTER TABLE messages ADD COLUMN in_reply_to TEXT;",
   },
+  {
+    // Usage per agent joins on the CLI's session. Codex rows held the file name,
+    // rollout-<date>-<session id>.jsonl, and `codex resume` names the id
+    id: "w3_055_token_usage_by_session",
+    sql: `
+      UPDATE token_usage SET session_id = substr(session_id, -42, 36)
+        WHERE session_id GLOB 'rollout-*-????????-????-????-????-????????????.jsonl';
+      CREATE INDEX IF NOT EXISTS idx_token_usage_session ON token_usage (session_id, recorded_at);
+    `,
+  },
 ];

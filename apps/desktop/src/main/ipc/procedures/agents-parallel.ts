@@ -11,6 +11,7 @@ import {
   listParallelRuns,
   updateParallelRunStatus,
 } from "../../db/queries/parallel-runs";
+import { refreshUsage } from "../../tokens/usage-import";
 import { publicProcedure } from "../trpc";
 
 export const agentParallelProcedures = {
@@ -94,7 +95,7 @@ export const agentParallelProcedures = {
   /** T107 — enriched comparator payload: single round-trip, server-side N work. */
   getParallelRunDetails: publicProcedure
     .input(z.object({ runId: z.string() }))
-    .query(({ ctx, input }) => {
+    .query(async ({ ctx, input }) => {
       const run = getParallelRun(ctx.db, input.runId);
       if (!run) {
         throw new TRPCError({
@@ -102,6 +103,7 @@ export const agentParallelProcedures = {
           message: `Parallel run ${input.runId} not found`,
         });
       }
+      await refreshUsage(ctx.db);
       return enrichParallelRunForComparison(ctx.db, run);
     }),
 

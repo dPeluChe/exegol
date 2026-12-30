@@ -200,21 +200,11 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 ## Active Backlog
 
 ### T260: Audit, 25 Dec 2026 `added: 2026-12-26`
-**Priority**: P1 the first two, P2 the rest | **Effort**: XS-M each | **Source**: read-only audit of `8499c87d`; nothing was fixed, lines refer to that day
+**Priority**: P1 the first, P2 the rest | **Effort**: XS-M each | **Source**: read-only audit of `8499c87d`; nothing was fixed, lines refer to that day
 
 Paths are under `apps/desktop/src/main/` unless they start at the root.
 
 #### Bugs
-- [ ] **BUG-29: tokens and cost per session are always 0** (issue #732). History hides them, the parallel-run comparator
-      shows a cost of zero in every column, which is where one decides which run was worth it, and Scoring
-      says "Avg Tokens 0". The only writer (`db/queries/token-usage.ts:89`) stores `session_id` and never
-      `agent_id`; the readers add up by `agent_id` (`db/queries/agent-history.ts:144`,
-      `db/queries/parallel-runs.ts:161`, `agents/scoring.ts:159`, `getPipelineRunCost` in
-      `token-usage.ts:60`). Broken since `274e611f` (4 Jul 2026) removed the per-agent writer as dead code.
-      Fix: join `token_usage.session_id` with `agents.claude_session_id` and index the first; take the id
-      out of the rollout name for Codex; compute the score when it is read, because the import may run
-      later. A resumed session shares the id with the old row: split by dates or count it once.
-      Done when: a test imports usage and History, the comparator and Scoring show its cost once.
 - [ ] **Resuming a Claude session whose transcript is gone fails every time, with no explanation.** Claude
       Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). `listResumable`
       (`ipc/procedures/agents-resume.ts:199`) offers them without looking, the new row inherits the dead id

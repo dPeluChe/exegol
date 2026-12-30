@@ -23,7 +23,7 @@ import {
 export interface ParsedTokenEntry {
   /** Stable per source record, so a rescan updates the row instead of adding one */
   key: string;
-  /** The CLI's session: Claude's sessionId, Codex's rollout file; aider logs have none */
+  /** The CLI's session, what its resume takes; aider logs have none */
   sessionId?: string;
   /** Working directory the record came from (Claude, Codex); aider logs have none */
   cwd?: string;
@@ -314,6 +314,10 @@ export async function parseCodexSessionFile(
   return { entries: codexEntry(path, since, st), end, carry: st };
 }
 
+/** rollout-<date>-<session id>.jsonl */
+const codexSessionId = (path: string): string =>
+  /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\.jsonl$)/.exec(path)?.[0] ?? basename(path);
+
 function codexEntry(path: string, since: number, st: CodexState): ParsedTokenEntry[] {
   if (st.sessionTimestamp < since || !st.last) return [];
   const { usage, timestamp } = st.last;
@@ -327,7 +331,7 @@ function codexEntry(path: string, since: number, st: CodexState): ParsedTokenEnt
   return [
     {
       key: `codex:${basename(path)}`,
-      sessionId: basename(path),
+      sessionId: codexSessionId(path),
       cwd: st.cwd,
       provider: st.sessionProvider,
       model,
