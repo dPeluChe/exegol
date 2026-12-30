@@ -1,13 +1,15 @@
-import { type CliUpdateStatus, LIVE_STATUSES } from "@exegol/shared";
-import * as Dialog from "@radix-ui/react-dialog";
+import { type CliUpdateStatus, cliRestartNeeded, LIVE_STATUSES } from "@exegol/shared";
 import { ArrowUpCircle, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { restartNeeded, updateAndRestart, useCliUpdates } from "../../hooks/use-cli-updates";
+import { updateAndRestart, useCliUpdates } from "../../hooks/use-cli-updates";
 import { useProjects } from "../../hooks/use-trpc";
-import { sessionName } from "../../lib/agent-label";
+import { sessionWhere } from "../../lib/agent-label";
 import { type AgentState, useAgentStore } from "../../stores/agents";
 import { useCliRestartStore } from "../../stores/cli-restarts";
+import { ChipLabel } from "../common/ChipLabel";
+import { ChoiceDialog, paneHostOf } from "../common/ChoiceDialog";
 import { SessionChips } from "../common/SessionChips";
+import { RestartPendingDialog } from "./RestartPendingDialog";
 
 const chip = "flex shrink-0 items-center gap-1 text-[9px]";
 
@@ -27,15 +29,14 @@ function otherSessions(agent: AgentState, status: CliUpdateStatus, update: boole
       a.cliType === agent.cliType &&
       !a.launchedInShell &&
       LIVE_STATUSES.has(a.status) &&
-      (update || restartNeeded(a, status)),
+      (update || cliRestartNeeded(a, status)),
   );
 }
 
 /** "name · project" for a session, so the list says where each one is */
 function useSessionWhere(): (a: AgentState) => string {
   const { data: projects = [] } = useProjects();
-  const nameOf = new Map(projects.map((p) => [p.id, p.name]));
-  return (a) => `${sessionName(a)} · ${nameOf.get(a.projectId) ?? "another project"}`;
+  return (a) => sessionWhere(a, projects);
 }
 
 interface ScopeChoice {
@@ -53,6 +54,12 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
   const pending = useCliRestartStore((s) => s.pending[agentId]);
   const status = useCliUpdates().get(agent?.cliType ?? "");
   const [choice, setChoice] = useState<ScopeChoice | null>(null);
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  // The pane the click came from: its dialogs open over that pane, not the whole window
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const from = (e: React.MouseEvent) => setHost(paneHostOf(e.currentTarget));
+  // The restart ran or was cancelled: the next one starts with no dialog open
+  if (!pending && askedAt !== null) setAskedAt(null);
   if (!agent) return null;
 
   /** Ask first when other sessions are concerned; else run for this one */
@@ -63,7 +70,12 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
   };
 
   const dialog = choice && (
-    <RestartScopeDialog choice={choice} agent={agent} onClose={() => setChoice(null)} />
+    <RestartScopeDialog
+      choice={choice}
+      agent={agent}
+      container={host}
+      onClose={() => setChoice(null)}
+    />
   );
 
   if (pending) {
@@ -71,48 +83,55 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
       <>
         <button
           type="button"
-          onClick={() => useCliRestartStore.getState().cancel(agentId)}
+          onClick={(e) => {
+            from(e);
+            setAskedAt(Date.now());
+          }}
           className={`${chip} text-accent hover:text-text-primary`}
           title={
             pending === "update"
-              ? "Restarts once the update is installed and this turn ends. Click to cancel"
-              : "Restarts on the new version when this turn ends. Click to cancel"
+              ? "Restarts once the update is installed and this turn ends. Click to restart now or cancel"
+              : "Restarts on the new version when this turn ends. Click to restart now or cancel"
           }
         >
           <RefreshCw className="h-2.5 w-2.5 animate-spin" />
-          {pending === "update" ? "Restarts after the update" : "Restarts after this turn"}
+          <ChipLabel>
+            {pending === "update" ? "Restarts after the update" : "Restarts after this turn"}
+          </ChipLabel>
         </button>
-        <button
-          type="button"
-          onClick={() => useCliRestartStore.getState().request(agentId, "now")}
-          className={`${chip} text-text-muted hover:text-text-primary`}
-          title="Restart now, cutting the current turn (the conversation still resumes)"
-        >
-          Now
-        </button>
+        {askedAt !== null && (
+          <RestartPendingDialog
+            agent={agent}
+            update={pending === "update"}
+            askedAt={askedAt}
+            container={host}
+            onClose={() => setAskedAt(null)}
+          />
+        )}
       </>
     );
   }
 
   // A CLI typed in a shell restarts by Continue there: Suspend + Resume would replace the shell
   const restartable = !agent.launchedInShell;
-  if (status && restartable && restartNeeded(agent, status)) {
+  if (status && restartable && cliRestartNeeded(agent, status)) {
     return (
       <>
         <button
           type="button"
-          onClick={() =>
+          onClick={(e) => {
+            from(e);
             withScope(`Restart on ${status.installed}?`, false, (all) => {
               const restarts = useCliRestartStore.getState();
               restarts.request(agentId);
               if (all) for (const a of otherSessions(agent, status, false)) restarts.request(a.id);
-            })
-          }
+            });
+          }}
           className={`${chip} text-accent hover:text-text-primary`}
           title={`${status.installed} is installed; this session runs ${agent.cliVersion ?? "an older one"}. Restart it on the new version: the conversation resumes (after the current turn if it is working)`}
         >
           <RefreshCw className="h-2.5 w-2.5" />
-          Restart to update
+          <ChipLabel>Restart to update</ChipLabel>
         </button>
         {dialog}
       </>
@@ -125,21 +144,21 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
       <>
         <button
           type="button"
-          onClick={() =>
+          onClick={(e) => {
+            from(e);
             withScope(`Update to ${status.latest}?`, true, (all) =>
               updateAndRestart(
                 agent.projectId,
-                [cmd],
-                all ? liveSessionsOf(agent.cliType) : [agentId],
+                [{ command: cmd, agentIds: all ? liveSessionsOf(agent.cliType) : [agentId] }],
                 agentId,
               ).catch((err) => console.error("[CliUpdate] Update failed to start:", err)),
-            )
-          }
+            );
+          }}
           className={`${chip} text-text-muted hover:text-text-primary`}
           title={`${status.latest} is out (installed: ${status.installed}). Runs \`${cmd}\` ${restartable ? "in a terminal beside this session, then restarts the sessions you choose on it as each one is free (the conversation, model, YOLO and mode carry over)" : "in this terminal once its CLI is closed (else beside it); Continue then starts the new version"}${status.updateNote ? `. ${status.updateNote}` : ""}`}
         >
           <ArrowUpCircle className="h-2.5 w-2.5" />
-          Update {status.latest}
+          <ChipLabel>Update {status.latest}</ChipLabel>
         </button>
         {dialog}
       </>
@@ -155,7 +174,7 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
       title="Restart this session: the CLI starts again and resumes the conversation, with the same model, YOLO and mode (after its turn if it is working)"
     >
       <RefreshCw className="h-2.5 w-2.5" />
-      Restart
+      <ChipLabel>Restart</ChipLabel>
     </button>
   );
 }
@@ -163,67 +182,38 @@ export function CliUpdateControl({ agentId }: { agentId: string }) {
 function RestartScopeDialog({
   choice,
   agent,
+  container,
   onClose,
 }: {
   choice: ScopeChoice;
   agent: AgentState;
+  container: HTMLElement | null;
   onClose: () => void;
 }) {
   const where = useSessionWhere();
-  const pick = (all: boolean) => {
-    choice.run(all);
-    onClose();
-  };
-  const button = "rounded-lg px-3 py-1.5 text-[11px] font-medium";
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 flex w-full max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-lg border border-border bg-bg-secondary p-5 shadow-2xl">
-          <Dialog.Title className="text-sm font-semibold text-text-primary">
-            {choice.title}
-          </Dialog.Title>
-          <Dialog.Description asChild>
-            <div className="space-y-2 text-[11px] text-text-secondary">
-              <p>
-                This one: <span className="text-text-primary">{where(agent)}</span>
-              </p>
-              <div>
-                <p className="text-text-muted">Other sessions of the same CLI:</p>
-                <div className="mt-1">
-                  <SessionChips sessions={choice.others} />
-                </div>
-              </div>
-              <p className="text-text-muted">
-                Each restarts when its turn ends and resumes its conversation.
-              </p>
-            </div>
-          </Dialog.Description>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className={`${button} text-text-muted hover:bg-white/5`}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => pick(false)}
-              className={`${button} text-text-secondary hover:bg-white/5`}
-            >
-              Only this one
-            </button>
-            <button
-              type="button"
-              onClick={() => pick(true)}
-              className={`${button} bg-accent font-semibold text-white hover:bg-accent/90`}
-            >
-              All {choice.others.length + 1}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <ChoiceDialog
+      title={choice.title}
+      onClose={onClose}
+      container={container}
+      choices={[
+        { label: "Cancel", kind: "muted" },
+        { label: "Only this one", run: () => choice.run(false) },
+        { label: `All ${choice.others.length + 1}`, kind: "primary", run: () => choice.run(true) },
+      ]}
+    >
+      <p>
+        This one: <span className="text-text-primary">{where(agent)}</span>
+      </p>
+      <div>
+        <p className="text-text-muted">Other sessions of the same CLI:</p>
+        <div className="mt-1">
+          <SessionChips sessions={choice.others} />
+        </div>
+      </div>
+      <p className="text-text-muted">
+        Each restarts when its turn ends and resumes its conversation.
+      </p>
+    </ChoiceDialog>
   );
 }

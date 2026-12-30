@@ -104,6 +104,14 @@ describe("linuxBackend", () => {
   });
 });
 
+describe.skipIf(process.platform !== "darwin")("macOS Now Playing script", () => {
+  it("compiles (perl -c runs none of it, so nothing is paused or played)", () => {
+    const script = parseMrPause("paused\ta\tb\t1")?.resume.args[1] ?? "";
+    expect(script).toContain("utf8::encode");
+    execFileSync("/usr/bin/perl", ["-c", "-e", script], { stdio: "pipe" });
+  });
+});
+
 describe.skipIf(process.platform === "win32")("linux resume script", () => {
   let dir: string;
   beforeEach(() => {
@@ -242,6 +250,15 @@ describe("holdMedia", () => {
     ]);
     releaseMediaNow();
     expect(spawned).toHaveLength(1);
+  });
+
+  it("on quit, a second hold does not hide the one that paused", async () => {
+    const runner = vi.fn<Runner>(async () => "");
+    holdMedia(60_000, backendOf(pausedAs("first")), runner);
+    holdMedia(60_000, backendOf(null), runner);
+    await new Promise((r) => setTimeout(r, 10));
+    releaseMediaNow();
+    expect(spawned.map((s) => s.args)).toEqual([["first"]]);
   });
 
   it("is a no-op without a backend or when nothing was playing", async () => {

@@ -1,4 +1,4 @@
-import { parseTaskBoard } from "../../../../lib/markdown-tasks";
+import { parseTaskBoard, splitLines } from "../../../../lib/markdown-tasks";
 import { trpcInvoke } from "../../../../lib/trpc-client";
 
 interface WriteFileMutation {
@@ -29,27 +29,27 @@ export async function archiveCompletedTasks({
   const archiveEntry = `\n## Archived ${date}\n${archiveLines}\n`;
 
   const archivePath = `${projectPath}/docs/tasks_completed.md`;
-  try {
-    const existing = await trpcInvoke<{ content: string }>("files.readFile", {
-      path: archivePath,
-    });
-    await writeFile.mutateAsync({
-      path: archivePath,
-      content: `${existing.content}${archiveEntry}`,
-    });
-  } catch {
-    await writeFile.mutateAsync({
-      path: archivePath,
-      content: `# Completed Tasks\n${archiveEntry}`,
-    });
+  // Appending rewrites the whole file: one that did not come back whole must never be written
+  const { exists } = await trpcInvoke<{ exists: boolean }>("files.exists", { path: archivePath });
+  let archiveContent = `# Completed Tasks\n${archiveEntry}`;
+  if (exists) {
+    const previous = await trpcInvoke<{ kind: string; content: string; notUtf8?: boolean }>(
+      "files.readFile",
+      { path: archivePath },
+    );
+    // Over 5 MB or binary comes back with empty content and no error
+    if (previous.kind !== "text" || previous.notUtf8)
+      throw new Error("docs/tasks_completed.md is too large or not UTF-8 text");
+    archiveContent = `${previous.content}${archiveEntry}`;
   }
+  await writeFile.mutateAsync({ path: archivePath, content: archiveContent });
 
   const sortedLines = completed.map((t) => t.line).sort((a, b) => b - a);
-  const lines = content.split("\n");
+  const { lines, eol } = splitLines(content);
   for (const line of sortedLines) {
     lines.splice(line, 1);
   }
-  return lines.join("\n");
+  return lines.join(eol);
 }
 
 interface CreateTodoArgs {
@@ -58,7 +58,7 @@ interface CreateTodoArgs {
   writeFile: WriteFileMutation;
 }
 
-/** Create a new docs/TODO.md template file for the project, return its path. */
+/** The path of the project's docs/TODO.md, written from a template when there is none. */
 export async function createTodoFile({
   projectName,
   projectPath,
@@ -83,12 +83,13 @@ export async function createTodoFile({
 > Managed by Exegol. Move tasks between sections to update status.
 > Tags: #feature #bug #refactor #docs | Priority: !high !medium !low | Agent: @claude-code
 `;
-  // Ensure docs/ directory exists
-  try {
-    await trpcInvoke("files.writeFile", { path: `${projectPath}/docs/.gitkeep`, content: "" });
-  } catch {
-    /* dir may already exist */
-  }
+  const isThere = async (path: string) =>
+    (await trpcInvoke<{ exists: boolean }>("files.exists", { path })).exists;
+  if (await isThere(todoPath)) return todoPath;
+  // Writing docs/.gitkeep creates the directory
+  const gitkeep = `${projectPath}/docs/.gitkeep`;
+  if (!(await isThere(gitkeep)))
+    await trpcInvoke("files.writeFile", { path: gitkeep, content: "" });
   await writeFile.mutateAsync({ path: todoPath, content: template });
   return todoPath;
 }

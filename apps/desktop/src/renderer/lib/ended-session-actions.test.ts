@@ -59,6 +59,15 @@ describe("ended session actions", () => {
     );
   });
 
+  it("a new session keeps the ended one's name, the one agents address it by", async () => {
+    const { trpcMutate } = await import("./trpc-client");
+    await newSessionInPane({ ...source, alias: "neondev" }, "pane1");
+    expect(trpcMutate).toHaveBeenLastCalledWith(
+      "agents.spawn",
+      expect.objectContaining({ name: "neondev" }),
+    );
+  });
+
   it("Files clears the pane's agent so the retire does not empty it", () => {
     filesInPane(source, "pane1", "/p/app/web");
     expect(setPaneIn).toHaveBeenCalledWith("P", "pane1", {

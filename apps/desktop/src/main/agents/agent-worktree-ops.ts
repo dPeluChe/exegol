@@ -5,14 +5,16 @@ import {
   getAgent,
   getWorktreeByAgentId,
 } from "../db/queries";
-import { countLiveAgentsInWorktree } from "../db/queries/agents";
+import { countLiveAgentsInWorktree } from "../db/queries/agent-live";
 import { getAppSettings } from "../db/queries/settings";
+import { invalidateProjectDiff } from "../ipc/procedures/diff-helpers";
 import { runNative } from "../lib/concurrency";
 import { logger } from "../lib/logger";
+import { moveAsideAndDelete } from "../lib/worktree-safety";
 import { loadLifecycleConfig, runLifecycleScript } from "../lifecycle/loader";
 import { coreRust } from "./spawn-env";
 import { announceSave, saveWorktreeWork } from "./worktree-save";
-import { getWorktreeName, removeManagedWorktree } from "./worktrees";
+import { getWorktreeName, removingWorktrees, WORKTREE_ROOTS } from "./worktrees";
 
 export interface WorktreeRecord {
   dbId: string;
@@ -39,7 +41,7 @@ export function hydrateTrackedWorktree(
     dbId: wt.id,
     worktreeName: getWorktreeName(wt.branchName),
     worktreePath: wt.path,
-    repoPath: project.path,
+    repoPath: wt.repoPath ?? project.path,
   });
 }
 
@@ -76,6 +78,8 @@ export async function cleanupWorktree(
     worktrees.delete(agentId);
     return;
   }
+  // Out of spawn's reach from the first await: a spawn reusing this tree meanwhile would lose it
+  removingWorktrees.add(wt.worktreePath);
   try {
     if (getAppSettings(db).saveWorktreeWork) {
       const alias = agent.alias || agent.cliType;
@@ -84,6 +88,8 @@ export async function cleanupWorktree(
         expectedBranch: getWorktreeByAgentId(db, agentId)?.branchName ?? null,
         alias,
       });
+      // The save commits and pushes: a Git pane on this worktree must not show the old state
+      invalidateProjectDiff(agent.projectId);
       announceSave(outcome, { alias, agentId, projectId: agent.projectId });
       // Not saved (push failed, secret, hook...): the worktree is the only copy, keep it
       if (outcome.status === "refused") {
@@ -91,14 +97,12 @@ export async function cleanupWorktree(
         return;
       }
     }
-    const hasChanges = await runNative(() => rust.worktreeHasChangesAsync(wt.worktreePath));
-    if (hasChanges) {
-      logger.info(
-        `[AgentManager] Worktree '${wt.worktreeName}' has changes — keeping at ${wt.worktreePath}`,
-      );
+    const hasChanges = () => runNative(() => rust.worktreeHasChangesAsync(wt.worktreePath));
+    if (await hasChanges()) {
+      logger.info(`[AgentManager] Worktree '${wt.worktreeName}' has changes — keeping it`);
     } else {
       // Lifecycle: run teardown script before removing worktree (T91)
-      const lifecycle = loadLifecycleConfig(wt.repoPath);
+      const lifecycle = loadLifecycleConfig(wt.repoPath, "teardown");
       if (lifecycle?.teardown) {
         try {
           await runLifecycleScript(lifecycle.teardown, wt.worktreePath, "teardown");
@@ -106,14 +110,20 @@ export async function cleanupWorktree(
           /* Non-fatal: proceed with cleanup even if teardown fails */
         }
       }
-
-      removeManagedWorktree(wt.repoPath, wt.worktreeName, wt.worktreePath, false);
-      dbRemoveWorktree(db, wt.dbId);
-      clearAgentWorktree(db, agentId);
-      logger.info(`[AgentManager] Cleaned up empty worktree '${wt.worktreeName}'`);
+      // Checked again right before it goes: a session or the teardown may have touched it
+      if (countLiveAgentsInWorktree(db, wt.dbId, agentId) > 0 || (await hasChanges())) {
+        logger.info(`[AgentManager] Worktree '${wt.worktreeName}' in use or changed — keeping it`);
+      } else {
+        await moveAsideAndDelete(wt.repoPath, wt.worktreePath, Object.values(WORKTREE_ROOTS));
+        dbRemoveWorktree(db, wt.dbId);
+        clearAgentWorktree(db, agentId);
+        logger.info(`[AgentManager] Cleaned up empty worktree '${wt.worktreeName}'`);
+      }
     }
   } catch (err) {
     logger.error(`[AgentManager] Failed to clean up worktree '${wt.worktreeName}':`, err);
+  } finally {
+    removingWorktrees.delete(wt.worktreePath);
   }
   worktrees.delete(agentId);
 }

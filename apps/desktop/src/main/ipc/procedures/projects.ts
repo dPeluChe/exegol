@@ -1,29 +1,24 @@
-import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { isAbsolute } from "node:path";
-import { promisify } from "node:util";
+import { isAbsolute, resolve } from "node:path";
+import {
+  DEFAULT_WORKTREE_COPY,
+  MAX_BROWSER_HOSTS,
+  parseBrowserHosts,
+  parseWorktreeCopy,
+  projectCreateSchema,
+} from "@exegol/shared";
 import { TRPCError } from "@trpc/server";
 import { shell } from "electron";
 import { z } from "zod";
-
-const execFileAsync = promisify(execFile);
-
-import {
-  type FolderInspection,
-  MAX_BROWSER_HOSTS,
-  parseBrowserHosts,
-  projectCreateSchema,
-} from "@exegol/shared";
 import { coreRust } from "../../agents/spawn-env";
-import { getWorktreeName, removeManagedWorktree } from "../../agents/worktrees";
-import { copyCookiesForHosts, markCookiesMigrated } from "../../browser/electron-host";
+import { removingWorktrees, WORKTREE_ROOTS } from "../../agents/worktrees";
+import { copyCookiesForHosts } from "../../browser/browser-cookies";
 import {
   forgetProjectPermissions,
   forgetSitePermission,
   listSitePermissions,
 } from "../../browser/page-permissions";
 import {
-  createProject,
   deleteProject,
   getProject,
   getWorktreeByAgentId,
@@ -36,12 +31,24 @@ import {
   updateProjectLastOpened,
   updateProjectSortOrder,
 } from "../../db/queries";
-import { countLiveAgentsInWorktree, listLiveAgentIds } from "../../db/queries/agents";
-import { setProjectBrowserEval, setProjectBrowserHosts } from "../../db/queries/projects";
+import { countLiveAgentsInWorktree, listLiveAgentIds } from "../../db/queries/agent-live";
+import {
+  setProjectBrowserEval,
+  setProjectBrowserHosts,
+  setProjectMcpServers,
+  setProjectWorktreeCopy,
+} from "../../db/queries/projects";
 import { runArchiveHook } from "../../hooks/project-hooks";
 import { openInIde, resolveIde } from "../../ide/opener";
 import { runNative } from "../../lib/concurrency";
 import { logger } from "../../lib/logger";
+import {
+  isLockedOrUnknown,
+  moveAsideAndDelete,
+  pruneWorktrees,
+  worktreeSafety,
+} from "../../lib/worktree-safety";
+import { listClaudeServers } from "../../mcp/claude-servers";
 import { isPathAllowed } from "../../security/path-guard";
 import {
   adoptDetectedIcon,
@@ -49,21 +56,10 @@ import {
   iconDataUrl,
   isIconFile,
 } from "../../system/project-icons";
+import { projectShapes } from "../../system/project-shape";
 import { publicProcedure, router } from "../trpc";
-import { initGitRepo, inspectFolder } from "./project-folder";
+import { addProjectFolder, inspectFolder, ProjectAddError } from "./project-folder";
 import { resolveProjectFolder } from "./project-paths";
-
-async function getGitRemote(path: string): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync("git", ["config", "--get", "remote.origin.url"], {
-      cwd: path,
-    });
-    const remote = stdout.trim();
-    return remote || null;
-  } catch {
-    return null;
-  }
-}
 
 const appearanceSchema = z.object({
   color: z
@@ -104,6 +100,9 @@ export const projectRouter = router({
     return listProjects(ctx.db);
   }),
 
+  /** Repo, workspace or folder per project, from the folder walk the GitHub menu shares (30 min) */
+  shapes: publicProcedure.query(({ ctx }) => projectShapes(listProjects(ctx.db))),
+
   // Returns null (not throws) when project not found: stale persisted
   // activeProjectId is a normal state to recover from, not an error.
   get: publicProcedure.input(z.object({ id: z.string() })).query(({ ctx, input }) => {
@@ -127,29 +126,13 @@ export const projectRouter = router({
       }),
     )
     .mutation(async ({ ctx, input: { appearance, initGit, ...input } }) => {
-      const folder = await inspectFolder(input.path, listProjects(ctx.db));
-      if (folder.kind === "existing") {
-        throw new TRPCError({ code: "CONFLICT", message: `Already in Exegol as '${folder.name}'` });
-      }
-      const refusal = (
-        {
-          missing: "Path does not exist",
-          notDirectory: "Path is not a directory",
-          noGit: initGit ? undefined : "Path is not a git repository",
-        } as Partial<Record<FolderInspection["kind"], string>>
-      )[folder.kind];
-      if (refusal) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: `${refusal}: ${input.path}` });
-      }
-      if (folder.kind === "noGit") await initGitRepo(input.path, input.defaultBranch);
-
-      const gitRemote = input.gitRemote ?? (await getGitRemote(input.path));
-
-      const project = createProject(ctx.db, {
-        ...input,
-        gitRemote,
+      const project = await addProjectFolder(ctx.db, input, initGit).catch((err) => {
+        if (!(err instanceof ProjectAddError)) throw err;
+        throw new TRPCError({
+          code: err.existing ? "CONFLICT" : "BAD_REQUEST",
+          message: err.message,
+        });
       });
-      markCookiesMigrated(ctx.db, project.id);
       // What the user picked in the dialog; otherwise its app icon, found once and kept
       if (appearance) await applyAppearance(ctx.db, project, appearance);
       else await adoptDetectedIcon(ctx.db, project.id).catch(() => {});
@@ -185,6 +168,26 @@ export const projectRouter = router({
       );
       return getProject(ctx.db, input.id);
     }),
+
+  /** Local files (.env) copied into the project's new worktrees; the default list is kept as null */
+  setWorktreeCopy: publicProcedure
+    .input(z.object({ id: z.string(), patterns: z.array(z.string()).nullable() }))
+    .mutation(({ ctx, input }) => {
+      const patterns = input.patterns === null ? null : parseWorktreeCopy(input.patterns);
+      const isDefault = patterns?.join("\n") === DEFAULT_WORKTREE_COPY.join("\n");
+      setProjectWorktreeCopy(ctx.db, input.id, isDefault ? null : patterns);
+      return getProject(ctx.db, input.id);
+    }),
+
+  mcpServers: publicProcedure.input(z.object({ id: z.string() })).query(({ ctx, input }) => {
+    const project = getProject(ctx.db, input.id);
+    if (!project) throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+    return listClaudeServers(project.path);
+  }),
+
+  setMcpServers: publicProcedure
+    .input(z.object({ id: z.string(), servers: z.array(z.string().max(200)).max(200).nullable() }))
+    .mutation(({ ctx, input }) => setProjectMcpServers(ctx.db, input.id, input.servers)),
 
   /** Site permissions saved from a browser pane's bar (Always allow / Block) */
   browserPermissions: publicProcedure
@@ -294,7 +297,7 @@ export const projectRouter = router({
         const base =
           (input.agentId ? getWorktreeByAgentId(ctx.db, input.agentId)?.path : undefined) ??
           project.path;
-        const resolved = input.file.startsWith("/") ? input.file : `${base}/${input.file}`;
+        const resolved = resolve(base, input.file);
         if (!existsSync(resolved)) {
           throw new TRPCError({ code: "NOT_FOUND", message: `File not found: ${input.file}` });
         }
@@ -376,37 +379,40 @@ export const projectRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const wt = ctx.db.prepare("SELECT * FROM worktrees WHERE id = ?").get(input.worktreeId) as
-        | { id: string; path: string; branch_name: string }
+        | { id: string; path: string; repo_path: string | null; branch_name: string }
         | undefined;
       if (!wt) return { success: false, message: "Worktree not found" };
 
       const project = getProject(ctx.db, input.projectId);
       if (!project) return { success: false, message: "Project not found" };
 
-      if (countLiveAgentsInWorktree(ctx.db, input.worktreeId) > 0) {
-        return { success: false, message: "An agent is still working in this worktree" };
-      }
-
-      // Run archive hook before deletion (T60: exegol.yaml)
+      const repo = wt.repo_path ?? project.path;
+      const busy = () => countLiveAgentsInWorktree(ctx.db, input.worktreeId) > 0;
+      if (busy()) throw new Error("An agent is still working in this worktree");
+      // Out of spawn's reach from the first await until it is gone
+      removingWorktrees.add(wt.path);
       try {
-        await runArchiveHook(project.path, wt.path, wt.branch_name);
-      } catch {
-        /* Non-fatal */
-      }
-
-      try {
-        removeManagedWorktree(
-          project.path,
-          getWorktreeName(wt.branch_name),
-          wt.path,
-          input.force ?? false,
-        );
-      } catch {
+        // Run archive hook before deletion (T60: exegol.yaml)
         try {
-          require("node:fs").rmSync(wt.path, { recursive: true, force: true });
+          await runArchiveHook(repo, wt.path, wt.branch_name);
         } catch {
-          /* */
+          /* Non-fatal */
         }
+        const present = existsSync(wt.path);
+        if (!input.force && present) {
+          if (await isLockedOrUnknown(repo, wt.path)) throw new Error("The worktree is locked");
+          // Local commits stay on the branch; anything else in the folder would be lost
+          const { reason } = await worktreeSafety(wt.path);
+          if (reason !== "clean and pushed" && reason !== "unpushed commits") {
+            throw new Error(`Not deleted: ${reason}`);
+          }
+        }
+        if (busy()) throw new Error("An agent is still working in this worktree");
+        // Deleted in the background: a big node_modules held the main thread
+        if (present) await moveAsideAndDelete(repo, wt.path, Object.values(WORKTREE_ROOTS));
+        else await pruneWorktrees(repo);
+      } finally {
+        removingWorktrees.delete(wt.path);
       }
 
       removeWorktree(ctx.db, wt.id);

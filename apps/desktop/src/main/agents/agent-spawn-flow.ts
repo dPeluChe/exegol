@@ -1,22 +1,21 @@
-import type { Agent, AgentCreate, Worktree } from "@exegol/shared";
+import { delimiter } from "node:path";
+import type { Agent, AgentCreate } from "@exegol/shared";
 import type Database from "libsql";
-import {
-  createOplogEntry,
-  createWorktree as dbCreateWorktree,
-  setAgentWorktree,
-} from "../db/queries";
 import type { LocalSession } from "../history/types";
-import { runSetupHook } from "../hooks/project-hooks";
+import { renameSession } from "../inbox/threads";
 import { childEnv } from "../lib/child-env";
 import { commandShape } from "../lib/command-shape";
+import { DATA_DIR_OVERRIDE } from "../lib/data-dir";
 import { PermanentError } from "../lib/errors";
 import { logger } from "../lib/logger";
 import { loadLifecycleConfig } from "../lifecycle/loader";
+import { AGENT_BIN_DIR } from "../mcp/agent-cli-install";
 import {
   resolveMcpShimPath,
   writeAgentMcpConfigFor,
   writePerAgentMcpConfig,
 } from "../mcp/exegol-mcp-config";
+import { CODEX_ENV_VARS, SESSION_ALIAS_ENV } from "../mcp/exegol-mcp-token-file";
 import { ensureExegolMcpServerStarted, registerAgentMcpToken } from "../mcp/exegol-server";
 import { inspectCommand } from "../security/command-guard";
 import {
@@ -26,7 +25,7 @@ import {
   getShellIntegrationZdotdir,
   shellSupportsMarker,
 } from "../terminal/shell-wrappers";
-import type { WorktreeRecord } from "./agent-worktree-ops";
+import type { BlindResume } from "./missed-resume";
 import type { AgentProviderRegistry } from "./registry";
 import {
   oneShotArgs,
@@ -35,19 +34,13 @@ import {
   quotePath,
   runAndExit,
   type ShellKind,
+  shellBaseName,
   shellKind,
   submitKey,
 } from "./shell-dialect";
+import { _getFullPath, loginShell } from "./shell-path";
 import { buildShellCommand, buildSpawnContext } from "./spawn-context";
-import {
-  _getFullPath,
-  buildApiKeyEnv,
-  buildClaudeCodeHooksFile,
-  coreRust,
-  loginShell,
-} from "./spawn-env";
-import { findReusableWorktree, findWorktreeHolding, requestedBranchFor } from "./spawn-target";
-import { createManagedWorktree, getWorktreeName, removeManagedWorktree } from "./worktrees";
+import { buildApiKeyEnv, buildClaudeCodeHooksFile } from "./spawn-env";
 import { HOOKS_FILE_ENV } from "./wrappers";
 
 interface PtyInvocation {
@@ -60,190 +53,19 @@ interface PtyInvocation {
   submit: string;
   enableMarker: boolean;
   isPlainShell: boolean;
-  /** Launched with the generic resume flag without knowing a session exists (see missed-resume) */
-  blindResume: boolean;
-}
-
-interface ProjectInfo {
-  path: string;
-  name: string;
-}
-
-function joinWorktree(
-  db: Database.Database,
-  agentId: string,
-  wt: Worktree,
-  repoPath: string,
-  worktrees: Map<string, WorktreeRecord>,
-): void {
-  setAgentWorktree(db, agentId, wt.id);
-  worktrees.set(agentId, {
-    dbId: wt.id,
-    worktreeName: getWorktreeName(wt.branchName),
-    worktreePath: wt.path,
-    repoPath,
-  });
-}
-
-/**
- * Resolve cwd for an agent: either the override (e.g. pipeline shared worktree),
- * a reused existing worktree on the same branch, or a freshly created worktree.
- * Falls back to project root if worktree creation fails.
- */
-export function setupAgentCwd(
-  db: Database.Database,
-  agent: Agent,
-  config: AgentCreate,
-  project: ProjectInfo,
-  worktrees: Map<string, WorktreeRecord>,
-  initialSnapshots: Map<string, { headSha: string; cwd: string; projectId: string }>,
-): string {
-  let cwd = project.path;
-
-  if (config.cwdOverride) {
-    cwd = config.cwdOverride;
-    logger.info("[AgentManager] Using a start folder override");
-    // A folder of the checkout itself (the launcher's "run in") is not a pipeline worktree
-    const inCheckout = cwd === project.path || cwd.startsWith(`${project.path}/`);
-    // Joined like a reuse: the owner's exit cleanup keeps the worktree while this one lives
-    const shared = inCheckout ? null : findWorktreeHolding(db, agent.projectId, cwd);
-    if (shared) joinWorktree(db, agent.id, shared, project.path, worktrees);
-    setIsolationMode(db, agent.id, inCheckout ? "project-root" : shared ? "isolated" : "pipeline");
-    captureInitialSnapshot(agent, cwd, initialSnapshots);
-    return cwd;
-  }
-
-  if (!config.useWorktree) {
-    setIsolationMode(db, agent.id, "project-root");
-    captureInitialSnapshot(agent, cwd, initialSnapshots);
-    return cwd;
-  }
-  if (!coreRust) {
-    // Worktree was requested but the native module is missing — silent fall back.
-    setIsolationMode(db, agent.id, "fallback");
-    captureInitialSnapshot(agent, cwd, initialSnapshots);
-    return cwd;
-  }
-
-  const requestedBranchName = requestedBranchFor(config.branchName, agent.taskDescription);
-  const reuseWt = findReusableWorktree(db, agent.projectId, requestedBranchName);
-  if (reuseWt) {
-    cwd = reuseWt.path;
-    joinWorktree(db, agent.id, reuseWt, project.path, worktrees);
-    logger.info("[AgentManager] Reusing existing worktree:", {
-      branch: requestedBranchName,
-      path: reuseWt.path,
-    });
-    setIsolationMode(db, agent.id, "isolated");
-    captureInitialSnapshot(agent, cwd, initialSnapshots);
-    return cwd;
-  }
-
-  let createdWtInfo: { worktreeName: string; path: string; branchName: string } | null = null;
-  try {
-    const wtInfo = createManagedWorktree(
-      project.path,
-      project.name,
-      requestedBranchName,
-      "worktrees",
-      config.baseBranch,
-    );
-    createdWtInfo = wtInfo;
-    cwd = wtInfo.path;
-
-    const dbWt = dbCreateWorktree(db, {
-      projectId: agent.projectId,
-      agentId: agent.id,
-      path: wtInfo.path,
-      branchName: wtInfo.branchName,
-      autoCleanup: true,
-    });
-    setAgentWorktree(db, agent.id, dbWt.id);
-    worktrees.set(agent.id, {
-      dbId: dbWt.id,
-      worktreeName: wtInfo.worktreeName,
-      worktreePath: wtInfo.path,
-      repoPath: project.path,
-    });
-
-    try {
-      const snapshot = coreRust.getRepoSnapshot(project.path);
-      createOplogEntry(db, {
-        agentId: agent.id,
-        projectId: agent.projectId,
-        operation: "worktree_create",
-        refBefore: snapshot.headSha,
-        refAfter: snapshot.headSha,
-        description: `Created worktree '${wtInfo.worktreeName}' on branch '${wtInfo.branchName}'`,
-      });
-    } catch {
-      /* Non-fatal oplog recording */
-    }
-
-    logger.info("[AgentManager] Created worktree:", {
-      requestedBranch: requestedBranchName,
-      branch: wtInfo.branchName,
-      path: wtInfo.path,
-    });
-
-    runSetupHook(project.path, wtInfo.path, wtInfo.branchName).catch(() => {});
-    setIsolationMode(db, agent.id, "isolated");
-  } catch (err) {
-    logger.error("[AgentManager] Failed to create worktree, falling back to project root:", err);
-    // Half-success guard: createManagedWorktree may have written a worktree
-    // to disk before dbCreateWorktree threw. Tear the on-disk worktree down
-    // so we don't leak it, and reset cwd so the agent runs in project.path
-    // (matching what the "fallback" badge claims).
-    if (createdWtInfo) {
-      try {
-        removeManagedWorktree(project.path, createdWtInfo.worktreeName, createdWtInfo.path, true);
-      } catch (cleanupErr) {
-        logger.warn(
-          "[AgentManager] Failed to remove orphaned worktree during fallback:",
-          cleanupErr,
-        );
-      }
-    }
-    cwd = project.path;
-    setIsolationMode(db, agent.id, "fallback");
-  }
-
-  captureInitialSnapshot(agent, cwd, initialSnapshots);
-  return cwd;
-}
-
-function setIsolationMode(db: Database.Database, agentId: string, mode: string): void {
-  try {
-    db.prepare("UPDATE agents SET isolation_mode = ? WHERE id = ?").run(mode, agentId);
-  } catch (err) {
-    logger.warn(`[AgentManager] Failed to persist isolation_mode=${mode}:`, err);
-  }
-}
-
-function captureInitialSnapshot(
-  agent: Agent,
-  cwd: string,
-  initialSnapshots: Map<string, { headSha: string; cwd: string; projectId: string }>,
-): void {
-  if (!coreRust || agent.cliType === "shell") return;
-  try {
-    const snapshot = coreRust.getRepoSnapshot(cwd);
-    initialSnapshots.set(agent.id, {
-      headSha: snapshot.headSha,
-      cwd,
-      projectId: agent.projectId,
-    });
-  } catch {
-    /* Non-fatal */
-  }
+  /** Resumes a session not known to still exist (see missed-resume) */
+  blindResume: BlindResume | null;
 }
 
 /**
  * `--continue` in opencode and Kilo picks the newest session of the whole git project (all its
  * worktrees) or, outside git, of one "global" project shared by every such folder. "Continue
- * last" passes the newest session recorded in this folder instead
+ * last" passes the newest session recorded in this folder instead. Claude too: its own flag also
+ * takes a session a live agent is running, not the one the launcher names
  */
-const RESUME_LAST_BY_ID = new Set(["opencode", "kilocode"]);
+const RESUME_LAST_BY_ID = new Set(["claude-code", "opencode", "kilocode"]);
+
+export const continuesById = (cliType: string) => RESUME_LAST_BY_ID.has(cliType);
 
 /** What "continue the last session" adds to the CLI's command: its resume flag, or for the CLIs
  *  above the id of the newest session in this folder (`-s <id>`) when one is known */
@@ -253,7 +75,7 @@ export function continueLastPart(
   lastSessionId: string | null,
 ): string | undefined {
   const pattern = capabilities?.resumeCommandPattern;
-  if (RESUME_LAST_BY_ID.has(cliType) && pattern && lastSessionId) {
+  if (continuesById(cliType) && pattern && lastSessionId) {
     // The pattern starts with the registry's binary name; the caller supplies the one it runs
     return `${pattern.trim().split(/\s+/).slice(1).join(" ")} ${lastSessionId}`;
   }
@@ -276,6 +98,8 @@ export function buildPtyInvocation(
   /** The newest session in the CLI's own store (`lastLocalSession`): null = nothing to continue
    *  here, undefined = unknown */
   last: LocalSession | null | undefined = undefined,
+  /** The project's chosen MCP servers (`chosenClaudeServers`); null loads all the person's */
+  strictServers: Record<string, unknown> | null = null,
 ): PtyInvocation {
   const isPlainShell = agent.cliType === "shell";
   const userShell = loginShell();
@@ -285,7 +109,7 @@ export function buildPtyInvocation(
   let args: string[];
   let env: Record<string, string>;
   let stdinCommand: string | null = null;
-  let blindResume = false;
+  let blindResume: BlindResume | null = null;
   let claudeHooksFile: string | null = null;
 
   // oh-my-zsh's interactive update prompt blocks shell init (no ready marker,
@@ -305,10 +129,10 @@ export function buildPtyInvocation(
       EXEGOL_AGENT_ID: agent.id,
     } as Record<string, string>;
   } else {
-    const { contextPrefix } = buildSpawnContext(db, agent.projectId, config, projectPath);
+    const contextPrefix = buildSpawnContext(db, config, projectPath);
     let fullCommand = buildShellCommand(
       registry,
-      agent,
+      config.skipTask ? { ...agent, taskDescription: "" } : agent,
       cliConfig,
       contextPrefix,
       config.accessMode,
@@ -318,9 +142,16 @@ export function buildPtyInvocation(
     if (config.resumeSession) {
       const sourceAgentId = config.resumeFromAgentId ?? agent.id;
       const row = db
-        .prepare("SELECT resume_command, claude_session_id, alias FROM agents WHERE id = ?")
+        .prepare(
+          "SELECT resume_command, claude_session_id, alias, cli_name FROM agents WHERE id = ?",
+        )
         .get(sourceAgentId) as
-        | { resume_command: string | null; claude_session_id: string | null; alias: string | null }
+        | {
+            resume_command: string | null;
+            claude_session_id: string | null;
+            alias: string | null;
+            cli_name: string | null;
+          }
         | undefined;
 
       // T160: resume spawns a NEW agent row — carry the session name over or
@@ -330,15 +161,15 @@ export function buildPtyInvocation(
       // A name typed in the launcher wins over the old one
       if (row?.alias && sourceAgentId !== agent.id && !config.name) {
         db.prepare("UPDATE agents SET alias = ? WHERE id = ?").run(row.alias, agent.id);
+      } else if (row?.alias && config.name) {
+        renameSession(db, agent.projectId, row.alias, config.name);
       }
       // The old row is deleted after a resume: keep the id on the new one, or a
       // second crash before the CLI prints its resume line has to search again
       if (sourceAgentId !== agent.id && (row?.claude_session_id || row?.resume_command)) {
-        db.prepare("UPDATE agents SET claude_session_id = ?, resume_command = ? WHERE id = ?").run(
-          row.claude_session_id,
-          row.resume_command,
-          agent.id,
-        );
+        db.prepare(
+          "UPDATE agents SET claude_session_id = ?, resume_command = ?, cli_name = ? WHERE id = ?",
+        ).run(row.claude_session_id, row.resume_command, row.cli_name, agent.id);
       }
 
       // Resume forms replace the task, never the configured args: YOLO and any
@@ -357,15 +188,18 @@ export function buildPtyInvocation(
           config.resumeLocalSessionId,
           agent.id,
         );
+        blindResume = "id";
         logger.info(`[AgentManager] Resuming Claude session ${config.resumeLocalSessionId}`);
       } else if (row?.resume_command) {
         // The stored line names the binary as the CLI printed it; use ours
         fullCommand = withArgs(row.resume_command.trim().split(/\s+/).slice(1).join(" "));
+        blindResume = "id";
         logger.info(
           `[AgentManager] Resuming ${agent.cliType} with stored command: ${row.resume_command}`,
         );
       } else if (row?.claude_session_id && agent.cliType === "claude-code") {
         fullCommand = withArgs(`--resume ${row.claude_session_id}`);
+        blindResume = "id";
         logger.info(`[AgentManager] Resuming Claude via session ID ${row.claude_session_id}`);
       } else {
         const capabilities = registry.get(agent.cliType)?.capabilities;
@@ -380,7 +214,7 @@ export function buildPtyInvocation(
           );
         } else if (lastPart) {
           fullCommand = withArgs(lastPart);
-          blindResume = last === undefined;
+          blindResume = last === undefined ? "last" : null;
         }
       }
     }
@@ -406,7 +240,7 @@ export function buildPtyInvocation(
     // beforeAgent runs first but never gates the CLI: `hook && cli` let a failed
     // `npm install` stop the agent with nothing on screen, and `exec hook && cli`
     // (stdin-prompt CLIs) replaced the shell with the hook, so the CLI never ran
-    const beforeAgent = loadLifecycleConfig(projectPath)?.beforeAgent;
+    const beforeAgent = loadLifecycleConfig(projectPath, "beforeAgent")?.beforeAgent;
     const hookPrefix = beforeAgent ? beforeAgentPrefix(beforeAgent, userShell, kind) : "";
 
     // Spawn-boundary guard: refuse obviously destructive commands. Scans the
@@ -428,18 +262,27 @@ export function buildPtyInvocation(
       // Exegol's own record of which token belongs to which agent, so reattach
       // after a restart re-arms each session with its own credential instead of
       // reading whichever token a sibling last left in the shared cwd file.
-      const perAgentConfig = writePerAgentMcpConfig(agent.id, shimPath, mcpToken, accessMode);
+      const perAgentConfig = writePerAgentMcpConfig(
+        agent.id,
+        shimPath,
+        mcpToken,
+        accessMode,
+        strictServers ?? {},
+      );
       if (perAgentConfig && agent.cliType === "claude-code") {
-        // No --strict-mcp-config: the user's own servers still load.
         fullCommand = `${fullCommand} --mcp-config ${quotePath(kind, perAgentConfig)}`;
+        // Without a list the flag stays off: the person's own servers still load
+        if (strictServers) fullCommand += " --strict-mcp-config";
       } else {
         writeAgentMcpConfigFor(agent.cliType, cwd, shimPath, mcpToken, accessMode);
         if (agent.cliType === "codex") {
-          // codex sanitizes MCP-server env, so the token normally rides the
-          // shared cwd file. `-c` sets it per SESSION and wins over the file in
-          // the shim's resolve chain, keeping siblings distinct.
-          const set = (kv: string) => `-c ${quoteArg(kind, `mcp_servers.exegol.env.${kv}`)}`;
-          fullCommand = `${fullCommand} ${set('ELECTRON_RUN_AS_NODE="1"')} ${set(`EXEGOL_MCP_TOKEN="${mcpToken}"`)}`;
+          // codex sanitizes MCP-server env; `env_vars` forwards the session's own token from its
+          // env by NAME, so it never sits in argv (ps shows argv to every local user)
+          const set = (kv: string) => `-c ${quoteArg(kind, `mcp_servers.exegol.${kv}`)}`;
+          fullCommand = `${fullCommand} ${set('env.ELECTRON_RUN_AS_NODE="1"')} ${set(`env_vars=${CODEX_ENV_VARS}`)}`;
+          if (DATA_DIR_OVERRIDE) {
+            fullCommand = `${fullCommand} ${set(`env.EXEGOL_DATA_DIR=${JSON.stringify(DATA_DIR_OVERRIDE)}`)}`;
+          }
         }
       }
     } catch (err) {
@@ -488,17 +331,21 @@ export function buildPtyInvocation(
       ...shellInitGuards,
       ...apiKeyEnv,
       ...cliConfig.env,
-      PATH: _getFullPath(),
+      PATH: `${_getFullPath()}${delimiter}${AGENT_BIN_DIR}`,
       TERM: "xterm-256color",
       EXEGOL_AGENT_ID: agent.id,
       EXEGOL_ACCESS_MODE: config.accessMode ?? "write",
     } as Record<string, string>;
     // The global settings.json hooks then step aside: this file drops the same events
     if (claudeHooksFile) env[HOOKS_FILE_ENV] = claudeHooksFile;
-    if (mcpToken) env.EXEGOL_MCP_TOKEN = mcpToken;
+    if (mcpToken) {
+      env.EXEGOL_MCP_TOKEN = mcpToken;
+      // Only Gemini strips the TOKEN name; elsewhere a second copy only widens who can read it
+      if (agent.cliType === "gemini") env[SESSION_ALIAS_ENV] = mcpToken;
+    }
   }
 
-  const shellName = userShell.split("/").pop() ?? "";
+  const shellName = shellBaseName(userShell, process.platform);
   // Marker gating also covers interactive-CLI spawns: PtyHost queues the
   // stdinCommand until the shell-ready marker (or its timeout) fires, so we
   // don't race a blind delay against shell startup.

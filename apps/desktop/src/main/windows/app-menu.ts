@@ -11,7 +11,7 @@ import {
   shell,
   type WebContents,
 } from "electron";
-import { _getFullPath } from "../agents/spawn-env";
+import { _getFullPath } from "../agents/shell-path";
 import { showMainWindowWith } from "../bootstrap/window";
 import { LOG_DIR } from "../lib/logger";
 import { EXEGOL_REPO_URL } from "../lib/repo";
@@ -152,6 +152,7 @@ function helpItems(): MenuItemConstructorOptions[] {
   return [
     { label: "Report a Bug…", click: () => showMainWindowWith("menu:report-bug") },
     { label: "Open Logs Folder", click: () => void shell.openPath(LOG_DIR) },
+    { label: "Restart Terminals…", click: () => showMainWindowWith("menu:restart-terminals") },
     { type: "separator" },
     { label: "Learn More", click: () => shell.openExternal(EXEGOL_REPO_URL) },
   ];
@@ -185,8 +186,8 @@ export function popupAppMenu(win: BrowserWindow, x: number, y: number): void {
         { type: "separator" },
         { label: "Settings…", ...keys("Ctrl+Shift+,"), click: () => openSettingsWindow() },
         { type: "separator" },
-        ...cliItems(),
-        { type: "separator" },
+        // POSIX script and links: no Windows form of the CLI ships yet
+        ...(process.platform === "win32" ? [] : [...cliItems(), { type: "separator" as const }]),
         { label: `Quit ${app.name}`, ...keys("Ctrl+Shift+Q"), click: () => app.quit() },
       ],
     },

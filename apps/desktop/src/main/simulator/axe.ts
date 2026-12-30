@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { SimButton, SimKey, SimScreenSize } from "@exegol/shared";
 import { SIM_KEYCODES } from "@exegol/shared";
-import { findOnPath } from "../agents/spawn-env";
+import { findOnPath } from "../agents/shell-path";
 import { execFileAsync } from "../lib/exec-file";
 import { axeCandidates, looksLikeAxe, parseScreenSize } from "./parse";
 

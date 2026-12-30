@@ -46,3 +46,14 @@ export class SidecarLossTracker {
     this.recentExits = [];
   }
 }
+
+/** Startup: the rows recovery marked crashed were lost with the sidecar (offered to auto-resume)
+ *  when the one we reached is empty, or when none came up and the previous one is gone. -1 total:
+ *  not read */
+export function lostAtStartup(
+  sessionTotal: number,
+  connected: boolean,
+  previousGone: boolean,
+): boolean {
+  return sessionTotal === 0 || (!connected && previousGone);
+}

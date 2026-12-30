@@ -1,3 +1,4 @@
+import { pathBase } from "@exegol/shared";
 import { ExternalLink, FolderSearch, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { type FileContent, useWriteFile } from "../../hooks/use-trpc";
@@ -5,6 +6,7 @@ import { editKeys, fileManagerLabel } from "../../lib/keymap";
 import { trpcMutate } from "../../lib/trpc-client";
 import type { FilesView } from "../../stores/workspace";
 import { ConfirmDialog } from "../common/ConfirmDialog";
+import { ImageViewer } from "./ImageViewer";
 import { formatBytes } from "./sections/resource-format";
 
 const CodeViewer = lazy(() => import("./CodeViewer").then((m) => ({ default: m.CodeViewer })));
@@ -171,7 +173,7 @@ export function FilePreview({
         open={conflict}
         onOpenChange={setConflict}
         title="The file changed on disk"
-        description={`${path.split("/").pop()} was modified since you started editing (an agent, or another editor). Overwrite it with your version?`}
+        description={`${pathBase(path)} was modified since you started editing (an agent, or another editor). Overwrite it with your version?`}
         confirmLabel="Overwrite"
         variant="destructive"
         onConfirm={() => save(true)}
@@ -209,7 +211,7 @@ function FilePreviewToolbar({
         <X className="h-3 w-3" />
       </button>
       <span className="min-w-0 truncate text-[10px] text-text-secondary" title={path}>
-        {path.split("/").pop()}
+        {pathBase(path)}
       </span>
       {dirty && (
         <>
@@ -284,15 +286,7 @@ function FileBody({
   }
   if (!file) return <Message>Loading...</Message>;
   if (file.kind === "image" && file.base64) {
-    return (
-      <div className="flex h-full items-center justify-center overflow-auto bg-[repeating-conic-gradient(#ffffff08_0%_25%,transparent_0%_50%)] bg-[length:16px_16px] p-4">
-        <img
-          src={`data:${file.mime};base64,${file.base64}`}
-          alt={path}
-          className="max-h-full max-w-full object-contain"
-        />
-      </div>
-    );
+    return <ImageViewer key={path} src={`data:${file.mime};base64,${file.base64}`} alt={path} />;
   }
   if (file.kind === "pdf" && pdfUrl) {
     // No `sandbox`: Chromium blocks its PDF viewer in a sandboxed frame (ERR_BLOCKED_BY_CLIENT,

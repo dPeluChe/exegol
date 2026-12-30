@@ -1,4 +1,5 @@
 import { ipcMain } from "electron";
+import { trackTask } from "../lib/main-stalls";
 import { CapabilityDeniedError, isTrpcPathAllowed } from "./capabilities";
 import { createContext } from "./context";
 import { appRouter } from "./router";
@@ -49,7 +50,7 @@ export function registerTrpcIpcHandler(): void {
       }
 
       // tRPC createCaller: pass undefined (not null) for procedures with no input
-      return await current(input ?? undefined);
+      return await trackTask(`trpc ${path}`, () => current(input ?? undefined));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const code =

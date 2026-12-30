@@ -8,6 +8,7 @@ import {
   useCheckForUpdates,
   useUpdateStatus,
 } from "../../hooks/use-update-status";
+import { PLATFORM } from "../../lib/keymap";
 import { ReleaseNotesDialog, useUpdateNotes } from "./ReleaseNotesDialog";
 
 interface View {
@@ -46,7 +47,7 @@ function viewFor(
     case "ready":
       return {
         Icon: ArrowDownCircle,
-        title: `Exegol ${info.version ?? ""} is ready: see what's new and restart to install`,
+        title: `Exegol ${info.version ?? ""} is ready: see what's new and restart to install${PLATFORM === "win32" ? ". Open terminals close and come back for resume" : ""}`,
         tone: "text-green-400",
         badge: <span>Restart to update</span>,
         onClick: showNotes,
@@ -68,6 +69,33 @@ function viewFor(
     default:
       return { Icon: RefreshCw, title: "Check for updates", onClick: check };
   }
+}
+
+/** `percent` undefined: found, no progress event yet */
+function DownloadProgress({ percent }: { percent?: number }) {
+  const indeterminate = percent === undefined;
+  return (
+    <div className="flex items-center gap-2 text-[11px] text-text-muted">
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="h-1 w-28 overflow-hidden rounded bg-bg-tertiary"
+      >
+        <div
+          className={cn(
+            "h-full bg-accent transition-[width]",
+            indeterminate && "w-1/3 animate-pulse",
+          )}
+          style={indeterminate ? undefined : { width: `${percent}%` }}
+        />
+      </div>
+      <span className="tabular-nums">
+        {indeterminate ? "Downloading" : `Downloading ${percent}%`}; it installs when you restart
+      </span>
+    </div>
+  );
 }
 
 /**
@@ -128,11 +156,15 @@ export function UpdateButton() {
             >
               Restart to update
             </button>
-          ) : (
-            <span className="text-[11px] text-text-muted">
-              Downloading; it installs when you restart
+          ) : status === "error" ? (
+            <span className="text-[11px] text-error">
+              Update failed; retry from the update button
             </span>
-          )
+          ) : status === "available" || status === "downloading" ? (
+            <DownloadProgress
+              percent={status === "downloading" ? (info.percent ?? 0) : undefined}
+            />
+          ) : undefined
         }
       />
     </>

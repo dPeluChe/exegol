@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({ net: { fetch: vi.fn() } }));
-vi.mock("../agents/spawn-env", () => ({ _getFullPath: () => "" }));
+vi.mock("../agents/shell-path", () => ({ _getFullPath: () => "" }));
 vi.mock("../lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 const { CLI_CATALOG, COMMAND_ALIASES, cliSetupFor } = await import("../agents/cli-catalog");
 
@@ -33,7 +33,7 @@ describe("cliSetupFor", () => {
   });
 
   it("binary aliases are keyed by the provider's command (which equals its id there)", async () => {
-    const { BUILTIN_PROVIDERS } = await import("../agents/registry");
+    const { BUILTIN_PROVIDERS } = await import("../agents/builtin-providers");
     for (const id of Object.keys(COMMAND_ALIASES)) {
       expect(BUILTIN_PROVIDERS.find((p) => p.id === id)?.command).toBe(id);
     }

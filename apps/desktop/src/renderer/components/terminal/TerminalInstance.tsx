@@ -39,9 +39,8 @@ export const TerminalInstance = forwardRef(function TerminalInstance(
   }: TerminalInstanceProps,
   ref: ForwardedRef<TerminalInstanceHandle>,
 ) {
-  // paneIdProp lets parents (e.g. floating windows) override the lookup.
-  // The normal flow falls back to a workspace-store search by agentId so
-  // we don't force TerminalPanel (owned by WT4) to plumb the paneId.
+  // Panes pass their paneId; the store search by agentId (every pane of every project, on each
+  // store change) is only for views that do not.
   // A mirror must not write cwd/exit state into the owning pane
   const paneId = useWorkspaceStore((s) =>
     mirror ? undefined : paneIdForAgentSelector(s, agentId, paneIdProp),

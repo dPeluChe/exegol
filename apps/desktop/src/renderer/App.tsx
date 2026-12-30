@@ -1,39 +1,53 @@
 import { TooltipProvider } from "@exegol/ui";
 import { lazy, Suspense } from "react";
-import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
+import { Panel, PanelGroup } from "react-resizable-panels";
 import { LoadingSpinner } from "./components/common";
 import { CloseConfirmHost } from "./components/common/CloseConfirmHost";
+import { PanelDivider } from "./components/common/PanelDivider";
+import { RestartTerminalsHost } from "./components/common/RestartTerminalsDialog";
 import { SidecarHealthBanner } from "./components/common/SidecarHealthBanner";
 import { ToastStack } from "./components/common/ToastStack";
 import { UpdateBanner } from "./components/common/UpdateBanner";
 import { DictationOverlay } from "./components/dictation/DictationOverlay";
+import { CaptureDialog } from "./components/layout/CaptureDialog";
 import { CliUpdatesNotice } from "./components/layout/CliUpdatesNotice";
 import { WhatsNewAfterUpdate } from "./components/layout/ReleaseNotesDialog";
+import { RepoCommandsReview } from "./components/layout/RepoCommandsReview";
 import { Sidebar } from "./components/layout/Sidebar";
 import { SidebarRail } from "./components/layout/SidebarRail";
 import { StatusBar } from "./components/layout/StatusBar";
 import { TitleBar } from "./components/layout/TitleBar";
 import { TerminalFileWindow } from "./components/terminal/TerminalFileWindow";
 import { PaneSwitcher } from "./components/workspace/PaneSwitcher";
+import { loadChatMarkdown } from "./components/workspace/sections/ChatMarkdown";
 import { WorkspaceView } from "./components/workspace/WorkspaceView";
 import { ProjectProvider } from "./contexts/ProjectContext";
 import { useActiveViewSync } from "./hooks/use-active-view-sync";
 import { useAutoSelectProject } from "./hooks/use-auto-select-project";
-import { useCliRestarts, useCliSelfUpdates } from "./hooks/use-cli-updates";
+import { useCliRestarts, useCliSelfUpdates, useCommanderRestarts } from "./hooks/use-cli-updates";
+import { useCommanderAlerts } from "./hooks/use-commander-alerts";
 import { useDeepLink } from "./hooks/use-deeplink";
 import { useDictation } from "./hooks/use-dictation";
 import { useFleetSync } from "./hooks/use-fleet-sync";
 import { useFloatingPaneSync } from "./hooks/use-floating-pane-sync";
+import { useGenUiSignals } from "./hooks/use-gen-ui-signals";
 import { useHotkeys } from "./hooks/use-hotkeys";
 import { useIdleSuspend } from "./hooks/use-idle-suspend";
+import { useInboxSync } from "./hooks/use-inbox";
+import { useMountEffect } from "./hooks/use-mount-effect";
+import { useNotesSync } from "./hooks/use-notes";
 import { usePanelessAgentSweep } from "./hooks/use-paneless-agent-sweep";
 import { usePreloadTerminalFont } from "./hooks/use-preload-terminal-font";
 import { useAutoResumeLost, useRelaunchMissedResume } from "./hooks/use-resume-agent";
 import { useSettingsSync } from "./hooks/use-settings-sync";
+import { useStopClosedViews } from "./hooks/use-stop-closed-views";
 import { useTheme } from "./hooks/use-theme";
 import { useToastEvents } from "./hooks/use-toast-events";
+import { useProjectsSync } from "./hooks/use-trpc";
 import { useUpdateStatusSync } from "./hooks/use-update-status";
 import { useWatchFollow } from "./hooks/use-watch-follow";
+import { useWorktreesHeavy } from "./hooks/use-worktrees-heavy";
+import { PerfRegion, startPerfMonitor } from "./lib/perf-monitor";
 import { useAppStore } from "./stores/app";
 
 // Lazy: rarely-used surfaces are not needed on first paint.
@@ -57,10 +71,9 @@ const OnboardingWizard = lazy(() =>
   })),
 );
 
-export default function App() {
-  const activeView = useAppStore((s) => s.activeView);
-  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
-
+/** App-wide hooks, rendered last (their effects run after the tree's), so an agents push no longer
+ *  re-renders App */
+function AppEffects() {
   useHotkeys();
   useDictation();
   useToastEvents();
@@ -75,12 +88,30 @@ export default function App() {
   useAutoResumeLost();
   useRelaunchMissedResume();
   useCliRestarts();
+  useInboxSync();
+  useNotesSync();
+  useProjectsSync();
+  useCommanderRestarts();
+  useCommanderAlerts();
+  useGenUiSignals();
   useCliSelfUpdates();
   useFleetSync();
   useActiveViewSync();
   useIdleSuspend();
+  useWorktreesHeavy();
+  useMountEffect(() => {
+    const timer = setTimeout(loadChatMarkdown, 5_000);
+    return () => clearTimeout(timer);
+  });
   useWatchFollow();
+  useStopClosedViews();
+  useMountEffect(startPerfMonitor);
+  return null;
+}
 
+export default function App() {
+  const activeView = useAppStore((s) => s.activeView);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   // Projects opens over the workspace (as the Dashboard does): its panes stay mounted and sized
   const showWorkspace = activeView !== "projects" || activeProjectId !== null;
@@ -88,10 +119,13 @@ export default function App() {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex h-screen w-screen flex-col bg-bg-primary">
-        <TitleBar />
+        <PerfRegion id="titlebar">
+          <TitleBar />
+        </PerfRegion>
         <WhatsNewAfterUpdate />
         <CliUpdatesNotice />
         <CloseConfirmHost />
+        <RestartTerminalsHost />
         <UpdateBanner />
         <SidecarHealthBanner />
 
@@ -99,7 +133,11 @@ export default function App() {
           {showWorkspace && (
             <div className="flex h-full">
               {/* Collapsed = icon rail, not gone */}
-              {sidebarCollapsed && <SidebarRail />}
+              {sidebarCollapsed && (
+                <PerfRegion id="sidebar">
+                  <SidebarRail />
+                </PerfRegion>
+              )}
               <PanelGroup
                 direction="horizontal"
                 autoSaveId="exegol-layout"
@@ -108,11 +146,11 @@ export default function App() {
                 {!sidebarCollapsed && (
                   <>
                     <Panel id="sidebar" order={1} defaultSize={20} minSize={10} maxSize={40}>
-                      <Sidebar />
+                      <PerfRegion id="sidebar">
+                        <Sidebar />
+                      </PerfRegion>
                     </Panel>
-                    <PanelResizeHandle className="group relative w-1.5 shrink-0">
-                      <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-[width,background-color] group-hover:w-[3px] group-hover:bg-accent/60 group-data-[resize-handle-active]:w-[3px] group-data-[resize-handle-active]:bg-accent" />
-                    </PanelResizeHandle>
+                    <PanelDivider />
                   </>
                 )}
                 <Panel id="main" order={2} defaultSize={80}>
@@ -133,10 +171,14 @@ export default function App() {
           )}
         </div>
 
-        <StatusBar />
+        <PerfRegion id="statusbar">
+          <StatusBar />
+        </PerfRegion>
         <ToastStack />
         <PaneSwitcher />
         <TerminalFileWindow />
+        <CaptureDialog />
+        <RepoCommandsReview />
         <DictationOverlay />
         <Suspense fallback={null}>
           <CommandPalette />
@@ -147,6 +189,7 @@ export default function App() {
         <Suspense fallback={null}>
           <WelcomeTour />
         </Suspense>
+        <AppEffects />
       </div>
     </TooltipProvider>
   );

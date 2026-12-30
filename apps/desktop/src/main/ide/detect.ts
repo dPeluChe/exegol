@@ -1,12 +1,11 @@
-import { execFile } from "node:child_process";
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { promisify } from "node:util";
 import type { IdeInfo } from "@exegol/shared";
-import { findOnPath } from "../agents/spawn-env";
+import { findOnPath, shellPathReady } from "../agents/shell-path";
 import { mapWithConcurrency } from "../lib/concurrency";
+import { execFileAsync } from "../lib/exec-file";
 import {
   IDE_LAUNCH,
   type IdeLaunch,
@@ -17,8 +16,6 @@ import {
   plistBundleId,
   scriptTarget,
 } from "./catalog";
-
-const execFileAsync = promisify(execFile);
 
 type IdeId = IdeInfo["id"];
 
@@ -40,10 +37,12 @@ export function detectIdes(fresh = false): Promise<Map<IdeId, IdeLauncher>> {
 }
 
 async function scan(): Promise<Map<IdeId, IdeLauncher>> {
+  const ready = shellPathReady();
   const home = homedir();
   const apps = process.platform === "darwin" ? matchBundles(await macApps(home)) : new Map();
   const desktop =
     process.platform === "linux" ? await linuxDesktopLaunchers(home) : new Map<IdeId, string[]>();
+  await ready;
   const found = new Map<IdeId, IdeLauncher>();
   for (const [id, launch] of Object.entries(IDE_LAUNCH) as [IdeId, IdeLaunch][]) {
     // A JetBrains script outlives its IDE (Toolbox leaves it behind), so the app is checked first
@@ -58,12 +57,17 @@ async function scan(): Promise<Map<IdeId, IdeLauncher>> {
   return found;
 }
 
+/** Toolbox writes `idea.cmd` on Windows */
+const SCRIPT_EXTENSIONS = process.platform === "win32" ? [".cmd", ".exe", ""] : [""];
+
 function cliLauncher(launch: IdeLaunch, home: string): IdeLauncher | null {
   for (const command of launch.commands) {
     const onPath = findOnPath(command);
     const path =
       onPath ??
-      launch.extraDirs?.map((d) => join(home, d, command)).find((p) => existsSync(p)) ??
+      launch.extraDirs
+        ?.flatMap((d) => SCRIPT_EXTENSIONS.map((ext) => join(home, d, command + ext)))
+        .find((p) => existsSync(p)) ??
       null;
     if (path && scriptTargetExists(path)) return { argv: [path], line: launch.line };
   }

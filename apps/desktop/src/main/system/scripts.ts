@@ -241,17 +241,9 @@ export const parseMakeTargets = (content: string): string[] =>
 export const parseJustRecipes = (content: string): string[] =>
   parseTargets(content, /^([A-Za-z0-9_][A-Za-z0-9_-]*)(?:\s+[^:]*)?:(?!=)/);
 
-/**
- * `.exegol/actions.yaml`: `name: command`, same shape as `lifecycle.yaml`.
- *
- * These are commands read out of a repo, so they pass the same guard lifecycle
- * hooks pass. Be clear about what that is and is not: the guard catches a
- * handful of catastrophic spellings, and it is NOT a trust boundary — a
- * `Makefile` target or a `package.json` script runs the same way and never sees
- * it. Clicking a chip runs repo-authored code as the user, from every source.
- * The real boundary would be a one-time "this repo defines N run commands"
- * review; until then this is a seatbelt, not a wall.
- */
+/** `.exegol/actions.yaml`: `name: command`, same shape as `lifecycle.yaml`. The launcher shows them
+ *  only once the person reviewed the repo's commands (`security/repo-commands.ts`); the guard
+ *  still catches the catastrophic spellings */
 export function parseCustomActions(content: string): Array<{ name: string; command: string }> {
   const actions: Array<{ name: string; command: string }> = [];
   for (const [name, command] of parseFlatConfig(content)) {
@@ -361,7 +353,7 @@ export interface RunTarget {
   scripts: DetectedScript[];
 }
 
-const SKIP_DIRS = new Set([
+export const SKIP_DIRS: ReadonlySet<string> = new Set([
   "node_modules",
   "dist",
   "build",
@@ -442,10 +434,4 @@ export async function detectRunTargets(projectPath: string): Promise<RunTarget[]
   const runnable = (t: RunTarget) => t.git || t.scripts.length > 0;
   const ordered = [...sub.filter(runnable), ...sub.filter((t) => !runnable(t))];
   return [root, ...ordered.slice(0, MAX_SUBFOLDERS)];
-}
-
-/** Fresh detection: the cached scripts of the project and its subfolders are dropped first */
-export function refreshRunTargets(projectPath: string): Promise<RunTarget[]> {
-  invalidateScriptsCache(projectPath);
-  return detectRunTargets(projectPath);
 }

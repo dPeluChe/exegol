@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { unwrapIpcError } from "./trpc-client";
+import { describe, expect, it, vi } from "vitest";
+import { afterCall, trpcInvoke, unwrapIpcError } from "./trpc-client";
 
 describe("unwrapIpcError", () => {
   it("drops Electron's wrapper and gives back the tRPC code", () => {
@@ -19,5 +19,22 @@ describe("unwrapIpcError", () => {
     const plain = Object.assign(new Error("Capability denied: x"), { code: "FORBIDDEN" });
     expect(unwrapIpcError(plain)).toBe(plain);
     expect(unwrapIpcError("text")).toBe("text");
+  });
+});
+
+describe("afterCall", () => {
+  it("runs after a successful call to a named path only", async () => {
+    const invoke = vi.fn(async (path: string) => {
+      if (path === "x.fail") throw new Error("no");
+      return 1;
+    });
+    vi.stubGlobal("window", { api: { trpc: { invoke } } });
+    const run = vi.fn();
+    afterCall(["x.ok", "x.fail"], run);
+    await trpcInvoke("x.ok");
+    await trpcInvoke("x.other");
+    await expect(trpcInvoke("x.fail")).rejects.toThrow("no");
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 });

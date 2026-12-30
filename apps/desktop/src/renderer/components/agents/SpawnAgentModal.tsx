@@ -1,4 +1,5 @@
 import type { AgentAccessMode, AgentProvider } from "@exegol/shared";
+import { pathBase } from "@exegol/shared";
 import { cn } from "@exegol/ui";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -29,6 +30,8 @@ interface SpawnAgentModalProps {
   initialAccessMode?: AgentAccessMode;
   /** Start in this branch's worktree (an ended session's place, reused) */
   initialBranch?: string | null;
+  /** Pre-fill the Name field (an ended session's, so the new one keeps it) */
+  initialName?: string | null;
   /** Start in this folder of the project (a launcher's subfolder) */
   folder?: string;
   /** After the new agent took its pane */
@@ -45,6 +48,7 @@ export function SpawnAgentModal({
   initialSession = null,
   initialAccessMode = "write",
   initialBranch,
+  initialName,
   folder,
   onSpawned,
 }: SpawnAgentModalProps) {
@@ -59,6 +63,7 @@ export function SpawnAgentModal({
     initialSession,
     initialAccessMode,
     initialBranch,
+    initialName,
     folder,
   });
   const { spawning, spawn } = useSpawnAgent({ projectId, targetPaneId, onClose, onSpawned });
@@ -90,14 +95,14 @@ export function SpawnAgentModal({
       <div className="absolute inset-0 bg-black/60" onClick={onClose} role="none" />
 
       {/* Modal */}
-      <div className="relative z-10 flex max-h-[90vh] w-[480px] flex-col rounded-xl border border-border bg-bg-primary shadow-2xl">
+      <div className="relative z-10 flex max-h-[90vh] w-[480px] max-w-[calc(100vw-2rem)] flex-col [overflow-wrap:anywhere] rounded-xl border border-border bg-bg-primary shadow-2xl">
         {/* Header: the agent, switchable without closing */}
         <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
           <AgentSwitcher
             providers={enabledProviders}
             selectedId={form.providerId}
             onChoose={form.chooseProvider}
-            suffix={folder ? `in ${folder.slice(folder.lastIndexOf("/") + 1)}` : undefined}
+            suffix={folder ? `in ${pathBase(folder)}` : undefined}
           />
           <button
             type="button"

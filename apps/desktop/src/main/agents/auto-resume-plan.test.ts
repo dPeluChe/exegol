@@ -13,7 +13,13 @@ import {
   NO_PANE_STEP,
   planLostResume,
 } from "./auto-resume-plan";
-import { setLostOnRestart, settleLost, takeLostOnRestart } from "./lost-sessions";
+import {
+  addLost,
+  forgetLostInMemory,
+  restoreLost,
+  settleLost,
+  takeLostOnRestart,
+} from "./lost-sessions";
 
 const DAY = 86_400_000;
 
@@ -41,7 +47,7 @@ describe("auto-resume plan against the DB", () => {
   it("keeps old sessions suspended with their own step, hands back recent ones, settles", async () => {
     const db = setupDb();
     const now = 10 * DAY;
-    setLostOnRestart([
+    addLost([
       { id: "recent", lastActiveAt: now - DAY },
       { id: "old", lastActiveAt: now - 5 * DAY },
       { id: "nopane", lastActiveAt: now - 2 * DAY },
@@ -70,7 +76,7 @@ describe("auto-resume plan against the DB", () => {
   });
 
   it("settleLost drops only the given ids", async () => {
-    setLostOnRestart([
+    addLost([
       { id: "a", lastActiveAt: 1 },
       { id: "b", lastActiveAt: 1 },
     ]);
@@ -78,6 +84,26 @@ describe("auto-resume plan against the DB", () => {
     settleLost(["a"]);
     expect((await takeLostOnRestart()).map((s) => s.id)).toEqual(["b"]);
     settleLost(["b"]);
+  });
+});
+
+describe("lost sessions across a launch", () => {
+  it("a later launch gets the unsettled ones that are still crashed", async () => {
+    const db = setupDb();
+    restoreLost(db);
+    addLost([
+      { id: "recent", lastActiveAt: 5 },
+      { id: "old", lastActiveAt: 6 },
+      { id: "nopane", lastActiveAt: 7 },
+    ]);
+    settleLost(["recent"]);
+    // Resumed by hand before the quit: its row was archived
+    db.prepare("UPDATE agents SET archived_at = 1 WHERE id = 'nopane'").run();
+
+    forgetLostInMemory();
+    restoreLost(db);
+    settleAllReattach();
+    expect(await takeLostOnRestart()).toEqual([{ id: "old", lastActiveAt: 6 }]);
   });
 });
 

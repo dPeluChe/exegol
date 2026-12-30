@@ -2,17 +2,18 @@ import { type Agent, acceptsFollowUps, STEER_TIMEOUT_MS } from "@exegol/shared";
 import type Database from "libsql";
 import { getAgent } from "../db/queries/agents";
 import { logger } from "../lib/logger";
+import { sanitizeAgentMessage } from "../lib/untrusted-text";
 import { getPtyHost } from "../terminal/pty-host";
-import { injectNow, isEchoingInjection, sanitizeAgentMessage } from "./agent-message-injection";
+import { injectNow, isEchoingInjection } from "./agent-message-injection";
 import {
-  enqueue,
-  isAgentAwaitingApproval,
+  holdsDelivery,
   listFollowUps,
-  msSinceAgentOutput,
   notifyFollowUps,
   queuedFor,
   takeQueued,
-} from "./agent-messaging";
+} from "./agent-message-queue";
+import { msSinceAgentOutput } from "./agent-message-sweep";
+import { enqueue } from "./agent-messaging";
 import { interruptKeyOf } from "./cli-catalog";
 
 export { listFollowUps };
@@ -78,6 +79,9 @@ function send(
     first,
   );
   if (!delivered) notifyFollowUps(agent.id);
+  logger.info(
+    `[FollowUp] ${agent.id} ${agent.cliType} ${delivered ? "typed" : "queued"} (${agent.status}, ${text.length} chars)`,
+  );
   return { id: messageId, delivered };
 }
 
@@ -101,17 +105,10 @@ export function removeFollowUp(agentId: string, id: string): boolean {
   return true;
 }
 
-/** Its CLI exited to the shell: nothing queued may reach the shell prompt */
-export function dropFollowUps(agentId: string): void {
-  let dropped = 0;
-  while (takeQueued(agentId, (p) => !!p.onDelivered)) dropped++;
-  if (dropped) notifyFollowUps(agentId);
-}
-
 /** At its input prompt; a terminal whose CLI exited back to the shell is idle too, but not there */
-function atPrompt(db: Database.Database, agentId: string): boolean {
+export function atPrompt(db: Database.Database, agentId: string): boolean {
   const agent = getAgent(db, agentId);
-  if (!agent || isAgentAwaitingApproval(agentId)) return false;
+  if (!agent || holdsDelivery(agentId)) return false;
   return agent.status === "waiting_input" || (agent.status === "idle" && !agent.launchedInShell);
 }
 
@@ -184,7 +181,7 @@ async function typeAtPrompt(
     Date.now() - interruptAt >= STEER_QUIET_MS &&
     msSinceAgentOutput(agentId) >= STEER_QUIET_MS &&
     !isEchoingInjection(agentId) &&
-    !isAgentAwaitingApproval(agentId);
+    !holdsDelivery(agentId);
   const ready = await waitUntil(
     () => !queued() || atPrompt(db, agentId) || quiet(),
     STEER_TIMEOUT_MS,

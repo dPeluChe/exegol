@@ -1,16 +1,6 @@
 import { type Agent, ENDED_STATUSES } from "@exegol/shared";
 import { cn } from "@exegol/ui";
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  Code2,
-  Columns,
-  Globe,
-  PictureInPicture2,
-  Rows,
-  TerminalSquare,
-  X,
-} from "lucide-react";
+import { AlertTriangle, PictureInPicture2 } from "lucide-react";
 import { type DragEvent, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePaneProject } from "../../contexts/ProjectScope";
 import { resumeSessionInto } from "../../hooks/use-resume-agent";
@@ -18,9 +8,7 @@ import { useAgent } from "../../hooks/use-trpc";
 import { closeWithConfirm } from "../../lib/close-target";
 import { dispatchRefitTerminals } from "../../lib/dispatch-refit";
 import { canFloat, floatPane } from "../../lib/float-pane";
-import { movePane } from "../../lib/move-pane";
-import { openProjectInIde } from "../../lib/open-in-ide";
-import { projectBrowserUrl } from "../../lib/project-browser-url";
+import { PerfRegion } from "../../lib/perf-monitor";
 import { splitAndFocus, splitWithBrowser, splitWithTerminal } from "../../lib/split-terminal";
 import { trpcMutate } from "../../lib/trpc-client";
 import { isPaneAgentStale, useAgentStore } from "../../stores/agents";
@@ -36,182 +24,20 @@ import {
 import { closeTargetFor } from "../../stores/workspace/helpers";
 import { EmptyState, LoadingSpinner } from "../common";
 import { ErrorBoundary, paneFallback } from "../ErrorBoundary";
+import { ViewsPane } from "../views/ViewsPane";
 import { FileExplorer } from "../workspace/FileExplorer";
 import { GitPane } from "../workspace/GitPane";
 import { BrowserPane } from "./BrowserPaneContent";
 import { EmptyPane } from "./EmptyPaneContent";
 import { PaneContextMenu } from "./PaneContextMenu";
-import { PANE_DRAG_TYPE, PaneDragHandle, readPaneDrag } from "./PaneDragHandle";
+import { PANE_DRAG_TYPE, readPaneDrag } from "./PaneDragHandle";
+import { PaneToolbar } from "./PaneToolbar";
 import { SimulatorPane } from "./SimulatorPane";
 
 // Lazy: xterm + addons (~470KB) only load when a terminal pane mounts
 const TerminalPanel = lazy(() =>
   import("../terminal/TerminalPanel").then((m) => ({ default: m.TerminalPanel })),
 );
-
-// ─── Pane Toolbar ───────────────────────────────────────────────────────────
-
-function PaneToolbar({
-  tabId,
-  paneId,
-  paneType,
-  isSplitPane,
-}: {
-  tabId: string;
-  paneId: string;
-  paneType: string;
-  isSplitPane: boolean;
-}) {
-  const markPaneFloating = useWorkspaceStore((s) => s.markPaneFloating);
-  const { projectId, project } = usePaneProject();
-  const panes = useWorkspaceStore(selectPanesOf(projectId));
-  // A terminal offers a browser beside it and a browser a terminal
-  const companion =
-    paneType === "terminal" ? "browser" : paneType === "browser" ? "terminal" : null;
-  const [addOpen, setAddOpen] = useState(false);
-
-  const addCompanion = useCallback(
-    async (direction: "horizontal" | "vertical") => {
-      setAddOpen(false);
-      if (companion === "terminal") return splitWithTerminal(tabId, paneId, direction);
-      if (companion !== "browser") return;
-      const url = await projectBrowserUrl(projectId, project?.path);
-      splitWithBrowser(tabId, paneId, direction, url);
-      dispatchRefitTerminals();
-    },
-    [companion, projectId, project?.path, tabId, paneId],
-  );
-
-  const showIdeButton = paneType === "terminal" || paneType === "files";
-  const showFloatButton = paneType === "terminal" || paneType === "browser";
-
-  const handleFloat = useCallback(() => {
-    const pane = panes[paneId];
-    if (!pane) return;
-    floatPane(paneId, pane, projectId, markPaneFloating);
-  }, [panes, paneId, markPaneFloating, projectId]);
-
-  const handleOpenInIde = useCallback(() => {
-    if (!projectId) return;
-    openProjectInIde({ projectId });
-  }, [projectId]);
-
-  const handleClosePane = useCallback(
-    () => closeWithConfirm(closeTargetFor(getProjectState(), tabId, paneId, false)),
-    [tabId, paneId],
-  );
-
-  return (
-    <>
-      {isSplitPane && (
-        // The grip sits on the pane's left edge, outlined in the accent so it reads as a handle;
-        // the action bar keeps a second one for whoever looks there first
-        <PaneDragHandle
-          paneId={paneId}
-          className="absolute top-1/2 left-0.5 z-10 h-10 w-4 -translate-y-1/2 border border-accent bg-bg-secondary/90 opacity-0 transition-opacity group-hover/pane:opacity-100"
-          iconClassName="h-3.5 w-3.5"
-        />
-      )}
-      <div className="absolute right-1 top-1 z-10 flex items-center gap-0.5 rounded bg-bg-secondary/80 opacity-0 transition-opacity group-hover/pane:opacity-100">
-        <PaneDragHandle paneId={paneId} className="h-5 w-5" />
-        {showIdeButton && projectId && (
-          <button
-            type="button"
-            onClick={handleOpenInIde}
-            className="flex h-5 w-5 items-center justify-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
-            title="Open in IDE"
-          >
-            <Code2 className="h-3 w-3" />
-          </button>
-        )}
-        {isSplitPane && (
-          <button
-            type="button"
-            onClick={() => movePane(paneId, "new")}
-            className="flex h-5 w-5 items-center justify-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
-            title="Pop out to new tab"
-          >
-            <ArrowUpRight className="h-3 w-3" />
-          </button>
-        )}
-        {showFloatButton && (
-          <button
-            type="button"
-            onClick={handleFloat}
-            className="flex h-5 w-5 items-center justify-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
-            title="Float to separate window"
-          >
-            <PictureInPicture2 className="h-3 w-3" />
-          </button>
-        )}
-        {companion && (
-          // biome-ignore lint/a11y/noStaticElementInteractions: closes the side menu when the pointer leaves it
-          <div className="relative" onMouseLeave={() => setAddOpen(false)}>
-            <button
-              type="button"
-              onClick={() => setAddOpen((v) => !v)}
-              className={cn(
-                "flex h-5 w-5 items-center justify-center rounded hover:bg-white/10 hover:text-text-primary",
-                addOpen ? "bg-white/10 text-text-primary" : "text-text-muted",
-              )}
-              title={companion === "browser" ? "Add a browser beside" : "Add a terminal beside"}
-            >
-              {companion === "browser" ? (
-                <Globe className="h-3 w-3" />
-              ) : (
-                <TerminalSquare className="h-3 w-3" />
-              )}
-            </button>
-            {addOpen && (
-              <div className="absolute right-0 top-6 z-20 w-28 rounded-md border border-border bg-bg-secondary py-1 shadow-lg">
-                {(
-                  [
-                    ["horizontal", Columns, "To the right"],
-                    ["vertical", Rows, "Below"],
-                  ] as const
-                ).map(([dir, Icon, label]) => (
-                  <button
-                    key={dir}
-                    type="button"
-                    onClick={() => addCompanion(dir)}
-                    className="flex w-full items-center gap-2 px-2 py-1 text-left text-[11px] text-text-secondary hover:bg-white/10"
-                  >
-                    <Icon className="h-3 w-3" />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={() => splitAndFocus(tabId, paneId, "horizontal")}
-          className="flex h-5 w-5 items-center justify-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
-          title="Split horizontal"
-        >
-          <Columns className="h-3 w-3" />
-        </button>
-        <button
-          type="button"
-          onClick={() => splitAndFocus(tabId, paneId, "vertical")}
-          className="flex h-5 w-5 items-center justify-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
-          title="Split vertical"
-        >
-          <Rows className="h-3 w-3" />
-        </button>
-        <button
-          type="button"
-          onClick={handleClosePane}
-          className="flex h-5 w-5 items-center justify-center rounded text-text-muted hover:bg-red-400/80 hover:text-white"
-          title="Close pane"
-        >
-          <X className="h-3 w-3" />
-        </button>
-      </div>
-    </>
-  );
-}
 
 // ─── Browser Pane ───────────────────────────────────────────────────────────
 
@@ -371,22 +197,6 @@ function FilesPaneContent({ pane, paneId }: PaneContentProps) {
   );
 }
 
-// ─── Browser pane (only in the shown project) ───────────────────────────────
-
-/** A webview's partition is its project's (persist:project-<id>) and cannot change once attached:
- *  a browser pane mounts only in the active project's layer and unmounts while it is kept hidden */
-function ScopedBrowserPane({ pane, paneId }: PaneContentProps) {
-  const { shown } = usePaneProject();
-  if (!shown) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Globe className="h-6 w-6 text-text-muted" />
-      </div>
-    );
-  }
-  return <BrowserPane pane={pane} paneId={paneId} />;
-}
-
 // ─── Pane body by type ──────────────────────────────────────────────────────
 
 type PaneContentProps = { pane: Pane; paneId: string };
@@ -398,12 +208,15 @@ const PANE_CONTENT: Record<Pane["type"], (props: PaneContentProps) => React.Reac
     ) : (
       <EmptyPane paneId={paneId} folder={pane.launcherFolder} />
     ),
-  browser: ({ pane, paneId }) => <ScopedBrowserPane pane={pane} paneId={paneId} />,
+  // Stays mounted in a kept hidden project: its page, form and scroll survive a switch. The
+  // partition comes from the layer's ProjectScope, never from the active project
+  browser: ({ pane, paneId }) => <BrowserPane pane={pane} paneId={paneId} />,
   files: ({ pane, paneId }) => (
     <FilesPaneContent key={pane.filePath ?? "default"} pane={pane} paneId={paneId} />
   ),
   git: ({ pane }) => <GitPane key={pane.filePath ?? "default"} overridePath={pane.filePath} />,
   simulator: ({ pane, paneId }) => <SimulatorPane pane={pane} paneId={paneId} />,
+  views: ({ paneId }) => <ViewsPane paneId={paneId} />,
   empty: ({ pane, paneId }) => <EmptyPane paneId={paneId} folder={pane.launcherFolder} />,
 };
 
@@ -437,11 +250,6 @@ const DROP_INDICATOR: Record<DropSide, string> = {
   bottom: "inset-x-0 bottom-0 h-1/2",
 };
 
-const refitNextFrame = () =>
-  requestAnimationFrame(() => {
-    window.dispatchEvent(new Event("exegol:refit-terminals"));
-  });
-
 function usePaneDropTarget(tabId: string, paneId: string) {
   const mergeTabIntoSplit = useWorkspaceStore((s) => s.mergeTabIntoSplit);
   const movePaneBeside = useWorkspaceStore((s) => s.movePaneBeside);
@@ -470,7 +278,7 @@ function usePaneDropTarget(tabId: string, paneId: string) {
         const direction = dropSide === "left" || dropSide === "right" ? "horizontal" : "vertical";
         const sourceFirst = dropSide === "left" || dropSide === "top";
         mergeTabIntoSplit(sourceTabId, tabId, direction, sourceFirst);
-        refitNextFrame();
+        dispatchRefitTerminals();
         return;
       }
 
@@ -479,7 +287,7 @@ function usePaneDropTarget(tabId: string, paneId: string) {
       const dragged = readPaneDrag(e);
       if (dragged && dropSide && dragged.tabId === tabId && dragged.paneId !== paneId) {
         movePaneBeside(tabId, dragged.paneId, paneId, dropSide);
-        refitNextFrame();
+        dispatchRefitTerminals();
       }
     },
     [tabId, paneId, dropSide, mergeTabIntoSplit, movePaneBeside],
@@ -512,9 +320,8 @@ export function WorkspacePane({ paneId, tabId }: WorkspacePaneProps) {
   const { projectId: paneProjectId } = usePaneProject();
   const pane = useWorkspaceStore((s) => selectPanesOf(paneProjectId)(s)[paneId]);
   const setFocusedPane = useWorkspaceStore((s) => s.setFocusedPane);
-  const focusedPaneId = useWorkspaceStore((s) => s.focusedPaneId);
+  const isFocused = useWorkspaceStore((s) => s.focusedPaneId === paneId);
   const isFloating = useWorkspaceStore((s) => !!s.floatingPanes[paneId]);
-  const isFocused = focusedPaneId === paneId;
   const { dropSide, dropHandlers } = usePaneDropTarget(tabId, paneId);
 
   // Check if this pane is inside a split (has siblings) — enables drag-out
@@ -532,67 +339,72 @@ export function WorkspacePane({ paneId, tabId }: WorkspacePaneProps) {
   }
 
   return (
-    <div
-      role="none"
-      data-pane-id={paneId}
-      className={cn(
-        "group/pane relative flex h-full flex-col",
-        isFocused ? "border-2 border-accent/40" : "border-2 border-transparent",
-      )}
-      onMouseDown={() => {
-        setFocusedPane(paneId);
-        // T155.3: activating an agent's pane clears its attention state
-        if (pane.agentId) useAgentStore.getState().setFocusedAgent(pane.agentId);
-      }}
-      {...dropHandlers}
-    >
-      {/* Tab merge drop indicator */}
-      {dropSide && (
-        <div
-          className={cn(
-            "pointer-events-none absolute z-20 bg-accent/20 border-2 border-accent/50 rounded transition-all",
-            DROP_INDICATOR[dropSide],
-          )}
-        />
-      )}
-      <PaneToolbar tabId={tabId} paneId={paneId} paneType={pane.type} isSplitPane={isSplitPane} />
-      <PaneContextMenu
-        tabId={tabId}
-        paneId={paneId}
-        paneType={pane.type}
-        agentId={pane.agentId}
-        isSplitPane={isSplitPane}
-        onSplit={(dir, newType) => {
-          if (newType === "browser") splitWithBrowser(tabId, paneId, dir);
-          else splitAndFocus(tabId, paneId, dir, newType ?? "empty");
+    <PerfRegion id={`pane:${pane.type}`}>
+      <div
+        role="none"
+        data-pane-id={paneId}
+        className={cn(
+          "group/pane relative flex h-full flex-col",
+          isFocused ? "border-2 border-accent/40" : "border-2 border-transparent",
+        )}
+        onMouseDown={() => {
+          setFocusedPane(paneId);
+          // T155.3: activating an agent's pane clears its attention state
+          if (pane.agentId) useAgentStore.getState().setFocusedAgent(pane.agentId);
         }}
-        onSplitTerminal={() => void splitWithTerminal(tabId, paneId)}
-        onEqualize={() => useWorkspaceStore.getState().equalizeSplits(tabId)}
-        onFloat={
-          canFloat(pane)
-            ? () =>
-                floatPane(
-                  paneId,
-                  pane,
-                  paneProjectId,
-                  useWorkspaceStore.getState().markPaneFloating,
-                )
-            : undefined
-        }
-        onScreenshot={
-          pane.type === "browser"
-            ? () =>
-                window.dispatchEvent(
-                  new CustomEvent("exegol:screenshot-pane", { detail: { paneId } }),
-                )
-            : undefined
-        }
-        onClose={() => closeWithConfirm(closeTargetFor(getProjectState(), tabId, paneId, false))}
+        {...dropHandlers}
       >
-        <div className="flex-1 overflow-hidden">
-          <PaneBody pane={pane} paneId={paneId} isFloating={isFloating} />
-        </div>
-      </PaneContextMenu>
-    </div>
+        {/* Tab merge drop indicator */}
+        {dropSide && (
+          <div
+            className={cn(
+              "pointer-events-none absolute z-20 bg-accent/20 border-2 border-accent/50 rounded transition-all",
+              DROP_INDICATOR[dropSide],
+            )}
+          />
+        )}
+        <PaneToolbar tabId={tabId} paneId={paneId} paneType={pane.type} isSplitPane={isSplitPane} />
+        <PaneContextMenu
+          tabId={tabId}
+          paneId={paneId}
+          paneType={pane.type}
+          agentId={pane.agentId}
+          isSplitPane={isSplitPane}
+          onSplit={(dir, newType) => {
+            if (newType !== "browser") {
+              splitAndFocus(tabId, paneId, dir, newType ?? "empty");
+              return;
+            }
+            splitWithBrowser(tabId, paneId, dir);
+          }}
+          onSplitTerminal={() => void splitWithTerminal(tabId, paneId)}
+          onEqualize={() => useWorkspaceStore.getState().equalizeSplits(tabId)}
+          onFloat={
+            canFloat(pane)
+              ? () =>
+                  floatPane(
+                    paneId,
+                    pane,
+                    paneProjectId,
+                    useWorkspaceStore.getState().markPaneFloating,
+                  )
+              : undefined
+          }
+          onScreenshot={
+            pane.type === "browser"
+              ? () =>
+                  window.dispatchEvent(
+                    new CustomEvent("exegol:screenshot-pane", { detail: { paneId } }),
+                  )
+              : undefined
+          }
+          onClose={() => closeWithConfirm(closeTargetFor(getProjectState(), tabId, paneId, false))}
+        >
+          <div className="flex-1 overflow-hidden">
+            <PaneBody pane={pane} paneId={paneId} isFloating={isFloating} />
+          </div>
+        </PaneContextMenu>
+      </div>
+    </PerfRegion>
   );
 }

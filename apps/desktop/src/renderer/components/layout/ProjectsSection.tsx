@@ -2,23 +2,22 @@ import { LIVE_STATUSES, type Project } from "@exegol/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronsDownUp, FolderPlus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import {
-  useCreateProjectGroup,
-  useProjectGroups,
-  useProjects,
-  useSetProjectGroup,
-} from "../../hooks/use-trpc";
+import { useProjectFacts } from "../../hooks/use-project-facts";
+import { useSidebarProjects } from "../../hooks/use-sidebar-projects";
+import { type SuspendedSession, useSuspendedSessions } from "../../hooks/use-suspended-sessions";
+import { useCreateProjectGroup, useProjectGroups, useSetProjectGroup } from "../../hooks/use-trpc";
 import { shortcutLabel, useProjectShortcuts } from "../../lib/live-tabs";
-import { autoOrderProjects } from "../../lib/project-order";
+import { passesFilter } from "../../lib/project-filter";
 import { trpcMutate } from "../../lib/trpc-client";
 import type { AgentState } from "../../stores/agents";
-import { isLiveAgent, useAgentStore } from "../../stores/agents";
+import { useAgentStore } from "../../stores/agents";
 import { useAppStore } from "../../stores/app";
 import type { ShortcutDigit } from "../../stores/shortcuts";
-import { useWatchStore } from "../../stores/watch";
 import { GROUP_COLORS } from "./GroupIconColorPicker";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { ProjectItem } from "./ProjectItem";
+
+const NONE: SuspendedSession[] = [];
 
 /** Reorder a subset of `all` in-place at their original slots. */
 function reorderWithinSection(
@@ -63,6 +62,7 @@ function ProjectListSection({
   const queryClient = useQueryClient();
   // The dashboard spans every project: none is "selected" while it shows
   const onDashboard = useAppStore((s) => s.activeView === "dashboard");
+  const suspendedByProject = useSuspendedSessions();
   const dragIndexRef = useRef<number | null>(null);
   const ids = new Set(list.map((p) => p.id));
 
@@ -106,6 +106,7 @@ function ProjectListSection({
             // not the project tree (verify 2026-08-11: 4 shown, 2 real).
             (a) => a.projectId === project.id && LIVE_STATUSES.has(a.status),
           )}
+          suspended={suspendedByProject.get(project.id) ?? NONE}
           shortcut={shortcutLabel(shortcuts.get(project.id)) ?? undefined}
           index={index}
           onDragStart={handleDragStart}
@@ -117,34 +118,22 @@ function ProjectListSection({
   );
 }
 
-/** Projects with something live: a running (non-shell) session or one pinned on the Dashboard */
-function useActiveProjects(agents: Record<string, AgentState>): Set<string> {
-  const watched = useWatchStore((s) => s.watched);
-  return useMemo(() => {
-    const active = new Set<string>();
-    for (const a of Object.values(agents)) {
-      if (isLiveAgent(a)) active.add(a.projectId);
-    }
-    for (const id of watched) {
-      const a = agents[id];
-      if (a) active.add(a.projectId);
-    }
-    return active;
-  }, [agents, watched]);
-}
-
 export function ProjectsSection() {
-  const { data: stored } = useProjects();
   const { data: groups } = useProjectGroups();
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
   const agents = useAgentStore((s) => s.agents);
   const shortcuts = useProjectShortcuts();
-  const active = useActiveProjects(agents);
   const auto = useAppStore((s) => s.projectsOrder === "auto");
+  const ordered = useSidebarProjects();
+  const filter = useAppStore((s) => s.projectsFilter);
+  const facts = useProjectFacts();
   const projects = useMemo(
-    () => (stored && auto ? autoOrderProjects(stored, shortcuts, active) : stored),
-    [stored, auto, shortcuts, active],
+    () =>
+      !ordered || filter === "all"
+        ? ordered
+        : ordered.filter((p) => passesFilter(p.id, filter, facts)),
+    [ordered, filter, facts],
   );
   const queryClient = useQueryClient();
   const setProjectGroup = useSetProjectGroup();
@@ -182,7 +171,11 @@ export function ProjectsSection() {
   };
 
   if (!projects || projects.length === 0) {
-    return <p className="py-2 text-center text-xs text-text-muted">No projects yet</p>;
+    return (
+      <p className="py-2 text-center text-xs text-text-muted">
+        {ordered?.length ? "No projects match the filter" : "No projects yet"}
+      </p>
+    );
   }
 
   // Zero visual change for users who never created a group.
@@ -206,7 +199,7 @@ export function ProjectsSection() {
         {collapseAllButton}
         <ProjectListSection
           list={projects}
-          allProjects={projects}
+          allProjects={ordered ?? []}
           activeProjectId={activeProjectId}
           expandedIds={expandedIds}
           agentsById={agents}
@@ -253,36 +246,38 @@ export function ProjectsSection() {
         </button>
       </div>
 
-      {(groups ?? []).map((group) => (
-        <div key={group.id}>
-          <ProjectGroupHeader
-            group={group}
-            projectCount={grouped.get(group.id)?.length ?? 0}
-            isDropTarget={dropTargetGroupId === group.id}
-            onDragOver={(e) => e.preventDefault()}
-            onDragEnter={() => setDropTargetGroupId(group.id)}
-            onDragLeave={() => setDropTargetGroupId(null)}
-            onDrop={() => dropOnGroup(group.id)}
-          />
-          {!group.collapsed && (
-            <div className="ml-3">
-              <ProjectListSection
-                list={grouped.get(group.id) ?? []}
-                allProjects={projects}
-                activeProjectId={activeProjectId}
-                expandedIds={expandedIds}
-                agentsById={agents}
-                shortcuts={shortcuts}
-                draggedProjectIdRef={draggedProjectIdRef}
-                sortable={!auto}
-                onSelect={setActiveProject}
-                onToggle={toggleProject}
-                onRename={handleRename}
-              />
-            </div>
-          )}
-        </div>
-      ))}
+      {(groups ?? [])
+        .filter((group) => filter === "all" || grouped.has(group.id))
+        .map((group) => (
+          <div key={group.id}>
+            <ProjectGroupHeader
+              group={group}
+              projectCount={grouped.get(group.id)?.length ?? 0}
+              isDropTarget={dropTargetGroupId === group.id}
+              onDragOver={(e) => e.preventDefault()}
+              onDragEnter={() => setDropTargetGroupId(group.id)}
+              onDragLeave={() => setDropTargetGroupId(null)}
+              onDrop={() => dropOnGroup(group.id)}
+            />
+            {!group.collapsed && (
+              <div className="ml-3">
+                <ProjectListSection
+                  list={grouped.get(group.id) ?? []}
+                  allProjects={ordered ?? []}
+                  activeProjectId={activeProjectId}
+                  expandedIds={expandedIds}
+                  agentsById={agents}
+                  shortcuts={shortcuts}
+                  draggedProjectIdRef={draggedProjectIdRef}
+                  sortable={!auto}
+                  onSelect={setActiveProject}
+                  onToggle={toggleProject}
+                  onRename={handleRename}
+                />
+              </div>
+            )}
+          </div>
+        ))}
 
       <div>
         {/* biome-ignore lint/a11y/noStaticElementInteractions: drop target to ungroup a project */}
@@ -302,7 +297,7 @@ export function ProjectsSection() {
         </div>
         <ProjectListSection
           list={ungrouped}
-          allProjects={projects}
+          allProjects={ordered ?? []}
           activeProjectId={activeProjectId}
           expandedIds={expandedIds}
           agentsById={agents}

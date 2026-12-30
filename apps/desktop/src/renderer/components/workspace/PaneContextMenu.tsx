@@ -1,3 +1,4 @@
+import { LIVE_STATUSES, RUNNING_STATUSES } from "@exegol/shared";
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -9,9 +10,11 @@ import {
   Eraser,
   Globe,
   MoveRight,
+  OctagonX,
   Pencil,
   PictureInPicture2,
   RefreshCw,
+  RotateCcw,
   Rows,
   Send,
   Smartphone,
@@ -20,9 +23,14 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useSimulatorAvailable } from "../../hooks/use-simulator";
+import { interruptTerminal, kickTerminal } from "../../lib/dispatch-refit";
+import { appKeys, editKeys } from "../../lib/keymap";
 import { movePane, paneMoveTargets } from "../../lib/move-pane";
+import { isShellish, restartTerminal } from "../../lib/split-terminal";
+import { useAgentStore } from "../../stores/agents";
+import { useCliRestartStore } from "../../stores/cli-restarts";
 import type { PaneType } from "../../stores/workspace";
-import { ContextMenu, type MenuItem, type MenuSection } from "../common/ContextMenu";
+import { ContextMenu, type MenuItem, MenuItemsPage, type MenuSection } from "../common/ContextMenu";
 import { SendSelectionMenu } from "../terminal/SendToList";
 import { selectionSourceFor } from "../terminal/use-send-to";
 
@@ -41,8 +49,6 @@ interface PaneContextMenuProps {
   onClose: () => void;
   /** Only wired for terminal/browser panes — undefined hides the menu entry */
   onFloat?: () => void;
-  onCopy?: () => void;
-  onPaste?: () => void;
   onScrollTop?: () => void;
   onScrollBottom?: () => void;
   /** Browser panes: save the page as an image */
@@ -55,14 +61,37 @@ type MenuActions = Omit<PaneContextMenuProps, "children">;
 const present = (items: (MenuItem | false | undefined)[]): MenuItem[] =>
   items.filter((item): item is MenuItem => Boolean(item));
 
-function clipboardSection({ onCopy, onPaste }: MenuActions): MenuItem[] {
+function clipboardSection(paneId: string, selection: string): MenuItem[] {
+  const source = selectionSourceFor(paneId);
+  const status = source && useAgentStore.getState().agents[source.agentId]?.status;
   return present([
-    onCopy && { label: "Copy", icon: Clipboard, shortcut: "⌘C", action: onCopy },
-    onPaste && { label: "Paste", icon: ClipboardPaste, shortcut: "⌘V", action: onPaste },
+    selection.length > 0 && {
+      label: "Copy",
+      icon: Clipboard,
+      shortcut: source ? appKeys("Cmd+C") : editKeys("Cmd+C"),
+      action: () => void navigator.clipboard.writeText(selection).catch(() => {}),
+    },
+    source?.paste !== undefined &&
+      status !== undefined &&
+      RUNNING_STATUSES.has(status) && {
+        label: "Paste",
+        icon: ClipboardPaste,
+        shortcut: appKeys("Cmd+V"),
+        action: () =>
+          void navigator.clipboard
+            .readText()
+            .then((text) => text && source.paste?.(text))
+            .catch(() => {}),
+      },
   ]);
 }
 
-function terminalActionsSection({ agentId, onScrollTop, onScrollBottom }: MenuActions): MenuItem[] {
+function terminalActionsSection({
+  agentId,
+  paneId,
+  onScrollTop,
+  onScrollBottom,
+}: MenuActions): MenuItem[] {
   const items = present([
     onScrollTop && { label: "Scroll to Top", icon: ArrowUpToLine, action: onScrollTop },
     onScrollBottom && { label: "Scroll to Bottom", icon: ArrowDownToLine, action: onScrollBottom },
@@ -87,9 +116,35 @@ function terminalActionsSection({ agentId, onScrollTop, onScrollBottom }: MenuAc
     items.push({
       label: "Refresh Terminal",
       icon: RefreshCw,
-      action: () =>
-        window.dispatchEvent(new CustomEvent("exegol:kick-terminal", { detail: { agentId } })),
+      action: () => kickTerminal(agentId),
     });
+    items.push({
+      label: "Send Interrupt",
+      icon: OctagonX,
+      shortcut: "Ctrl+C",
+      action: () => interruptTerminal(agentId),
+    });
+    // A plain terminal, or a row the store no longer has: an agent session has Suspend and Resume
+    const agent = useAgentStore.getState().agents[agentId];
+    if (!agent || isShellish(agent)) {
+      items.push({
+        label: "Restart Terminal",
+        icon: RotateCcw,
+        action: () => void restartTerminal(paneId),
+      });
+    } else if (
+      LIVE_STATUSES.has(agent.status) &&
+      !agent.launchedInShell &&
+      // A restart already waiting (an update included) keeps its own terms: its chip answers it
+      !useCliRestartStore.getState().pending[agentId]
+    ) {
+      // Suspend + Resume in this pane, after its turn if it is working (stores/cli-restarts)
+      items.push({
+        label: "Restart Session",
+        icon: RotateCcw,
+        action: () => useCliRestartStore.getState().request(agentId),
+      });
+    }
   }
   return items;
 }
@@ -100,13 +155,25 @@ function browserSection({ onScreenshot }: MenuActions): MenuItem[] {
   ]);
 }
 
+/** One entry: the tabs it can move to open as a page of the menu */
 function moveSection({ paneId }: MenuActions): MenuItem[] {
-  return paneMoveTargets(paneId).map((target) => ({
+  const targets = paneMoveTargets(paneId).map((target) => ({
     id: `move:${target.tabId}`,
-    label: `Move to ${target.tabId === "new" ? "New Tab" : `Tab: ${target.label}`}`,
+    label: target.tabId === "new" ? "New Tab" : target.label,
     icon: MoveRight,
     action: () => movePane(paneId, target.tabId),
   }));
+  if (targets.length === 0) return [];
+  return [
+    {
+      label: "Move to Tab",
+      icon: MoveRight,
+      action: () => {},
+      page: ({ back, done }) => (
+        <MenuItemsPage title="Move to Tab" items={targets} back={back} done={done} />
+      ),
+    },
+  ];
 }
 
 function splitSection({
@@ -141,14 +208,18 @@ function splitSection({
   ];
 }
 
-function buildMenuSections(actions: MenuActions, sendPage?: MenuItem["page"]): MenuSection[] {
+function buildMenuSections(
+  actions: MenuActions,
+  selection: string,
+  sendPage?: MenuItem["page"],
+): MenuSection[] {
   const isTerminal = actions.paneType === "terminal";
   const send: MenuItem[] = sendPage
     ? [{ label: "Send selection to", icon: Send, action: () => {}, page: sendPage }]
     : [];
   const candidates = [
     ...(isTerminal
-      ? [[...send, ...clipboardSection(actions)], terminalActionsSection(actions)]
+      ? [[...send, ...clipboardSection(actions.paneId, selection)], terminalActionsSection(actions)]
       : []),
     browserSection(actions),
     splitSection(actions),
@@ -189,7 +260,7 @@ export function PaneContextMenu({ children, ...actions }: PaneContextMenuProps) 
   return (
     <ContextMenu
       onOpen={() => setOpenedWith(readSelection())}
-      sections={() => buildMenuSections({ ...actions, simulator }, sendPage())}
+      sections={() => buildMenuSections({ ...actions, simulator }, openedWith, sendPage())}
     >
       {children}
     </ContextMenu>

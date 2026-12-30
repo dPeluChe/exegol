@@ -15,8 +15,7 @@ function exegolRow(over: Partial<HistoryEntry> = {}): HistoryEntry {
     endedAt: 2000,
     status: "completed",
     score: 0.82,
-    inputTokens: 100,
-    outputTokens: 50,
+    tokens: 150,
     costUsd: 1.4,
     oplogEntries: 3,
     hasFinalOutput: true,
@@ -88,7 +87,7 @@ describe("mergeHistory", () => {
   // a status or a score would make the two sources indistinguishable.
   it("never invents an outcome for a local session", () => {
     const [local] = mergeHistory([], [localSession()]);
-    expect(local).toMatchObject({ status: null, score: null, costUsd: 0, oplogEntries: 0 });
+    expect(local).toMatchObject({ status: null, score: null, costUsd: null, oplogEntries: 0 });
   });
 
   it("falls back to startedAt when a session never stopped", () => {

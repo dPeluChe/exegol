@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto";
 import type { Agent, AgentAccessMode, AgentCreate } from "@exegol/shared";
 import type Database from "libsql";
-import { buildKnowledgeContext } from "../knowledge/context";
+import { listSkillStates } from "../db/queries/skills";
 import { logger } from "../lib/logger";
 import { getMcpHost } from "../mcp/host";
-import { buildMemoryContext, getMemoriesForInjection } from "../memory/store";
 import { discoverSkills } from "../skills/discovery";
 import type { AgentProviderRegistry } from "./registry";
 import { quoteArg, type ShellKind } from "./shell-dialect";
@@ -16,14 +15,6 @@ const ACCESS_MODE_PREFIXES: Record<string, string> = {
   plan: "[IMPORTANT: PLAN-ONLY MODE] You are running in plan mode. Analyze the codebase and produce a detailed implementation plan, but do NOT write, edit, or create any files. Output your plan as structured text.\n\n",
 };
 
-interface SpawnContextResult {
-  memoryContext: string;
-  mcpContext: string;
-  skillContext: string;
-  knowledgeContext: string;
-  contextPrefix: string;
-}
-
 // ─── T127: Progressive disclosure skills ──────────────────────────────────
 //
 // Full skill bodies grow linearly with skill count — not viable once a
@@ -32,9 +23,14 @@ interface SpawnContextResult {
 // file on demand when the task matches. `always: true` in a skill's
 // frontmatter is the escape hatch for tiny critical skills that should
 // always be fully inlined (e.g. a 10-line house-style reminder).
-export function buildSkillContext(projectPath: string, requestedNames?: string[]): string {
+// `off`: skills switched off for the project in Prompts & Skills, always-on ones included
+export function buildSkillContext(
+  projectPath: string,
+  requestedNames?: string[],
+  off: ReadonlySet<string> = new Set(),
+): string {
   const requested = new Set(requestedNames ?? []);
-  const available = discoverSkills(projectPath).filter((s) => s.available);
+  const available = discoverSkills(projectPath).filter((s) => s.available && !off.has(s.name));
 
   // always-on skills bypass selection entirely — that's the point of the escape hatch.
   const always = available.filter((s) => s.always);
@@ -62,7 +58,7 @@ export function buildSkillContext(projectPath: string, requestedNames?: string[]
 }
 
 /**
- * Build the full context payload (memory, MCP tools, skills) to inject
+ * Build the context payload (MCP tools, skills) to inject
  * into an agent's task prompt. Each source is non-fatal: a failure logs
  * and yields an empty section, never blocks the spawn.
  *
@@ -72,27 +68,11 @@ export function buildSkillContext(projectPath: string, requestedNames?: string[]
  */
 export function buildSpawnContext(
   db: Database.Database,
-  projectId: string,
   config: AgentCreate,
   projectPath: string,
-): SpawnContextResult {
-  let memoryContext = "";
+): string {
   let mcpContext = "";
   let skillContext = "";
-  let knowledgeContext = "";
-
-  try {
-    knowledgeContext = buildKnowledgeContext(projectPath);
-  } catch (err) {
-    logger.warn("[SpawnContext] Failed to build knowledge context:", err);
-  }
-
-  try {
-    // Bounded by getMemoriesForInjection's token budget (~2000 tokens).
-    memoryContext = buildMemoryContext(getMemoriesForInjection(db, projectId));
-  } catch (err) {
-    logger.warn("[SpawnContext] Failed to build memory context:", err);
-  }
 
   try {
     mcpContext = getMcpHost().buildToolContext();
@@ -101,15 +81,17 @@ export function buildSpawnContext(
   }
 
   try {
-    skillContext = buildSkillContext(projectPath, config.skillNames);
+    const off = new Set(
+      listSkillStates(db, config.projectId)
+        .filter((s) => !s.enabled)
+        .map((s) => s.skillName),
+    );
+    skillContext = buildSkillContext(projectPath, config.skillNames, off);
   } catch (err) {
     logger.warn("[SpawnContext] Failed to build skill context:", err);
   }
 
-  const contextPrefix = [memoryContext, mcpContext, skillContext, knowledgeContext]
-    .filter(Boolean)
-    .join("\n");
-  return { memoryContext, mcpContext, skillContext, knowledgeContext, contextPrefix };
+  return [mcpContext, skillContext].filter(Boolean).join("\n");
 }
 
 /**

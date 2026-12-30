@@ -11,8 +11,11 @@ import {
 import { broadcast } from "../../lib/event-bus";
 import { execFileAsync } from "../../lib/exec-file";
 import { logger } from "../../lib/logger";
+import { trackTask } from "../../lib/main-stalls";
 import { getNotificationBus } from "../../notifications/bus";
-import { currentBranch, detectGhCli, isDefaultBranch } from "./gh";
+import { currentBranch, detectGhCli, ghEnv, isDefaultBranch } from "./gh";
+import { ghPace, runGh } from "./gh-gateway";
+import { SLOW_FACTOR } from "./gh-pace";
 import {
   computeReactions,
   MAX_WAKES,
@@ -44,41 +47,56 @@ interface Watched {
 const watched = new Map<string, Watched>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let ticking = false;
-let selfLogin: Promise<string | null> | null = null;
+let slowTicks = 0;
+// Kept per credential: a token saved, changed or removed is another identity
+let selfLogin: { token: string | undefined; login: Promise<string | null> } | null = null;
 
 async function ghSelfLogin(): Promise<string | null> {
-  selfLogin ??= execFileAsync("gh", ["api", "user", "--jq", ".login"], { timeout: GH_TIMEOUT_MS })
-    .then(({ stdout }) => stdout.trim() || null)
-    .catch(() => {
-      selfLogin = null; // offline now is not offline forever
-      return null;
-    });
-  return selfLogin;
+  const env = ghEnv();
+  if (selfLogin && selfLogin.token === env.GH_TOKEN) return selfLogin.login;
+  const entry = {
+    token: env.GH_TOKEN,
+    login: runGh(["api", "user", "--jq", ".login"], { timeout: GH_TIMEOUT_MS, env, use: "poll" })
+      .then((stdout) => stdout.trim() || null)
+      .catch(() => {
+        if (selfLogin === entry) selfLogin = null; // offline now is not offline forever
+        return null;
+      }),
+  };
+  selfLogin = entry;
+  return entry.login;
 }
 
-async function fetchSnapshot(cwd: string, defaultBranch: string): Promise<PrSnapshot | null> {
+/** One PR per remote and branch: sessions in two clones or folders of it share one read */
+async function prKeyOf(cwd: string, defaultBranch: string): Promise<string | null> {
   const branch = await currentBranch(cwd);
   if (!branch || isDefaultBranch(branch, defaultBranch)) return null;
-  const pr = await execFileAsync(
-    "gh",
+  const remote = await execFileAsync("git", ["config", "--get", "remote.origin.url"], { cwd })
+    .then(({ stdout }) => stdout.trim() || cwd)
+    .catch(() => cwd);
+  return `${remote}\0${branch}`;
+}
+
+async function fetchSnapshot(cwd: string): Promise<PrSnapshot | null> {
+  const run = { cwd, timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER, use: "poll" } as const;
+  const pr = await runGh(
     [
       "pr",
       "view",
       "--json",
       "number,url,state,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,reviews,comments",
     ],
-    { cwd, timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER },
+    run,
   )
-    .then(({ stdout }) => parsePrSnapshot(stdout))
+    .then(parsePrSnapshot)
     .catch(() => null); // no PR for this branch
   if (pr?.state !== "OPEN") return pr;
   // gh fills {owner}/{repo} from the cwd
-  const inline = await execFileAsync(
-    "gh",
+  const inline = await runGh(
     ["api", `repos/{owner}/{repo}/pulls/${pr.number}/comments?per_page=100`],
-    { cwd, timeout: GH_TIMEOUT_MS, maxBuffer: GH_MAX_BUFFER },
+    run,
   )
-    .then(({ stdout }) => parseInlineFeedback(stdout))
+    .then(parseInlineFeedback)
     .catch(() => []);
   pr.feedback.push(...inline);
   return pr;
@@ -93,7 +111,7 @@ function deliver(db: Database.Database, agent: PrWatchedAgent, reactions: PrReac
     );
     if (!sent || quiet) continue;
     getNotificationBus().emit({
-      type: "agent:attention",
+      type: "agent:notice",
       title: r.summary,
       body: "Sent to the agent at its next turn boundary",
       agentId: agent.id,
@@ -138,9 +156,11 @@ async function tick(only?: string): Promise<void> {
     const live = new Set(agents.map((a) => a.id));
     for (const id of watched.keys()) if (!live.has(id)) watched.delete(id);
     if (agents.length === 0 || !(await detectGhCli())) return;
+    const pace = ghPace();
+    if (!only && pace !== "normal" && (pace === "paused" || ++slowTicks % SLOW_FACTOR !== 0))
+      return;
     const now = Date.now();
-    // Two agents in one folder share one PR: one gh round per folder per tick
-    const byCwd = new Map<string, Promise<PrSnapshot | null>>();
+    const byPr = new Map<string, Promise<PrSnapshot | null>>();
     for (const agent of agents) {
       if (only && agent.id !== only) continue;
       const entry = watched.get(agent.id) ?? {
@@ -152,11 +172,9 @@ async function tick(only?: string): Promise<void> {
       };
       watched.set(agent.id, entry);
       if (entry.done || entry.state.wakes >= MAX_WAKES || now < entry.retryAt) continue;
-      let snapshot = byCwd.get(agent.cwd);
-      if (!snapshot) {
-        snapshot = fetchSnapshot(agent.cwd, agent.defaultBranch);
-        byCwd.set(agent.cwd, snapshot);
-      }
+      const key = await prKeyOf(agent.cwd, agent.defaultBranch);
+      const snapshot = key ? (byPr.get(key) ?? fetchSnapshot(agent.cwd)) : Promise.resolve(null);
+      if (key) byPr.set(key, snapshot);
       await snapshot
         .then((pr) => pollAgent(db, agent, entry, pr))
         .catch((err) => logger.warn(`[PrWatch] poll failed for ${agent.id}:`, err));
@@ -170,7 +188,7 @@ async function tick(only?: string): Promise<void> {
 
 export function startPrWatch(): void {
   if (timer) return;
-  timer = setInterval(() => void tick(), POLL_MS);
+  timer = setInterval(() => void trackTask("pr watch", tick), POLL_MS);
   timer.unref?.();
 }
 

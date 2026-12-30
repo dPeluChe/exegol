@@ -1,12 +1,20 @@
 import type { Agent, AgentCreate, AgentProvider } from "@exegol/shared";
+import { RESUME_FAILED_STEP } from "@exegol/shared";
 import { useCallback, useMemo } from "react";
 import { create } from "zustand";
 import {
   AUTO_RESUME_CONCURRENCY,
+  AUTO_RESUME_HOLD_MS,
   AUTO_RESUME_SETTLE_MS,
+  autoResumeTakes,
+  type MachineLoad,
+  machineGate,
   orderAutoResume,
+  SHELL_SETTLE_MS,
   screenRank,
+  sessionUp,
   staggered,
+  waitUntilUp,
 } from "../lib/auto-resume";
 import { queryClient } from "../lib/query-client";
 import { markSuspended } from "../lib/session-quiet";
@@ -18,6 +26,7 @@ import { useWatchStore } from "../stores/watch";
 import { type Pane, useWorkspaceStore } from "../stores/workspace";
 import { pendingStop } from "./use-delete-agent";
 import { useLatest } from "./use-latest";
+import { mcpStateOf, onMcpStatusChange } from "./use-mcp-status";
 import { useMountEffect } from "./use-mount-effect";
 import { enabledProvidersQuery, isLaunchable, useEnabledProviders } from "./use-providers";
 import { useSpawnAgent } from "./use-trpc";
@@ -122,6 +131,13 @@ export async function fetchResumableCliTypes(): Promise<Set<string>> {
 
 /** Resume (`canResume`) or re-launch `agent` as a new row that takes its place, in `paneId` or
  *  the pane that shows it. Resolves to the new row's id */
+/** "Could not start again: <the spawn's first error line>" */
+export function resumeFailedStep(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const line = (message.split("\n")[0] ?? "").replace(/^Failed to spawn agent: /, "");
+  return `${RESUME_FAILED_STEP}${line.slice(0, 160)}`;
+}
+
 export function resumeSessionInto(
   agent: ResumeSource,
   canResume: boolean,
@@ -132,6 +148,8 @@ export function resumeSessionInto(
     keepName?: string;
     /** Archive the old row instead of deleting it: its output stays readable */
     keepOld?: boolean;
+    /** Do not send the task: it already ran once */
+    skipTask?: boolean;
   } = {},
 ): Promise<string | null> {
   const run = onceAtATime(agent.id, async () => {
@@ -145,9 +163,15 @@ export function resumeSessionInto(
       branchName: agent.branchName ?? undefined,
       accessMode: agent.accessMode ?? undefined,
       name: options.keepName,
+      skipTask: options.skipTask,
       resumeSession: canResume,
       // Always the source: a re-launch (no resume) still inherits its YOLO choice
       resumeFromAgentId: agent.id,
+    }).catch((err: unknown) => {
+      // Main wrote the same on the row: the pane says why it is still ended
+      useAgentStore.getState().updateAgent(agent.id, { currentStep: resumeFailedStep(err) });
+      void queryClient.invalidateQueries({ queryKey: ["agent", agent.id] });
+      throw err;
     });
     if (!newAgent?.id) return null;
 
@@ -201,35 +225,27 @@ interface KeptSession {
 
 const KEPT_LINKS = 5;
 
-/** The next resume waits for this CLI to be up (at its prompt), at most AUTO_RESUME_SETTLE_MS */
+/** The next resume waits for this session to be up and stay so, at most AUTO_RESUME_SETTLE_MS */
 function settled(agentId: string, cliType: string): Promise<void> {
-  if (cliType === "shell") return Promise.resolve();
-  return new Promise((resolve) => {
-    const isUp = () => {
-      const a = useAgentStore.getState().agents[agentId];
-      return !a || a.status === "waiting_input" || a.status === "idle";
+  if (cliType === "shell") return new Promise((done) => setTimeout(done, SHELL_SETTLE_MS));
+  const isUp = () =>
+    sessionUp(useAgentStore.getState().agents[agentId]?.status, mcpStateOf(agentId));
+  const subscribe = (onChange: () => void) => {
+    const stopAgents = useAgentStore.subscribe(onChange);
+    const stopMcp = onMcpStatusChange(onChange);
+    return () => {
+      stopAgents();
+      stopMcp();
     };
-    if (isUp()) {
-      resolve();
-      return;
-    }
-    const done = () => {
-      clearTimeout(timer);
-      unsub();
-      resolve();
-    };
-    const timer = setTimeout(done, AUTO_RESUME_SETTLE_MS);
-    const unsub = useAgentStore.subscribe(() => {
-      if (isUp()) done();
-    });
-  });
+  };
+  return waitUntilUp(isUp, subscribe, AUTO_RESUME_HOLD_MS, AUTO_RESUME_SETTLE_MS);
 }
 
 function showKept(kept: KeptSession[]): void {
   const store = useAgentStore.getState();
   for (const k of kept) {
     store.updateAgent(k.agentId, { status: "stopped" });
-    markSuspended(k.agentId);
+    markSuspended(k.agentId, true, "kept");
   }
   if (kept.length === 0) return;
   const more = kept.length - KEPT_LINKS;
@@ -302,8 +318,14 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
   const queued = ordered.map((a) => a.id);
   markResuming(queued, true);
   const outcomes: Array<{ id: string; cliType: string; outcome: string; reason?: string }> = [];
+  const gate = machineGate(
+    () => trpcInvoke<MachineLoad>("resources.machineLoad"),
+    (ms) => new Promise<void>((done) => setTimeout(done, ms)),
+    () => performance.now(),
+  );
   await staggered(ordered, AUTO_RESUME_CONCURRENCY, async (agent) => {
-    const pane = findAgentPane(agent.id, agent.projectId);
+    // Before the pin and pane are read: either can change while the machine is busy
+    await gate.wait();
     const report = (outcome: string, reason?: string) =>
       outcomes.push({
         id: agent.id,
@@ -311,16 +333,17 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
         outcome,
         reason: reason?.slice(0, REASON_MAX),
       });
-    if (!pane && !pinned.has(agent.id)) {
+    if (!autoResumeTakes(agent.id, agent.projectId, new Set(useWatchStore.getState().watched))) {
       // Main suspends it: Resume from the sidebar, not a crash
       useAgentStore.getState().updateAgent(agent.id, { status: "stopped" });
-      markSuspended(agent.id);
+      markSuspended(agent.id, true, "no_pane");
       report("skipped", "no pane");
       return;
     }
     try {
       const canResume = resumable.has(agent.cliType);
-      const newId = await resumeSessionInto(agent, canResume, spawn, pane?.paneId);
+      // No pane id: it is looked up once the spawn returns, so only a pane still showing it is taken
+      const newId = await resumeSessionInto(agent, canResume, spawn);
       if (!newId) {
         report("skipped", "already resuming");
         return;
@@ -335,14 +358,30 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
   trpcMutate("agents.autoResumeReport", {
     outcomes,
     totalMs: Date.now() - started,
+    heldMs: gate.heldMs(),
     kept: lost.kept.length,
   }).catch(() => {});
 }
 
+/** Why a session came back empty, or did not come back when it has no pane to start again in */
+export function missedResumeToast(cliType: string, cli: string, byId: boolean, restarted = true) {
+  if (!byId)
+    return { type: "info" as const, title: `No previous ${cli} session here, started a new one` };
+  return {
+    type: "warning" as const,
+    title: `${cli} does not have this conversation${restarted ? ", started a new one" : ""}`,
+    body:
+      cliType === "claude-code"
+        ? "It deletes those not used for 30 days by default (Settings > Doctor shows your limit). It also finds only those of the same folder, and keeps none for a session with no messages"
+        : undefined,
+    durationMs: 20_000,
+  };
+}
+
 /**
- * A "continue last" with no way to check first (no history adapter) found no session and the CLI
- * exited at once: relaunch it fresh in the same pane, once (main reports it once per spawn, and
- * the relaunch carries no resume flag), keeping its name, model, YOLO and access mode
+ * A resume found no session and the CLI exited at once: relaunch it fresh in the same pane, once
+ * (main reports it once per spawn, and the relaunch carries no resume flag), keeping its name,
+ * model, YOLO and access mode
  */
 export function useRelaunchMissedResume(): void {
   const spawnAgent = useSpawnAgent();
@@ -350,23 +389,25 @@ export function useRelaunchMissedResume(): void {
   const latest = useLatest({ spawn: spawnAgent.mutateAsync, providers });
 
   useMountEffect(() =>
-    window.api.onResumeMissed(({ agentId, projectId, cliType }) => {
+    window.api.onResumeMissed(({ agentId, projectId, cliType, byId }) => {
       const agent = useAgentStore.getState().agents[agentId];
       const pane = findAgentPane(agentId, projectId)?.paneId;
-      // Closed, stopping, archived or only on the Dashboard: nobody is waiting on it
-      if (!agent || !pane) return;
+      // Closed or archived: nobody is waiting on it
+      if (!agent) return;
       const cli = latest.current.providers.find((p) => p.id === cliType)?.name ?? cliType;
+      if (!pane) {
+        if (byId) useToastStore.getState().addToast(missedResumeToast(cliType, cli, byId, false));
+        return;
+      }
       resumeSessionInto(agent, false, latest.current.spawn, pane, {
         keepName: agent.alias ?? undefined,
         keepOld: true,
+        skipTask: true,
       })
         .then(() => {
           // Still in the store: the relaunch did not happen and the failure stays on screen
           if (useAgentStore.getState().agents[agentId]) return;
-          useToastStore.getState().addToast({
-            type: "info",
-            title: `No previous ${cli} session here, started a new one`,
-          });
+          useToastStore.getState().addToast(missedResumeToast(cliType, cli, byId));
         })
         .catch(toastError(`${cli} did not start`));
     }),

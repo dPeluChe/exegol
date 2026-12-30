@@ -40,6 +40,7 @@ describe("launcherRelFor", () => {
   it("the session's folder relative to the project root", () => {
     expect(launcherRelFor("/w/corp/nexus-control", "/w/corp")).toBe("nexus-control");
     expect(launcherRelFor("/w/corp/apps/web/", "/w/corp/")).toBe("apps/web");
+    expect(launcherRelFor("c:\\Corp\\apps\\web", "C:\\corp")).toBe("apps/web");
   });
   it("nothing at the root, outside the project or without a folder", () => {
     expect(launcherRelFor("/w/corp", "/w/corp")).toBeUndefined();
@@ -65,6 +66,7 @@ describe("launcherActions", () => {
       "files",
       "git",
       "browser",
+      "views",
       "finder",
       "editor",
     ]);
@@ -72,6 +74,7 @@ describe("launcherActions", () => {
       "terminal",
       "files",
       "browser",
+      "views",
       "finder",
     ]);
   });
@@ -224,26 +227,47 @@ describe("defaultModelLabel", () => {
 });
 
 describe("sessionNameDisplay", () => {
-  const base = { session: null, localSessionId: null, cliNames: {}, localSessions: [] };
-  const past = { agentId: "a1", alias: "jade" };
+  const base = {
+    session: null,
+    localSessionId: null,
+    cliNames: {},
+    localSessions: [],
+    lastSession: null,
+  };
+  const past = { agentId: "a1", alias: "jade", cliType: "codex", taskDescription: "" };
   it("a new session takes a name", () => {
     expect(sessionNameDisplay(base)).toEqual({ input: true });
   });
-  it("a past session shows the CLI's name, else its codename", () => {
+  it("a past session shows its name in Exegol and the CLI's, else its task", () => {
     expect(sessionNameDisplay({ ...base, session: past, cliNames: { a1: "exegoldev" } })).toEqual({
       input: false,
-      name: "exegoldev",
+      name: "jade · exegoldev",
+    });
+    expect(sessionNameDisplay({ ...base, session: past, cliNames: { a1: "jade" } })).toEqual({
+      input: false,
+      name: "jade",
+    });
+    const tasked = { ...past, taskDescription: "fix the login" };
+    expect(sessionNameDisplay({ ...base, session: tasked })).toEqual({
+      input: false,
+      name: "jade · fix the login",
     });
     expect(sessionNameDisplay({ ...base, session: past })).toEqual({ input: false, name: "jade" });
   });
   it("Continue last shows the newest session here when known; a Claude session by its name", () => {
+    const lastSession = { sessionId: "s1", name: "refactor", alias: "jade", title: null };
     const localSessions = [
       { sessionId: "s1", name: "refactor", title: null },
       { sessionId: "s2", name: null, title: "fix the tests" },
+      { sessionId: "s3", name: null, alias: "jade", title: "fix the login" },
     ];
-    expect(sessionNameDisplay({ ...base, session: "last", localSessions })).toEqual({
+    expect(sessionNameDisplay({ ...base, localSessionId: "s3", localSessions })).toEqual({
       input: false,
-      name: "refactor",
+      name: "jade · fix the login",
+    });
+    expect(sessionNameDisplay({ ...base, session: "last", lastSession })).toEqual({
+      input: false,
+      name: "jade · refactor",
     });
     expect(sessionNameDisplay({ ...base, session: "last" })).toEqual({
       input: false,

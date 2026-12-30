@@ -1,5 +1,6 @@
 import type { SkillWithState } from "@exegol/shared";
 import { z } from "zod";
+import { shellPathReady } from "../../agents/shell-path";
 import { listSkillStates, setSkillEnabled } from "../../db/queries/skills";
 import { discoverSkills } from "../../skills/discovery";
 import { publicProcedure, router } from "../trpc";
@@ -10,7 +11,8 @@ export const skillsRouter = router({
    */
   list: publicProcedure
     .input(z.object({ projectId: z.string(), projectPath: z.string().nullable() }))
-    .query(({ ctx, input }): SkillWithState[] => {
+    .query(async ({ ctx, input }): Promise<SkillWithState[]> => {
+      await shellPathReady();
       const skills = discoverSkills(input.projectPath);
       const states = listSkillStates(ctx.db, input.projectId);
       const stateMap = new Map(states.map((s) => [s.skillName, s.enabled]));
@@ -46,21 +48,5 @@ export const skillsRouter = router({
       const skills = discoverSkills(input.projectPath);
       const skill = skills.find((s) => s.name === input.skillName);
       return skill?.content ?? null;
-    }),
-
-  /**
-   * Get enabled skills ready for injection into agent context.
-   */
-  getEnabledForSpawn: publicProcedure
-    .input(z.object({ projectId: z.string(), projectPath: z.string().nullable() }))
-    .query(({ ctx, input }): SkillWithState[] => {
-      const skills = discoverSkills(input.projectPath);
-      const states = listSkillStates(ctx.db, input.projectId);
-      const stateMap = new Map(states.map((s) => [s.skillName, s.enabled]));
-
-      return skills
-        .filter((s) => s.available)
-        .filter((s) => stateMap.get(s.name) ?? true)
-        .map((s) => ({ ...s, enabled: true }));
     }),
 });

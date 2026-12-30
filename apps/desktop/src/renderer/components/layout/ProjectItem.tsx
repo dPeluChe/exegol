@@ -17,12 +17,12 @@ import {
   Layers,
   LayoutGrid,
   Palette,
-  Pause,
   Pencil,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFittedMenu } from "../../hooks/use-fitted-menu";
+import type { SuspendedSession } from "../../hooks/use-suspended-sessions";
 import {
   useDeleteProject,
   useProjectIde,
@@ -40,8 +40,10 @@ import { ConfirmDialog } from "../common/ConfirmDialog";
 import { ProjectAvatar } from "../common/ProjectAvatar";
 import { AgentMiniCard, VISIBLE_STATUSES } from "./AgentMiniCard";
 import { BranchGroup } from "./BranchGroup";
-import { ProjectAppearanceDialog } from "./ProjectAppearanceDialog";
 import { ProjectLayoutsDialog } from "./ProjectLayoutsDialog";
+import { ProjectSessionCounts } from "./ProjectSessionCounts";
+import { ProjectSettingsDialog } from "./ProjectSettingsDialog";
+import { ProjectSignals } from "./ProjectSignals";
 import { TabsOverview } from "./TabsOverview";
 
 function PortBadges({ projectPath }: { projectPath: string }) {
@@ -124,6 +126,8 @@ interface ProjectItemProps {
   onToggle: () => void;
   onRename: (id: string, name: string) => void;
   agents: AgentState[];
+  /** Suspended sessions: stopped, so not among the live `agents` */
+  suspended: SuspendedSession[];
   /** Cmd+n to the project, as the Agents group shows it */
   shortcut?: string;
   /** Drag-and-drop index */
@@ -141,6 +145,7 @@ export function ProjectItem({
   onToggle,
   onRename,
   agents,
+  suspended,
   shortcut,
   index,
   onDragStart,
@@ -148,9 +153,6 @@ export function ProjectItem({
   onDrop,
 }: ProjectItemProps) {
   const live = agents.filter((a) => ["running", "spawning", "waiting_input"].includes(a.status));
-  // A suspended session still reads as running: counted apart so it is easy to spot
-  const pausedCount = live.filter((a) => a.suspended).length;
-  const runningCount = live.length - pausedCount;
 
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(project.name);
@@ -200,24 +202,7 @@ export function ProjectItem({
     setEditing(false);
   }, [editName, project.id, project.name, onRename]);
 
-  const counts = (
-    <>
-      {pausedCount > 0 && (
-        <span
-          className="flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-white/5 px-1 text-[10px] text-text-muted"
-          title={`${pausedCount} suspended session${pausedCount === 1 ? "" : "s"}`}
-        >
-          <Pause className="h-2.5 w-2.5" />
-          {pausedCount > 1 && pausedCount}
-        </span>
-      )}
-      {runningCount > 0 && (
-        <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-accent/20 px-1 text-[10px] text-accent">
-          {runningCount}
-        </span>
-      )}
-    </>
-  );
+  const counts = <ProjectSessionCounts live={live} suspended={suspended} />;
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: draggable project item
@@ -262,6 +247,7 @@ export function ProjectItem({
           {!editing && (
             <>
               <span className="min-w-0 flex-1 truncate font-medium">{project.name}</span>
+              <ProjectSignals projectId={project.id} />
               {counts}
               {shortcut && (
                 <kbd className="shrink-0 rounded border border-border px-1 font-mono text-[9px] font-normal text-text-muted">
@@ -390,7 +376,7 @@ export function ProjectItem({
       )}
       {/* Mounted only while open: one per project row kept a dialog and its hooks alive for nothing */}
       {appearanceOpen && (
-        <ProjectAppearanceDialog
+        <ProjectSettingsDialog
           project={project}
           open
           onOpenChange={setAppearanceOpen}
@@ -402,7 +388,7 @@ export function ProjectItem({
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
         title="Remove project"
-        description={`Remove "${project.name}" from Exegol? Its session history, scores and memories are deleted. Files on disk are not touched.`}
+        description={`Remove "${project.name}" from Exegol? Its session history and scores are deleted. Files on disk are not touched.`}
         confirmLabel="Remove"
         variant="destructive"
         onConfirm={() =>

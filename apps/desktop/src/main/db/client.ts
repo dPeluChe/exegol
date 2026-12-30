@@ -23,14 +23,28 @@ export async function initializeDatabase(): Promise<Database.Database> {
   db.pragma("busy_timeout = 5000");
   db.pragma("synchronous = NORMAL");
   db.pragma("foreign_keys = ON");
+  db.pragma("cache_size = -16000");
+  db.pragma("temp_store = MEMORY");
+  db.pragma("mmap_size = 67108864");
+  db.pragma("analysis_limit = 400");
 
   runMigrations(db);
 
   return db;
 }
 
+/** Refreshes the planner's statistics where they went stale; `analysis_limit` keeps it quick */
+export function optimizeDatabase(target: Database.Database): void {
+  target.pragma("optimize");
+}
+
 export function closeDatabase(): void {
   if (db) {
+    try {
+      optimizeDatabase(db);
+    } catch {
+      /* never blocks the close */
+    }
     db.close();
     db = null;
   }

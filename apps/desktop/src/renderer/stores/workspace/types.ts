@@ -9,7 +9,7 @@ import type {
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
-export type PaneType = "terminal" | "browser" | "files" | "git" | "simulator" | "empty";
+export type PaneType = "terminal" | "browser" | "files" | "git" | "views" | "simulator" | "empty";
 
 export interface Pane {
   id: string;

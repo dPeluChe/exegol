@@ -1,9 +1,17 @@
-import { type Agent, type AgentCreate, appliedModelRoles, YOLO_FLAGS } from "@exegol/shared";
+import {
+  type Agent,
+  type AgentCreate,
+  appliedModelRoles,
+  samePath,
+  YOLO_FLAGS,
+} from "@exegol/shared";
 import type Database from "libsql";
+import { COMMANDER_DIR } from "../commander/dir";
 import {
   activateAgent,
   agentPtySize,
   getAgent,
+  getProject,
   insertActivity,
   setAgentCliVersion,
   setAgentModel,
@@ -16,19 +24,26 @@ import { getScrollbackPath } from "../ipc/procedures/scrollback";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { runSetupIfNeeded } from "../lifecycle/loader";
+import { chosenClaudeServers } from "../mcp/claude-servers";
 import { installedCliVersion } from "../system/cli-versions";
 import { getPtyHost } from "../terminal/pty-host";
+import { setupAgentCwd } from "./agent-cwd-setup";
+import { noteDraftInput } from "./agent-message-queue";
 import type { OutputProcessor } from "./agent-output-processor";
-import {
-  createSpawnCallbacks,
-  dispatchAgentFileEvent,
-  type SessionMaps,
-} from "./agent-session-callbacks";
-import { buildPtyInvocation, setupAgentCwd } from "./agent-spawn-flow";
+import { createSpawnCallbacks } from "./agent-session-callbacks";
+import { dispatchAgentFileEvent } from "./agent-signals";
+import { buildPtyInvocation } from "./agent-spawn-flow";
 import { cleanupWorktree, type WorktreeRecord } from "./agent-worktree-ops";
-import { inheritClaudeTrust } from "./claude-trust";
+import { inheritClaudeTrust, trustOwnFolder } from "./claude-trust";
+import { noteEnterForName } from "./cli-name";
 import { applyLaunchModel } from "./launch-model";
-import { noteAgentInput, noteBlindResume, takeMissedResume } from "./missed-resume";
+import {
+  type BlindResume,
+  noteAgentInput,
+  noteBlindResume,
+  takeMissedResume,
+} from "./missed-resume";
+import { opencodeArgs } from "./opencode-launch";
 import { attachOutputPipeline } from "./output-pipeline";
 import { runPreflight } from "./preflight";
 import {
@@ -37,6 +52,9 @@ import {
 } from "./reattach-sidecar-agents";
 import { liveSessionIds, recoverLostSessionId } from "./recover-lost-session";
 import { getProviderRegistry } from "./registry";
+import { scrollbackTail } from "./scrollback-buffer";
+import type { SessionMaps } from "./session-maps";
+import { resolveCommand, shellPathReady } from "./shell-path";
 import { startShellPromotion } from "./shell-promotion";
 import {
   type AgentContext,
@@ -44,7 +62,6 @@ import {
   coreRust,
   DEFAULT_PTY_COLS,
   DEFAULT_PTY_ROWS,
-  resolveCommand,
 } from "./spawn-env";
 import { stripAnsi } from "./status-parser";
 
@@ -60,14 +77,19 @@ export function getAgentManager(): AgentManager {
 }
 
 const STOP_TIMEOUT_MS = 5_000;
+/** Enough of a failed resume's output to read the CLI's "no session" line */
+const RESUME_TAIL_CHARS = 4096;
 
 /** The renderer relaunches it fresh in the same pane (Re-launch keeps model, YOLO, access mode) */
-function reportMissedResume(agent: Agent): void {
-  logger.info(`[AgentManager] ${agent.cliType} had no session to continue; started a new one`);
+function reportMissedResume(agent: Agent, kind: BlindResume): void {
+  logger.info(
+    `[AgentManager] ${agent.cliType} had no session to continue (${kind}); started a new one`,
+  );
   broadcast("agent:resume-missed", {
     agentId: agent.id,
     projectId: agent.projectId,
     cliType: agent.cliType,
+    byId: kind === "id",
   });
 }
 
@@ -119,6 +141,7 @@ export class AgentManager {
     if (!cliConfig) {
       throw new Error(`No CLI configuration found for agent type: ${agent.cliType}`);
     }
+    await shellPathReady();
     // A CLI that renamed its binary (kilocode → kilo): launch whichever this machine has
     cliConfig.command = resolveCommand(cliConfig.command);
 
@@ -141,6 +164,15 @@ export class AgentManager {
         .then((v) => v && setAgentCliVersion(db, agent.id, v))
         .catch(() => {});
     }
+    if (agent.cliType === "opencode") {
+      const version = await installedCliVersion("opencode").catch(() => null);
+      cliConfig.args = opencodeArgs(cliConfig.args, version);
+      if (!cliConfig.args.includes("--standalone")) {
+        logger.warn(
+          `[Spawn] ${agent.id} opencode ${version ?? "version unknown"} without --standalone: its MCP identity may be another session's`,
+        );
+      }
+    }
     // Like YOLO, a resume or re-launch keeps the model the session was launched with
     const model = config.model ?? resumed?.model;
     const modelRoles = config.modelRoles ?? resumed?.modelRoles;
@@ -152,9 +184,7 @@ export class AgentManager {
     const applied = appliedModelRoles(agent.cliType, modelRoles, model ?? "");
     if (Object.keys(applied).length > 0) setAgentModelRoles(db, agent.id, applied);
 
-    const project = db
-      .prepare("SELECT path, name FROM projects WHERE id = ?")
-      .get(agent.projectId) as { path: string; name: string } | undefined;
+    const project = getProject(db, agent.projectId);
     if (!project) {
       throw new Error(`Project ${agent.projectId} not found`);
     }
@@ -164,6 +194,7 @@ export class AgentManager {
       command: cliConfig.command,
       projectPath: project.path,
       useWorktree: config.useWorktree,
+      worktreeRepo: config.worktreeRepo,
       coreRustLoaded: !!coreRust,
     });
     for (const w of preflight.warnings) {
@@ -176,8 +207,20 @@ export class AgentManager {
 
     runSetupIfNeeded(project.path).catch(() => {});
 
-    const cwd = setupAgentCwd(db, agent, config, project, this.worktrees, this.initialSnapshots);
-    if (agent.cliType === "claude-code") await inheritClaudeTrust(cwd, project.path);
+    const { cwd, ready } = setupAgentCwd(
+      db,
+      agent,
+      config,
+      project,
+      this.worktrees,
+      this.initialSnapshots,
+    );
+    await ready;
+    if (agent.cliType === "claude-code") {
+      // The Commander's folder is Exegol's own: its trust gate would take the first message's Enter
+      if (samePath(project.path, COMMANDER_DIR)) await trustOwnFolder(cwd);
+      else await inheritClaudeTrust(cwd, project.path);
+    }
 
     // A known session id makes the store check moot; it only guards the generic resume flag
     const knownSession = config.resumeLocalSessionId
@@ -193,8 +236,22 @@ export class AgentManager {
             liveSessionIds(db, agent.projectId, agent.cliType),
           )
         : undefined;
+    const strictServers =
+      agent.cliType === "claude-code"
+        ? await chosenClaudeServers(agent.id, project.mcpServers, [cwd, project.path])
+        : null;
     const { shell, args, env, stdinCommand, submit, enableMarker, isPlainShell, blindResume } =
-      buildPtyInvocation(db, agent, config, cwd, registry, cliConfig, project.path, last);
+      buildPtyInvocation(
+        db,
+        agent,
+        config,
+        cwd,
+        registry,
+        cliConfig,
+        project.path,
+        last,
+        strictServers,
+      );
 
     if (!isPlainShell) attachOutputPipeline(this.getSessionMaps(), agent);
 
@@ -208,19 +265,19 @@ export class AgentManager {
       (db2, agentId) => cleanupWorktree(db2, agentId, this.worktrees),
       AgentManager.MAX_SCROLLBACK_BYTES,
     );
-    if (blindResume) noteBlindResume(agent.id);
+    if (blindResume) noteBlindResume(agent.id, blindResume);
     const onExit = callbacks.onExit;
     callbacks.onExit = (exitCode: number) => {
       const missed = takeMissedResume(agent.id, {
         exitCode,
         stopRequested: this.stopRequested.has(agent.id),
         cliType: agent.cliType,
-        tail: stripAnsi(this.scrollbackBuffers.get(agent.id)?.join("").slice(-4096) ?? ""),
+        tail: stripAnsi(scrollbackTail(this.scrollbackBuffers.get(agent.id), RESUME_TAIL_CHARS)),
       });
       onExit(exitCode);
       // The session it ran (or failed to find) changed this folder's list
       forgetLocalSessions(agent.cliType, cwd);
-      if (missed) reportMissedResume(agent);
+      if (missed) reportMissedResume(agent, missed);
     };
 
     // A resume lands in its source's pane: start at that grid, not redraw from 120x30
@@ -235,7 +292,7 @@ export class AgentManager {
       { scrollbackPath, shellReadyGating: enableMarker, smallRingBuffer: isPlainShell },
     );
 
-    activateAgent(db, agent.id, pid);
+    activateAgent(db, agent.id, pid, size);
 
     if (stdinCommand) {
       if (enableMarker) {
@@ -305,6 +362,15 @@ export class AgentManager {
       try {
         const stoppedAgent = getAgent(db, agentId);
         if (stoppedAgent) {
+          // No exit will report it: every window learns of the stop (and of a suspend) here
+          broadcastAgentStatus({
+            agentId,
+            projectId: stoppedAgent.projectId,
+            status: "stopped",
+            currentStep: null,
+            cliType: stoppedAgent.cliType,
+            timestamp: Date.now(),
+          });
           insertActivity(db, {
             type: "agent_stopped",
             entityType: "agent",
@@ -320,8 +386,8 @@ export class AgentManager {
   }
 
   /** A CLI typed in a plain terminal promotes that session to the agent (shell-promotion.ts) */
-  startShellPromotion(db: Database.Database): () => void {
-    return startShellPromotion(db, this.getSessionMaps());
+  startShellPromotion(db: Database.Database, appHidden?: () => boolean): () => void {
+    return startShellPromotion(db, this.getSessionMaps(), appHidden);
   }
 
   listRunning(): string[] {
@@ -330,6 +396,10 @@ export class AgentManager {
 
   write(agentId: string, data: string): void {
     noteAgentInput(agentId, data);
+    // Shells take no messages, so their keys never hold anything
+    const cliType = this.contexts.get(agentId)?.cliType;
+    if (cliType !== "shell") noteDraftInput(agentId, data);
+    if (cliType && data.includes("\r")) noteEnterForName({ id: agentId, cliType });
     getPtyHost().write(agentId, data);
   }
 

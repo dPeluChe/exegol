@@ -5,6 +5,7 @@ import { runMigrations } from "../db/migrations";
 const ptyMock = vi.hoisted(() => ({
   writes: [] as Array<{ id: string; data: string }>,
   alive: new Set<string>(),
+  dialogs: new Set<string>(),
 }));
 
 // Only the 2s quiescence sweep reaches for the ambient db; every other path
@@ -16,18 +17,22 @@ vi.mock("../terminal/pty-host", () => ({
   getPtyHost: () => ({
     isAlive: (id: string) => ptyMock.alive.has(id),
     write: (id: string, data: string) => ptyMock.writes.push({ id, data }),
+    holdsEnter: (id: string) => ptyMock.dialogs.has(id),
   }),
 }));
 
 import { createAgentLink, listLinksFrom } from "../db/queries/agent-links";
 import { getMessageDelivery, markStaleQueuedUndeliverable } from "../db/queries/messages";
 import { noteTurnStarted, SUBMIT_CONFIRM_MS, SUBMIT_RETRIES } from "./agent-message-injection";
+import { holdReason, noteDraftInput, setAgentAwaitingApproval } from "./agent-message-queue";
+import { stopSweep } from "./agent-message-sweep";
 import {
   cancelQueuedMessage,
   checkAgentMessages,
   clearAgentLinks,
   clearAgentMessageQueue,
   deliverPendingAgentMessages,
+  failQueuedMessages,
   fireAgentLinks,
   getMessageDeliveryState,
   isEchoingInjection,
@@ -35,9 +40,10 @@ import {
   seedAgentLinkCache,
   sendAgentMessage,
   sendSystemMessage,
-  setAgentAwaitingApproval,
-  stopSweep,
 } from "./agent-messaging";
+import { HANDOFF_NOTE } from "./message-banner";
+import { MESSAGE_DEPTH_CAP } from "./message-chain";
+import { notePersonInput, pruneSessionActivity } from "./session-activity";
 
 function setupDb(): Database.Database {
   const db = new Database(":memory:");
@@ -56,13 +62,19 @@ function resetQueues(db: Database.Database, ids: string[]): void {
   // The sweep interval belongs to the PREVIOUS test's fake clock; left armed,
   // its module handle blocks the next test from ever scheduling one.
   stopSweep();
+  pruneSessionActivity(new Set());
 }
 
-function insertAgent(db: Database.Database, id: string, status: string): void {
+function insertAgent(
+  db: Database.Database,
+  id: string,
+  status: string,
+  cliType = "claude-code",
+): void {
   db.prepare(
     `INSERT INTO agents (id, project_id, cli_type, status, task_description, started_at)
-     VALUES (?, 'p1', 'claude-code', ?, 'do things', unixepoch())`,
-  ).run(id, status);
+     VALUES (?, 'p1', ?, ?, 'do things', unixepoch())`,
+  ).run(id, cliType, status);
 }
 
 function messageCount(db: Database.Database): number {
@@ -82,6 +94,34 @@ describe("sendAgentMessage", () => {
     vi.setSystemTime(new Date("2026-08-11T12:00:00Z"));
   });
 
+  it("never pastes into a plain terminal: it would run as a command", () => {
+    insertAgent(db, "a1", "running");
+    insertAgent(db, "a2", "waiting_input", "shell");
+    ptyMock.alive.add("a2");
+    expect(() => sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a2", text: "x" })).toThrow(
+      "plain terminal",
+    );
+    expect(sendSystemMessage(db, { toAgentId: "a2", source: "PR watch", text: "x" })).toBeNull();
+    expect(ptyMock.writes).toEqual([]);
+  });
+
+  it("a CLI back at its shell gets nothing it had queued, and the sender is told", () => {
+    insertAgent(db, "a1", "waiting_input");
+    insertAgent(db, "a2", "running", "codex");
+    ptyMock.alive.add("a1");
+    ptyMock.alive.add("a2");
+    const { messageId } = sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a2", text: "x" });
+
+    failQueuedMessages(db, "a2");
+    deliverPendingAgentMessages(db, "a2");
+
+    expect(ptyMock.writes.filter((w) => w.id === "a2")).toEqual([]);
+    expect(getMessageDelivery(db, messageId)?.state).toBe("undeliverable");
+    expect(ptyMock.writes.some((w) => w.id === "a1" && w.data.includes("never reached"))).toBe(
+      true,
+    );
+  });
+
   it("delivers immediately to a target at its prompt, with attribution + submit", () => {
     insertAgent(db, "a1", "running");
     insertAgent(db, "a2", "waiting_input");
@@ -99,6 +139,7 @@ describe("sendAgentMessage", () => {
     expect(written?.data).toContain('agent_send(target: "a1"');
     // The framing must authorize collaboration, not just deny authority (T168).
     expect(written?.data).toContain("pre-authorized");
+    expect(written?.data).toContain(HANDOFF_NOTE);
     expect(written?.data).toContain('from agent "claude-code');
     expect(written?.data).toContain("\x1b[200~");
     // Submit rides a separate write (a TUI can swallow a \r inside the paste).
@@ -106,6 +147,21 @@ describe("sendAgentMessage", () => {
     vi.advanceTimersByTime(600);
     expect(ptyMock.writes[1]?.data).toBe("\r");
     expect(messageCount(db)).toBe(1);
+  });
+
+  it("names the sender as its CLI does when that is not its session name", () => {
+    insertAgent(db, "a1", "running");
+    insertAgent(db, "a2", "waiting_input");
+    db.prepare(
+      "UPDATE agents SET alias = 'basalt', cli_name = 'taskyserver' WHERE id = 'a1'",
+    ).run();
+    ptyMock.alive.add("a2");
+
+    sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a2", text: "hola" });
+
+    expect(ptyMock.writes[0]?.data).toContain(
+      'from agent "basalt", named "taskyserver" in its CLI (id a1)',
+    );
   });
 
   it("queues for a busy target and delivers ONE per turn boundary", () => {
@@ -147,6 +203,7 @@ describe("sendAgentMessage", () => {
     expect(written).toContain("Exegol notice");
     expect(written).toContain("No reply expected");
     expect(written).not.toContain("agent_send");
+    expect(written).not.toContain(HANDOFF_NOTE);
     const row = db.prepare("SELECT from_agent_id FROM messages").get() as {
       from_agent_id: string | null;
     };
@@ -168,7 +225,7 @@ describe("sendAgentMessage", () => {
     expect(ptyMock.writes).toHaveLength(1);
     expect(messageCount(db)).toBe(1);
 
-    vi.advanceTimersByTime(31_000);
+    vi.advanceTimersByTime(61_000);
     const res = sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a2", text: "same" });
     expect(res.delivered).toBe(true);
     expect(res.duplicate).toBeUndefined();
@@ -272,6 +329,22 @@ describe("sendAgentMessage", () => {
 
     // Once the dialog is gone, the normal boundary delivers it.
     setAgentAwaitingApproval("a2", false);
+    deliverPendingAgentMessages(db, "a2");
+    expect(ptyMock.writes).toHaveLength(1);
+  });
+
+  it("holds anything queued while a dialog is on screen, with no hook having said so", () => {
+    insertAgent(db, "a1", "running");
+    insertAgent(db, "a2", "waiting_input");
+    ptyMock.alive.add("a2");
+    ptyMock.dialogs.add("a2");
+
+    const res = sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a2", text: "go ahead" });
+    expect(res.delivered).toBe(false);
+    deliverPendingAgentMessages(db, "a2");
+    expect(ptyMock.writes).toHaveLength(0);
+
+    ptyMock.dialogs.delete("a2");
     deliverPendingAgentMessages(db, "a2");
     expect(ptyMock.writes).toHaveLength(1);
   });
@@ -595,7 +668,7 @@ describe("delivery is idempotent and observable", () => {
 // pushed senders into splitting messages they cannot size correctly.
 describe("long messages are delivered as a pointer", () => {
   let db: Database.Database;
-  const LONG = "x".repeat(5_000);
+  const LONG = "x".repeat(5_001);
 
   beforeEach(() => {
     db = setupDb();
@@ -616,7 +689,7 @@ describe("long messages are delivered as a pointer", () => {
     const written = ptyMock.writes[0]?.data ?? "";
     expect(written).not.toContain(LONG);
     expect(written).toContain("messages_check");
-    expect(written).toContain("5000 characters");
+    expect(written).toContain("5001 characters");
     // The whole point: what reaches the terminal stays small.
     expect(written.length).toBeLessThan(1_500);
 
@@ -628,6 +701,16 @@ describe("long messages are delivered as a pointer", () => {
     // Pulling IS the read receipt, and it drains.
     expect(getMessageDeliveryState(db, res.messageId, "a1").state).toBe("consumed");
     expect(checkAgentMessages(db, "a2").messages).toHaveLength(0);
+  });
+
+  it("pastes more at once into Claude Code than into the other CLIs", () => {
+    insertAgent(db, "a3", "waiting_input", "codex");
+    ptyMock.alive.add("a3");
+    const text = "y".repeat(5_000);
+    sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a2", text });
+    sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a3", text });
+    expect(ptyMock.writes[0]?.data).toContain(text);
+    expect(ptyMock.writes[1]?.data).toContain("messages_check");
   });
 
   it("does not count a pointer as read just because a turn ended", () => {
@@ -656,16 +739,17 @@ describe("long messages are delivered as a pointer", () => {
       fromAgentId: "a1",
       toAgentId: "a2",
       text: `${LONG}-restart`,
+      inReplyTo: "asked-1",
     });
     // Simulate a main-process restart: the pointer is in the agent's scrollback
     // but our refs died with the process.
     clearAgentMessageQueue(db, "a2");
 
     const pulled = checkAgentMessages(db, "a2");
-    expect(pulled.messages.map((m) => m.messageId)).toContain(res.messageId);
-    expect(pulled.messages.find((m) => m.messageId === res.messageId)?.text).toBe(
-      `${LONG}-restart`,
-    );
+    expect(pulled.messages.find((m) => m.messageId === res.messageId)).toMatchObject({
+      text: `${LONG}-restart`,
+      inReplyTo: "asked-1",
+    });
   });
 
   it("submits with a separate carriage return after the paste", () => {
@@ -696,7 +780,7 @@ describe("submit confirmation", () => {
   const enters = () => ptyMock.writes.filter((w) => w.data === "\r").length;
 
   it("sends Enter again while no turn starts, at most SUBMIT_RETRIES times", () => {
-    noteTurnStarted("s2");
+    noteTurnStarted("s2", true);
     sendAgentMessage(db, { fromAgentId: "s1", toAgentId: "s2", text: "retry me" });
     vi.advanceTimersByTime(600);
     expect(enters()).toBe(1);
@@ -707,12 +791,38 @@ describe("submit confirmation", () => {
   });
 
   it("stops once the turn starts", () => {
-    noteTurnStarted("s2");
+    noteTurnStarted("s2", true);
     sendAgentMessage(db, { fromAgentId: "s1", toAgentId: "s2", text: "turn starts" });
     vi.advanceTimersByTime(600);
-    noteTurnStarted("s2");
+    noteTurnStarted("s2", true);
     vi.advanceTimersByTime(SUBMIT_CONFIRM_MS * 3);
     expect(enters()).toBe(1);
+  });
+
+  it("never retries on a turn start read off the screen: such a CLI reports only some", () => {
+    noteTurnStarted("s2", false);
+    sendAgentMessage(db, { fromAgentId: "s1", toAgentId: "s2", text: "no hooks" });
+    vi.advanceTimersByTime(600 + SUBMIT_CONFIRM_MS * 3);
+    expect(enters()).toBe(1);
+  });
+
+  it("sends no Enter again once the person has begun to type", () => {
+    noteTurnStarted("s2", true);
+    sendAgentMessage(db, { fromAgentId: "s1", toAgentId: "s2", text: "then they type" });
+    vi.advanceTimersByTime(600);
+    noteDraftInput("s2", "h");
+    vi.advanceTimersByTime(SUBMIT_CONFIRM_MS * 3);
+    expect(enters()).toBe(1);
+  });
+
+  it("sends no Enter again into an approval the turn raised", () => {
+    noteTurnStarted("s2", true);
+    sendAgentMessage(db, { fromAgentId: "s1", toAgentId: "s2", text: "then it asks" });
+    vi.advanceTimersByTime(600);
+    setAgentAwaitingApproval("s2", true);
+    vi.advanceTimersByTime(SUBMIT_CONFIRM_MS * 3);
+    expect(enters()).toBe(1);
+    setAgentAwaitingApproval("s2", false);
   });
 
   it("never retries for an agent that has not reported a turn start", () => {
@@ -721,5 +831,86 @@ describe("submit confirmation", () => {
     sendAgentMessage(db, { fromAgentId: "s1", toAgentId: "s3", text: "no hooks" });
     vi.advanceTimersByTime(600 + SUBMIT_CONFIRM_MS * 3);
     expect(enters()).toBe(1);
+  });
+});
+
+describe("request_id and the wake chain", () => {
+  let db: Database.Database;
+  // The repeat window is module state: each test starts past the last one's
+  let clock = Date.parse("2026-09-01T12:00:00Z");
+
+  beforeEach(() => {
+    db = setupDb();
+    ptyMock.writes.length = 0;
+    ptyMock.alive.clear();
+    resetQueues(db, ["a1", "a2"]);
+    insertAgent(db, "a1", "waiting_input");
+    insertAgent(db, "a2", "waiting_input");
+    ptyMock.alive.add("a1");
+    ptyMock.alive.add("a2");
+    vi.useFakeTimers();
+    clock += 120_000;
+    vi.setSystemTime(clock);
+  });
+
+  const send = (from: string, to: string, text: string, clientKey?: string) =>
+    sendAgentMessage(db, { fromAgentId: from, toAgentId: to, text, clientKey });
+
+  /** a1 and a2 answer each other until the chain stands at the cap */
+  function pingPong(): void {
+    for (let i = 0; i < MESSAGE_DEPTH_CAP / 2; i++) {
+      send("a1", "a2", `ping ${i}`);
+      send("a2", "a1", `pong ${i}`);
+    }
+  }
+
+  it("a retry may name the target by alias where the first send used its id; other content is refused", () => {
+    db.prepare("UPDATE agents SET alias = 'lynx' WHERE id = 'a2'").run();
+    const first = send("a1", "a2", "review please", "k-1");
+    expect(send("a1", "lynx", "review please", "k-1")).toMatchObject({
+      messageId: first.messageId,
+      duplicate: true,
+    });
+    expect(() => send("a1", "lynx", "review this instead", "k-1")).toThrow(/already used/);
+    expect(messageCount(db)).toBe(1);
+  });
+
+  it("queues the message past the cap until the person writes in the target, then the chain starts over", () => {
+    pingPong();
+    const pasted = ptyMock.writes.length;
+
+    const held = send("a1", "a2", "one more");
+
+    expect(held.delivered).toBe(false);
+    expect(ptyMock.writes).toHaveLength(pasted);
+    expect(getMessageDeliveryState(db, held.messageId, "a1")).toMatchObject({
+      state: "queued",
+      heldBy: "chain",
+    });
+
+    vi.advanceTimersByTime(1);
+    notePersonInput("a2");
+    deliverPendingAgentMessages(db, "a2");
+    expect(ptyMock.writes.at(-1)?.data).toContain("one more");
+    expect(send("a2", "a1", "answer").delivered).toBe(true);
+  });
+
+  it("never holds a slow exchange: a review loop that works between messages", () => {
+    for (let i = 0; i < MESSAGE_DEPTH_CAP * 2; i++) {
+      clock += 5 * 60_000;
+      vi.setSystemTime(clock);
+      expect(send(i % 2 ? "a2" : "a1", i % 2 ? "a1" : "a2", `round ${i}`).delivered).toBe(true);
+    }
+  });
+
+  it("lets the sender withdraw a message the chain holds", () => {
+    pingPong();
+    const held = send("a1", "a2", "never mind");
+
+    expect(cancelQueuedMessage(db, held.messageId, "a1")).toEqual({
+      cancelled: true,
+      state: "cancelled",
+    });
+    expect(holdReason("a2")).toBeNull();
   });
 });

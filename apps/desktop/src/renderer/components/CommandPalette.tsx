@@ -1,251 +1,18 @@
 import { Input } from "@exegol/ui";
 import * as Dialog from "@radix-ui/react-dialog";
-import {
-  Bot,
-  Compass,
-  Cuboid,
-  Keyboard,
-  Layout,
-  type LucideIcon,
-  MoveRight,
-  PanelLeft,
-  Plus,
-  RotateCcw,
-  Search,
-  Settings,
-  Smartphone,
-  Split,
-  Square,
-  Terminal,
-  X,
-} from "lucide-react";
+import { Cuboid, Keyboard, Search, Terminal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSimulatorAvailable } from "../hooks/use-simulator";
-import { closeActivePane, reopenClosed } from "../lib/close-target";
 import { appKeys } from "../lib/keymap";
-import { movePane, paneMoveTargets } from "../lib/move-pane";
-import { SIDEBAR_VIEW_META } from "../lib/sidebar-views";
+import { type PointerAnchor, pointerTakeover } from "../lib/pointer-takeover";
 import { runCommandInNewTab } from "../lib/spawn-shell";
-import {
-  addTabAndFocus,
-  openSimulatorForActivePane,
-  openTerminalHere,
-  splitActivePane,
-  splitActiveWithTerminal,
-} from "../lib/split-terminal";
 import { trpcInvoke } from "../lib/trpc-client";
-import { jumpToAgent, useAgentStore } from "../stores/agents";
 import { useAppStore } from "../stores/app";
-import { selectActivePaneId, selectPanes, useWorkspaceStore } from "../stores/workspace";
-
-// ─── Types ────────���─────────────────────────────────────────────────────────
-
-type CommandCategory = "navigation" | "workspace" | "agent" | "project" | "search";
-
-interface Command {
-  id: string;
-  label: string;
-  category: CommandCategory;
-  icon: LucideIcon;
-  shortcut?: string;
-  action: () => void;
-}
-
-const CATEGORY_LABELS: Record<CommandCategory, string> = {
-  navigation: "Navigation",
-  workspace: "Workspace",
-  agent: "Agents",
-  project: "Projects",
-  search: "Search Results",
-};
-
-// ─── Command Registry ───────────────────────────────────────────────────────
-
-/** "Move Pane to Tab: …" for the active pane, read when the palette opens */
-function movePaneCommands(run: (fn: () => void) => () => void): Command[] {
-  const paneId = selectActivePaneId(useWorkspaceStore.getState());
-  if (!paneId) return [];
-  return paneMoveTargets(paneId).map((target) => ({
-    id: `ws:move-pane:${target.tabId}`,
-    label: target.tabId === "new" ? "Move Pane to New Tab" : `Move Pane to Tab: ${target.label}`,
-    category: "workspace",
-    icon: MoveRight,
-    action: run(() => movePane(paneId, target.tabId)),
-  }));
-}
-
-function useCommands(close: () => void, open: boolean): Command[] {
-  const agents = useAgentStore((s) => s.agents);
-  const emptyPane = useWorkspaceStore((s) => {
-    const paneId = selectActivePaneId(s);
-    return !!paneId && selectPanes(s)[paneId]?.type === "empty";
-  });
-  const simulator = useSimulatorAvailable();
-
-  return useMemo(() => {
-    const run = (fn: () => void) => () => {
-      fn();
-      close();
-    };
-
-    const cmds: Command[] = [
-      // Navigation
-      {
-        id: "nav:projects",
-        label: "Go to Projects",
-        category: "navigation",
-        icon: Cuboid,
-        shortcut: "⌘⇧P",
-        action: run(() => useAppStore.getState().openProjects()),
-      },
-      {
-        id: "nav:settings",
-        label: "Open Settings",
-        category: "navigation",
-        icon: Settings,
-        shortcut: "⌘,",
-        action: run(() => window.api.settings.open()),
-      },
-      {
-        id: "nav:sidebar",
-        label: "Toggle Sidebar",
-        category: "navigation",
-        icon: PanelLeft,
-        shortcut: "⌘B",
-        action: run(() => useAppStore.getState().toggleSidebar()),
-      },
-      {
-        id: "nav:sidebar-next",
-        label: "Next Sidebar View",
-        category: "navigation",
-        icon: PanelLeft,
-        shortcut: "⌘⇧B",
-        action: run(() => useAppStore.getState().cycleSidebarView()),
-      },
-      ...SIDEBAR_VIEW_META.map(({ id, label, icon }) => ({
-        id: `nav:sidebar-${id}`,
-        label: `Show ${label} in Sidebar`,
-        category: "navigation" as const,
-        icon,
-        action: run(() => useAppStore.getState().openSidebarView(id)),
-      })),
-      {
-        id: "nav:welcome-tour",
-        label: "Show welcome tour",
-        category: "navigation",
-        icon: Compass,
-        action: run(() => useAppStore.getState().setWelcomeTourSeen(false)),
-      },
-
-      // Workspace
-      {
-        id: "ws:new-tab",
-        label: "New Tab",
-        category: "workspace",
-        icon: Layout,
-        shortcut: "⌘T",
-        action: run(() => addTabAndFocus()),
-      },
-      {
-        id: "ws:close-pane",
-        label: "Close Pane",
-        category: "workspace",
-        icon: X,
-        shortcut: "⌘W",
-        // Same as Cmd+W: the pane's agent is stopped and archived, not left running unseen
-        action: run(closeActivePane),
-      },
-      {
-        id: "ws:reopen-closed",
-        label: "Reopen Closed Tab",
-        category: "workspace",
-        icon: RotateCcw,
-        shortcut: "⌘⇧T",
-        action: run(() => reopenClosed()),
-      },
-      {
-        id: "ws:split-h",
-        label: "Split Horizontal",
-        category: "workspace",
-        icon: Split,
-        shortcut: "⌘D",
-        action: run(() => splitActivePane("horizontal")),
-      },
-      {
-        id: "ws:split-v",
-        label: "Split Vertical",
-        category: "workspace",
-        icon: Split,
-        shortcut: "⌘⇧D",
-        action: run(() => splitActivePane("vertical")),
-      },
-
-      {
-        id: "ws:split-terminal",
-        label: "New Terminal in Split",
-        category: "workspace",
-        icon: Terminal,
-        shortcut: "⌘Y",
-        action: run(() => void splitActiveWithTerminal()),
-      },
-      ...(emptyPane
-        ? [
-            {
-              id: "ws:terminal-here",
-              label: "Open Terminal Here",
-              category: "workspace" as const,
-              icon: Terminal,
-              action: run(() => void openTerminalHere()),
-            },
-          ]
-        : []),
-      ...(simulator
-        ? [
-            {
-              id: "ws:simulator",
-              label: emptyPane ? "Open Simulator Here" : "New Simulator in Split",
-              category: "workspace" as const,
-              icon: Smartphone,
-              action: run(openSimulatorForActivePane),
-            },
-          ]
-        : []),
-      ...(open ? movePaneCommands(run) : []),
-
-      // Agent commands
-      {
-        id: "agent:new",
-        label: "New Agent",
-        category: "agent",
-        icon: Plus,
-        shortcut: "⌘N",
-        action: run(() => window.dispatchEvent(new CustomEvent("exegol:spawn-agent"))),
-      },
-      {
-        id: "agent:stop",
-        label: "Stop Focused Agent",
-        category: "agent",
-        icon: Square,
-        shortcut: "⌘.",
-        action: run(() => useAgentStore.getState().stopFocusedAgent()),
-      },
-
-      // Dynamic: running agents
-      ...Object.values(agents)
-        .filter((a) => ["running", "waiting_input", "spawning"].includes(a.status))
-        .map((a) => ({
-          id: `agent:focus:${a.id}`,
-          label: `${a.cliType}: ${a.taskDescription || a.id}`,
-          category: "agent" as CommandCategory,
-          icon: Bot,
-          // Any project, any tab (it only looked in the active project's panes)
-          action: run(() => jumpToAgent(a.id, a.projectId)),
-        })),
-    ];
-
-    return cmds;
-  }, [agents, close, emptyPane, open, simulator]);
-}
+import {
+  CATEGORY_LABELS,
+  type Command,
+  type CommandCategory,
+  useCommands,
+} from "./command-palette-commands";
 
 // ─── Fuzzy Filter ────────��──────────────────────────────────────────────────
 
@@ -313,12 +80,21 @@ export function CommandPalette() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const pointerAnchor = useRef<PointerAnchor>(null);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
 
   const close = useCallback(() => {
     setOpen(false);
     setQuery("");
     setSelectedIndex(0);
   }, [setOpen]);
+
+  // Every way the palette closes (Esc, a command, the Cmd+K toggle) frees the pointer again
+  useEffect(() => {
+    if (open) return;
+    pointerAnchor.current = null;
+    lastPointer.current = null;
+  }, [open]);
 
   const commands = useCommands(close, open);
   const projectResults = useProjectSearch(query, close);
@@ -343,6 +119,11 @@ export function CommandPalette() {
     return groups;
   }, [filtered]);
 
+  // The keys walk the rows as shown: grouping moves a command away from its place in `filtered`
+  const shown = useMemo(() => grouped.flatMap((g) => g.items), [grouped]);
+  // Project results arrive after the query changed, so the index is kept inside what is shown now
+  const active = Math.max(0, Math.min(selectedIndex, shown.length - 1));
+
   // Reset selection when query changes
   // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally reset index when query changes
   useEffect(() => {
@@ -356,7 +137,7 @@ export function CommandPalette() {
     if (!list) return;
     const selected = list.querySelector("[data-selected=true]");
     if (selected) selected.scrollIntoView({ block: "nearest" });
-  }, [selectedIndex]);
+  }, [active]);
 
   // T96: Bang command — execute shell command when query starts with "!"
   const executeBangCommand = useCallback(
@@ -377,23 +158,26 @@ export function CommandPalette() {
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        pointerAnchor.current = lastPointer.current ?? "pending";
+      }
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setSelectedIndex((i) => Math.min(i + 1, filtered.length - 1));
+        setSelectedIndex(Math.max(0, Math.min(active + 1, shown.length - 1)));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setSelectedIndex((i) => Math.max(i - 1, 0));
+        setSelectedIndex(Math.max(active - 1, 0));
       } else if (e.key === "Enter") {
         e.preventDefault();
         // T96: Bang command — ! prefix executes as shell
         if (isBangCommand && query.length > 1) {
           executeBangCommand(query.slice(1).trim());
         } else {
-          filtered[selectedIndex]?.action();
+          shown[active]?.action();
         }
       }
     },
-    [filtered, selectedIndex, isBangCommand, query, executeBangCommand],
+    [shown, active, isBangCommand, query, executeBangCommand],
   );
 
   return (
@@ -407,9 +191,12 @@ export function CommandPalette() {
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
         <Dialog.Content
-          className="fixed left-1/2 top-[15%] z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border shadow-2xl"
+          className="fixed left-1/2 top-[15%] z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border shadow-2xl"
           style={{ background: "var(--bg-secondary)", borderColor: "var(--border)" }}
           onKeyDown={handleKeyDown}
+          onPointerMove={(e) => {
+            lastPointer.current = { x: e.screenX, y: e.screenY };
+          }}
           aria-label="Command palette"
         >
           <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
@@ -474,7 +261,7 @@ export function CommandPalette() {
                   </div>
                   {group.items.map((cmd, i) => {
                     const idx = globalIndex + i;
-                    const isSelected = idx === selectedIndex;
+                    const isSelected = idx === active;
                     const Icon = cmd.icon;
                     return (
                       <button
@@ -487,7 +274,17 @@ export function CommandPalette() {
                           background: isSelected ? "var(--bg-hover)" : "transparent",
                         }}
                         onClick={() => cmd.action()}
-                        onMouseEnter={() => setSelectedIndex(idx)}
+                        // After the keys moved the selection, only a pointer that really moved takes it back
+                        onPointerMove={(e) => {
+                          const turn = pointerTakeover(pointerAnchor.current, {
+                            x: e.screenX,
+                            y: e.screenY,
+                          });
+                          pointerAnchor.current = turn.anchor;
+                          if (turn.selects && idx !== active) setSelectedIndex(idx);
+                        }}
+                        // A row reached with Tab is the one Enter runs
+                        onFocus={() => setSelectedIndex(idx)}
                       >
                         <Icon className="h-4 w-4 shrink-0" style={{ color: "var(--text-muted)" }} />
                         <span className="flex-1 truncate">{cmd.label}</span>

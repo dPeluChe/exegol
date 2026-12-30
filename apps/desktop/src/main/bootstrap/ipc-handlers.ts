@@ -3,25 +3,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { app, clipboard, dialog, ipcMain, webContents } from "electron";
 import { getAgentManager } from "../agents/manager";
-import { isHostedWebview } from "../browser/electron-host";
+import { isHostedWebview } from "../browser/pane-registry";
 import { savePaneScreenshot } from "../browser/screenshot";
-import { broadcast } from "../lib/event-bus";
+import { sendToWindows } from "../lib/event-bus";
 import { suppressedNote } from "../lib/log-limiter";
 import { logger } from "../lib/logger";
 import { checkForUpdatesManual, installUpdate } from "../system/auto-updater";
+import { forgetPerfWindow, onPerfMessage } from "../system/perf-log";
 import {
   AGENT_ID,
   formatMountLine,
   mountLogKey,
   mountLogLimit,
+  mountLogWarns,
   parseMountStats,
   visibleLogLimit,
 } from "../terminal/mount-log";
 import { getPtyHost } from "../terminal/pty-host";
 import {
-  consumeMissedOutput,
   forgetViewer,
   hasVisibleViewer,
+  revealNeedsRepaint,
   setTerminalViewerVisible,
 } from "../terminal/pty-visibility";
 import { whenSessionReady } from "../terminal/reattach-gate";
@@ -44,6 +46,20 @@ export function registerIpcHandlers(): void {
     logger.error(`[Renderer w${event.sender.id}] ${source}: ${message}\n${stack}`);
   });
 
+  // T237: the render monitor's summary, labels and numbers only
+  const perfSenders = new Set<number>();
+  ipcMain.on("perf:report", (event, message: unknown) => {
+    const id = event.sender.id;
+    if (message === "start" && !perfSenders.has(id)) {
+      perfSenders.add(id);
+      event.sender.once("destroyed", () => {
+        perfSenders.delete(id);
+        forgetPerfWindow(id);
+      });
+    }
+    onPerfMessage(id, message);
+  });
+
   // App DevTools from the TitleBar (whichever window asked)
   ipcMain.on("app:toggle-devtools", (event) => {
     event.sender.toggleDevTools();
@@ -60,7 +76,7 @@ export function registerIpcHandlers(): void {
     requestPtyResize(agentId, cols, rows);
   });
 
-  // Repaint without telling mirrors: the jiggle is not a real size change
+  // No terminal:resized broadcast: the jiggle is not a real size change
   ipcMain.on("terminal:redraw", (_event, agentId: string) => {
     getPtyHost().redraw(agentId);
   });
@@ -89,7 +105,9 @@ export function registerIpcHandlers(): void {
     if (!mount) return;
     const suppressed = mountLogLimit.take(mountLogKey(mount), Date.now());
     if (suppressed === null) return;
-    logger.info(`${formatMountLine(mount)}${suppressedNote(suppressed)}`);
+    const line = `${formatMountLine(mount)}${suppressedNote(suppressed)}`;
+    if (mountLogWarns(mount)) logger.warn(line);
+    else logger.info(line);
   });
 
   // A mount only needs to know whether output exists: serializing it just to test length cost 25-40ms
@@ -128,7 +146,7 @@ export function registerIpcHandlers(): void {
       }
       // A view's first report comes from a mount that fetched its own snapshot:
       // repainting it again would serialize and paint the screen twice
-      if (!visible || !consumeMissedOutput(agentId) || fresh) return;
+      if (!revealNeedsRepaint(agentId, viewerId, visible, fresh)) return;
       await whenSessionReady(agentId);
       // The gate is open already: output during the wait reaches the view AND is in this
       // snapshot (taken once parsed), so the reset below repaints it instead of losing it
@@ -138,7 +156,8 @@ export function registerIpcHandlers(): void {
       // ORDERED with live output. Returning it raced: bytes arriving between the
       // gate opening and the reply landing were applied, then wiped by the
       // renderer's reset. RIS (ESC c) makes the reset part of the same stream.
-      broadcast("terminal:data", agentId, `\x1bc${snapshot.data}`, snapshot.seq);
+      // Only the window that missed output: another one showing the session has it all
+      sendToWindows([viewerId], "terminal:data", agentId, `\x1bc${snapshot.data}`, snapshot.seq);
     },
   );
 
@@ -166,9 +185,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle("updater:check", () => {
     checkForUpdatesManual();
   });
-  ipcMain.handle("updater:install", () => {
-    installUpdate();
-  });
+  ipcMain.handle("updater:install", () => installUpdate());
 
   // Window controls
   ipcMain.on("window:minimize", () => {

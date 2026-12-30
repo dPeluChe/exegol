@@ -24,24 +24,33 @@ export class AsyncLruCache<K, V> {
       this.cache.set(key, hit);
       return hit.value;
     }
-    if (hit) this.cache.delete(key);
     const pending = this.inflight.get(key);
     if (pending) return pending;
-    const promise = (async () => {
+    let promise: Promise<V> | undefined;
+    promise = (async () => {
       try {
         const value = await factory();
-        this.cache.set(key, { value, at: Date.now() });
-        if (this.cache.size > this.maxSize) {
-          const oldest = this.cache.keys().next().value;
-          if (oldest !== undefined) this.cache.delete(oldest);
+        // Invalidated while it ran: the value predates the change, so it is not kept
+        if (this.inflight.get(key) === promise) {
+          this.cache.delete(key);
+          this.cache.set(key, { value, at: Date.now() });
+          if (this.cache.size > this.maxSize) {
+            const oldest = this.cache.keys().next().value;
+            if (oldest !== undefined) this.cache.delete(oldest);
+          }
         }
         return value;
       } finally {
-        this.inflight.delete(key);
+        if (this.inflight.get(key) === promise) this.inflight.delete(key);
       }
     })();
     this.inflight.set(key, promise);
     return promise;
+  }
+
+  /** What the key last held, past its TTL too, and when: never computes or touches the order */
+  peek(key: K): { value: V; at: number } | undefined {
+    return this.cache.get(key);
   }
 
   invalidateWhere(predicate: (key: K) => boolean): void {

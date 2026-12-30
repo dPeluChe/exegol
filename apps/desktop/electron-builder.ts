@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Configuration } from "electron-builder";
+import { forgetBuiltApps } from "./scripts/forget-built-app";
 
 // One folder per version (dist/0.5.1/...) so builds don't pile up side by side
 const version = readVersion();
@@ -40,7 +41,18 @@ const config: Configuration = {
     buildResources: "src/resources/build",
   },
 
-  files: ["out/**/*", "!out/**/*.map", "package.json"],
+  files: [
+    "out/**/*",
+    "!out/**/*.map",
+    "package.json",
+    // Dev-only files of the runtime packages; LICENSE files stay
+    "!**/node_modules/**/*.{map,d.ts,d.mts,d.cts}",
+    "!**/node_modules/**/!(LICENSE*|LICENCE*|license*|licence*).md",
+    "!**/node_modules/**/{__tests__,tests,benchmarks,.github}/**",
+  ],
+
+  // No UI translations: English only (en.lproj on macOS, en-US.pak on Windows and Linux)
+  electronLanguages: ["en", "en-US"],
 
   asar: true,
   asarUnpack: [
@@ -75,14 +87,6 @@ const config: Configuration = {
       filter: ["*.node", "index.js", "index.d.ts", "package.json"],
     },
     { from: "src/resources/build/icons/icon.png", to: "tray-icon.png" },
-    // macOS menu bar: a template image is drawn from its alpha only; the app icon is an opaque square
-    { from: "src/resources/build/icons/trayTemplate.png", to: "trayTemplate.png" },
-    { from: "src/resources/build/icons/trayTemplate@2x.png", to: "trayTemplate@2x.png" },
-    // T155.6: `exegol` CLI opener script, symlinked onto PATH via the app menu
-    {
-      from: "resources/bin",
-      to: "bin",
-    },
   ],
 
   // T155.6: exegol:// deep link (packaged registration; dev uses
@@ -104,6 +108,13 @@ const config: Configuration = {
     entitlements: "src/resources/build/entitlements.mac.plist",
     entitlementsInherit: "src/resources/build/entitlements.mac.inherit.plist",
     darkModeSupport: true,
+    // Added to the shared extraResources. The menu bar takes a template image (drawn from its alpha);
+    // the `exegol` opener is a POSIX script, linked onto PATH from the app menu
+    extraResources: [
+      { from: "src/resources/build/icons/trayTemplate.png", to: "trayTemplate.png" },
+      { from: "src/resources/build/icons/trayTemplate@2x.png", to: "trayTemplate@2x.png" },
+      { from: "resources/bin", to: "bin" },
+    ],
     extendInfo: {
       NSAppleEventsUsageDescription:
         "Exegol needs automation access to open IDEs, manage terminals and, if you turn it on, pause your music while you dictate.",
@@ -150,6 +161,7 @@ const config: Configuration = {
     // Without it the binary, the .desktop file and the icon took the scoped package name
     // ("@exegoldesktop"); `exegol` itself is the CLI opener on PATH
     executableName: "exegol-desktop",
+    extraResources: [{ from: "resources/bin", to: "bin" }],
     // Every hicolor size: a 1024px icon alone showed no icon in KDE menus
     icon: resolve(iconPath, "linux"),
     target: [
@@ -172,8 +184,8 @@ const config: Configuration = {
     fpm: [
       `${resolve("src/resources/linux/com.exegol.desktop.metainfo.xml")}=/usr/share/metainfo/com.exegol.desktop.metainfo.xml`,
     ],
-    // safeStorage keeps API keys in the desktop keyring (libsecret); without it they fall back
-    depends: ["libsecret-1-0", "libnotify4", "libxss1", "libnss3"],
+    // safeStorage keeps API keys in the desktop keyring (libsecret); without it they fall back. lsof: port badges
+    depends: ["libsecret-1-0", "libnotify4", "libxss1", "libnss3", "lsof"],
   },
   rpm: {
     artifactName: RPM_NAME,
@@ -191,7 +203,13 @@ const config: Configuration = {
       "at-spi2-core",
       "(libuuid or libuuid1)",
       "libsecret",
+      "lsof",
     ],
+  },
+
+  afterAllArtifactBuild: (result) => {
+    forgetBuiltApps(result.outDir, resolve("dist"));
+    return [];
   },
 
   // ─── Auto-update publish config (GitHub Releases) ──────────────────

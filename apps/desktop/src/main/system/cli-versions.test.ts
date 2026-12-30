@@ -1,20 +1,35 @@
-import { describe, expect, it, vi } from "vitest";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({ net: { fetch: vi.fn() } }));
-vi.mock("../agents/spawn-env", () => ({ _getFullPath: () => "", commandOnPath: () => false }));
-vi.mock("../lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
+vi.mock("../agents/shell-path", async (original) => ({
+  ...(await original<typeof import("../agents/shell-path")>()),
+  // The real one starts a login shell
+  _getFullPath: () => process.env.PATH ?? "",
+}));
 
-import { parsePathHits } from "./cli-versions";
+import { readBinaryVersion } from "./cli-versions";
 
-describe("parsePathHits", () => {
-  it("splits Windows `where` CRLF output without keeping the \\r", () => {
-    expect(
-      parsePathHits("C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd\r\nC:\\tools\\codex.exe\r\n"),
-    ).toEqual(["C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd", "C:\\tools\\codex.exe"]);
+describe.skipIf(process.platform === "win32")("readBinaryVersion", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
-  it("splits `which -a` output and drops repeats", () => {
-    expect(
-      parsePathHits("/opt/homebrew/bin/codex\n/usr/local/bin/codex\n/opt/homebrew/bin/codex\n"),
-    ).toEqual(["/opt/homebrew/bin/codex", "/usr/local/bin/codex"]);
+
+  it("runs the binary directly: spaces and $() in the path are not interpreted", async () => {
+    const root = mkdtempSync(join(tmpdir(), "cli ver "));
+    dirs.push(root);
+    const dir = join(root, "sub dir $(touch injected)");
+    mkdirSync(dir);
+    const bin = join(dir, "fake $(echo injected)");
+    writeFileSync(bin, '#!/bin/sh\necho "fake-cli 1.2.3"\n');
+    chmodSync(bin, 0o755);
+
+    expect(await readBinaryVersion(bin, true)).toBe("1.2.3");
+    expect(await readBinaryVersion(join(root, "missing"), true)).toBeNull();
+    // A shell would have run the touch in the cwd
+    expect(existsSync(join(process.cwd(), "injected"))).toBe(false);
   });
 });

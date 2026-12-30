@@ -9,6 +9,7 @@
  */
 
 import type { Project, Worktree } from "@exegol/shared";
+import { isUnderPath, samePath } from "@exegol/shared";
 import type Database from "libsql";
 import { listWorktrees } from "../db/queries";
 import { slugifyBranchName } from "./spawn-env";
@@ -22,15 +23,20 @@ export function requestedBranchFor(
   return branchName?.trim() || slugifyBranchName(taskDescription);
 }
 
-/** A worktree already on that branch is reused as-is — no suffix, no new branch. */
+/** A worktree already on that branch is reused as-is — no suffix, no new branch. `repo`: only one
+ *  of that repo, since repos inside a project can share a branch name */
 export function findReusableWorktree(
   db: Database.Database,
   projectId: string,
   branchName: string,
+  repo?: string,
 ): Worktree | null {
   return (
     listWorktrees(db, projectId).find(
-      (w) => w.branchName === branchName && !removingWorktrees.has(w.path),
+      (w) =>
+        w.branchName === branchName &&
+        !removingWorktrees.has(w.path) &&
+        (!repo || w.repoPath === repo),
     ) ?? null
   );
 }
@@ -43,7 +49,7 @@ export function findWorktreeHolding(
 ): Worktree | null {
   return (
     listWorktrees(db, projectId).find(
-      (w) => (dir === w.path || dir.startsWith(`${w.path}/`)) && !removingWorktrees.has(w.path),
+      (w) => (samePath(dir, w.path) || isUnderPath(dir, w.path)) && !removingWorktrees.has(w.path),
     ) ?? null
   );
 }

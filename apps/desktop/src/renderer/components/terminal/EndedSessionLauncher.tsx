@@ -1,4 +1,4 @@
-import type { AgentProvider, AgentScoreRow, AgentStatus } from "@exegol/shared";
+import type { AgentProvider, AgentScoreRow, AgentStatus, SuspendReason } from "@exegol/shared";
 import { cn } from "@exegol/ui";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -28,6 +28,8 @@ import {
   folderLabel,
   PRIMARY_LABEL,
   statusChipText,
+  stepShown,
+  suspendedNote,
 } from "../../lib/ended-session";
 import {
   browserInPane,
@@ -48,9 +50,10 @@ import { AgentIcon, LoadingSpinner } from "../common";
 
 export type EndedAgent = EndedSource & {
   status: AgentStatus;
-  alias?: string | null;
   currentStep?: string | null;
   suspended?: boolean;
+  suspendedAt?: number | null;
+  suspendReason?: SuspendReason | null;
 };
 
 const CHIP_TONE: Partial<Record<AgentStatus, string>> = {
@@ -199,9 +202,14 @@ function LauncherBody({
         </span>
       </div>
       {/* The only readable trace of why a spawn died (verify 2026-08-12) */}
-      {agent.status !== "completed" && agent.currentStep && (
+      {agent.currentStep && stepShown(agent) && (
         <p className="max-w-md rounded border border-border/60 bg-black/20 px-2 py-1 font-mono text-[10px] leading-relaxed text-text-secondary">
           {agent.currentStep}
+        </p>
+      )}
+      {agent.suspended && (
+        <p className="text-[11px] text-text-muted">
+          {suspendedNote(agent.suspendedAt, agent.suspendReason, actions[0])}
         </p>
       )}
       {note && <p className="text-[11px] text-text-muted">{note}</p>}
@@ -297,6 +305,7 @@ function LauncherBody({
           initialCliType={switchTo.id}
           initialAccessMode={agent.accessMode ?? "write"}
           initialBranch={agent.branchName}
+          initialName={agent.alias}
           folder={
             !agent.branchName && folder && folderLabel(folder, project?.path) ? folder : undefined
           }

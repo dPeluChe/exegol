@@ -4,9 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { formatTimeAgo } from "../../../lib/format";
 import { trpcInvoke } from "../../../lib/trpc-client";
-import { useAgentStore } from "../../../stores/agents";
+import { type AgentState, useAgentStore } from "../../../stores/agents";
 
-const DELIVERY: Record<MessageDeliveryState, { label: string; tone: string }> = {
+export const DELIVERY: Record<MessageDeliveryState, { label: string; tone: string }> = {
   queued: { label: "queued", tone: "text-amber-400" },
   delivered: { label: "delivered", tone: "text-sky-400" },
   consumed: { label: "read", tone: "text-green-400" },
@@ -14,12 +14,19 @@ const DELIVERY: Record<MessageDeliveryState, { label: string; tone: string }> = 
   undeliverable: { label: "undeliverable", tone: "text-red-400" },
 };
 
+/** A message's other end; null is Exegol itself */
+export const peerName = (agents: Record<string, AgentState>, id: string | null) =>
+  id ? (agents[id]?.alias ?? agents[id]?.cliType ?? id.slice(0, 8)) : "Exegol";
+
+// Module-level: an inline select runs again on every render of each caller
+const newestLast = (rows: AgentMessage[]) => [...rows].reverse();
+
 /** Messages this agent sent or received through the Exegol MCP server, newest last */
 export function useAgentMessages(agentId: string) {
   return useQuery({
     queryKey: ["messages", "agent", agentId],
     queryFn: () => trpcInvoke<AgentMessage[]>("messages.list", { agentId, limit: 50 }),
-    select: (rows) => [...rows].reverse(),
+    select: newestLast,
     refetchInterval: 10_000,
   });
 }
@@ -33,8 +40,7 @@ export function AgentMessagesPanel({
   messages: AgentMessage[];
 }) {
   const agents = useAgentStore((s) => s.agents);
-  const nameOf = (id: string | null) =>
-    id ? (agents[id]?.alias ?? agents[id]?.cliType ?? id.slice(0, 8)) : "Exegol";
+  const nameOf = (id: string | null) => peerName(agents, id);
 
   return (
     <ul className="relative mt-2 max-h-64 space-y-1.5 overflow-y-auto border-t border-border pt-2">

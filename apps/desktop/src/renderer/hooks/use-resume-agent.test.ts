@@ -1,4 +1,4 @@
-import type { Agent, AgentProvider } from "@exegol/shared";
+import type { Agent, AgentCreate, AgentProvider } from "@exegol/shared";
 import { describe, expect, it, vi } from "vitest";
 
 let finishStop: () => void = () => {};
@@ -9,8 +9,15 @@ vi.mock("../lib/trpc-client", () => ({
   }),
 }));
 
-const { isResuming, markResuming, onceAtATime, resumableFrom, resumeHeld, resumeSessionInto } =
-  await import("./use-resume-agent");
+const {
+  isResuming,
+  markResuming,
+  missedResumeToast,
+  onceAtATime,
+  resumableFrom,
+  resumeHeld,
+  resumeSessionInto,
+} = await import("./use-resume-agent");
 const { deleteAgent } = await import("./use-delete-agent");
 
 describe("onceAtATime", () => {
@@ -48,6 +55,24 @@ describe("resumeSessionInto", () => {
     finishStop();
     await resuming;
     expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for no prompt when the task already ran in a conversation that is gone", async () => {
+    const spawn = vi.fn(async (_: AgentCreate) => ({ id: "" }) as Agent);
+    const source = { id: "gone", projectId: "P", cliType: "claude-code" as const };
+    const row = { ...source, taskDescription: "refactor X and push", branchName: null };
+    await resumeSessionInto(row, false, spawn, "pane", { skipTask: true });
+    expect(spawn.mock.calls[0]?.[0]).toMatchObject({ skipTask: true, resumeSession: false });
+  });
+});
+
+describe("missedResumeToast", () => {
+  it("says a stored conversation is gone, and why only for Claude Code", () => {
+    const claude = missedResumeToast("claude-code", "Claude Code", true);
+    expect(claude.title).toBe("Claude Code does not have this conversation, started a new one");
+    expect(claude.body).toContain("30 days");
+    expect(missedResumeToast("codex", "Codex", true).body).toBeUndefined();
+    expect(missedResumeToast("devin", "Devin", false).title).toContain("No previous Devin session");
   });
 });
 

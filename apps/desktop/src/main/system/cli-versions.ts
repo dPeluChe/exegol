@@ -1,4 +1,3 @@
-import { exec } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import {
@@ -8,14 +7,27 @@ import {
   isNewerVersion,
 } from "@exegol/shared";
 import { net } from "electron";
-import { cliSetupFor, latestSourceOf, providerBinaries } from "../agents/cli-catalog";
+import {
+  cliSetupFor,
+  type LatestSource,
+  latestUrl,
+  latestVersionOf,
+  providerBinaries,
+} from "../agents/cli-catalog";
 import {
   classifyInstall,
+  latestSourceFor,
   uninstallCommandFor,
   updateCommandFor,
 } from "../agents/cli-install-method";
 import { getProviderRegistry } from "../agents/registry";
-import { _getFullPath, commandOnPath } from "../agents/spawn-env";
+import {
+  _getFullPath,
+  commandOnPath,
+  execCli,
+  findAllOnPath,
+  shellPathReady,
+} from "../agents/shell-path";
 import { logger } from "../lib/logger";
 
 const shellEnv = () => ({ ...process.env, PATH: _getFullPath() });
@@ -41,73 +53,49 @@ export async function readBinaryVersion(binPath: string, fresh = false): Promise
   return version;
 }
 
-function runVersion(binPath: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    exec(`"${binPath}" --version`, { env: shellEnv(), timeout: 3_000 }, (err, stdout) => {
-      if (err) return resolve(null);
-      const m = stdout.trim().match(/\d+\.\d+[.\w-]*/);
-      resolve(m ? m[0] : null);
-    });
-  });
-}
-
-/** `where` ends lines with CRLF: a kept \r breaks stat and realpath */
-export const parsePathHits = (stdout: string): string[] => [
-  ...new Set(
-    stdout
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean),
-  ),
-];
-
-/** All PATH hits for a command (`which -a` / `where` both list every match). */
-export function findAllOnPath(command: string): Promise<string[]> {
-  const cmd = process.platform === "win32" ? `where "${command}"` : `which -a "${command}"`;
-  return new Promise((resolve) =>
-    exec(cmd, { env: shellEnv(), timeout: 3_000 }, (err, stdout) =>
-      resolve(err ? [] : parsePathHits(stdout)),
-    ),
-  );
+async function runVersion(binPath: string): Promise<string | null> {
+  try {
+    const opts = { env: shellEnv(), timeout: 3_000, windowsHide: true };
+    const { stdout } = await execCli(binPath, ["--version"], opts);
+    return stdout.match(/\d+\.\d+[.\w-]*/)?.[0] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 const LATEST_TTL_MS = 6 * 60 * 60 * 1000;
 const latestCache = new Map<string, { at: number; version: string | null }>();
 
-async function fetchLatest(cliType: string): Promise<string | null> {
-  const source = latestSourceOf(cliType);
+async function fetchLatest(
+  cliType: string,
+  source: LatestSource | undefined,
+): Promise<string | null> {
   if (!source) return null;
-  const hit = latestCache.get(cliType);
+  const key = latestUrl(source);
+  const hit = latestCache.get(key);
   if (hit && Date.now() - hit.at < LATEST_TTL_MS) return hit.version;
   let version: string | null = null;
   try {
-    const url =
-      "npm" in source
-        ? `https://registry.npmjs.org/${source.npm}/latest`
-        : `https://pypi.org/pypi/${source.pypi}/json`;
-    const res = await net.fetch(url, { signal: AbortSignal.timeout(5_000) });
-    if (res.ok) {
-      const body = (await res.json()) as { version?: string; info?: { version?: string } };
-      version = ("npm" in source ? body.version : body.info?.version) ?? null;
-    }
+    const res = await net.fetch(key, { signal: AbortSignal.timeout(5_000) });
+    if (res.ok) version = latestVersionOf(source, await res.json());
   } catch (err) {
     // Offline or blocked: no "update available" until the next try
     logger.info(
       `[CliVersions] Latest ${cliType} unavailable: ${err instanceof Error ? err.message : err}`,
     );
   }
-  latestCache.set(cliType, { at: Date.now(), version });
+  latestCache.set(key, { at: Date.now(), version });
   return version;
 }
 
-/** Providers whose binary is on PATH: the same stat-per-dir check spawn uses, so the launcher and
- *  a launch never disagree, and cheap enough to run on every listing (no process, no cache) */
-export function installedProviderIds(): Set<string> {
+/** Providers whose binary is on PATH: the same check spawn uses, so the launcher and a launch
+ *  never disagree */
+export function installedProviderIds(): ReadonlySet<string> {
+  const providers = getProviderRegistry()
+    .list()
+    .filter((p) => p.id !== "shell");
   return new Set(
-    getProviderRegistry()
-      .list()
-      .filter((p) => p.id !== "shell" && providerBinaries(p.command).some(commandOnPath))
-      .map((p) => p.id),
+    providers.filter((p) => providerBinaries(p.command).some(commandOnPath)).map((p) => p.id),
   );
 }
 
@@ -121,7 +109,7 @@ export async function cliInstalls(cliType: string, fresh = false): Promise<CliIn
   const seen = new Set<string>();
   const copies: { path: string; real: string }[] = [];
   for (const cmd of providerBinaries(provider.command)) {
-    for (const path of await findAllOnPath(cmd)) {
+    for (const path of findAllOnPath(cmd)) {
       let real = path;
       try {
         real = realpathSync(path);
@@ -149,6 +137,7 @@ export async function cliInstalls(cliType: string, fresh = false): Promise<CliIn
 
 /** The copies of every installed built-in CLI (Settings > CLIs, the launcher badge) */
 export async function allCliInstalls(): Promise<CliInstallInfo[]> {
+  await shellPathReady();
   const ids = [...installedProviderIds()].filter((id) => getProviderRegistry().get(id)?.isBuiltin);
   const infos = await Promise.all(
     ids.map(async (cliType) => ({ cliType, copies: await cliInstalls(cliType) })),
@@ -169,7 +158,7 @@ export async function runningCliBinary(
   const provider = getProviderRegistry().get(cliType);
   if (!provider || cliType === "shell") return null;
   for (const cmd of providerBinaries(provider.command)) {
-    for (const path of await findAllOnPath(cmd)) {
+    for (const path of findAllOnPath(cmd)) {
       let changedAtMs: number;
       try {
         changedAtMs = statSync(realpathSync(path)).ctimeMs;
@@ -200,10 +189,8 @@ async function installedCli(cliType: string) {
 export async function cliUpdateStatus(cliTypes: string[]): Promise<CliUpdateStatus[]> {
   return Promise.all(
     [...new Set(cliTypes)].map(async (cliType) => {
-      const [{ version: installed, installedAt, copy }, latest] = await Promise.all([
-        installedCli(cliType),
-        fetchLatest(cliType),
-      ]);
+      const { version: installed, installedAt, copy } = await installedCli(cliType);
+      const latest = await fetchLatest(cliType, latestSourceFor(cliType, copy));
       const update = copy
         ? updateCommandFor(cliType, copy)
         : { command: cliSetupFor(cliType)?.update ?? null, note: null };

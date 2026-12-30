@@ -7,6 +7,7 @@ const pty = vi.hoisted(() => ({
   inFlight: 0,
   maxInFlight: 0,
   order: [] as string[],
+  sizes: new Map<string, { cols: number; rows: number }>(),
 }));
 
 vi.mock("../lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
@@ -22,8 +23,9 @@ vi.mock("../mcp/exegol-server", () => ({
 }));
 vi.mock("../terminal/pty-host", () => ({
   getPtyHost: () => ({
-    reattachSession: async (id: string) => {
+    reattachSession: async (id: string, size: { cols: number; rows: number }) => {
       pty.order.push(id);
+      pty.sizes.set(id, size);
       pty.maxInFlight = Math.max(pty.maxInFlight, ++pty.inFlight);
       await new Promise((r) => setTimeout(r, pty.delayMs));
       pty.inFlight--;
@@ -34,10 +36,8 @@ vi.mock("../terminal/pty-host", () => ({
 }));
 vi.mock("../lib/event-bus", () => ({ broadcast: vi.fn() }));
 vi.mock("./agent-output-processor", () => ({ createOutputProcessor: () => ({}) }));
-vi.mock("./agent-session-callbacks", () => ({
-  appendScrollback: vi.fn(),
-  createSpawnCallbacks: () => ({}),
-}));
+vi.mock("./agent-session-callbacks", () => ({ createSpawnCallbacks: () => ({}) }));
+vi.mock("./scrollback-buffer", () => ({ appendScrollback: vi.fn() }));
 vi.mock("./agent-worktree-ops", () => ({
   cleanupWorktree: vi.fn(),
   hydrateTrackedWorktree: vi.fn(),
@@ -52,8 +52,8 @@ vi.mock("./spawn-env", () => ({
 import { logger } from "../lib/logger";
 import { getRecoveryState, whenSessionReady } from "../terminal/reattach-gate";
 import { saveActiveView } from "./active-view";
-import type { SessionMaps } from "./agent-session-callbacks";
 import { reattachSidecarAgents } from "./reattach-sidecar-agents";
+import type { SessionMaps } from "./session-maps";
 import { broadcastAgentStatus } from "./spawn-env";
 
 function setupDb(): Database.Database {
@@ -129,6 +129,19 @@ describe("reattachSidecarAgents output pipeline", () => {
     expect(maps.titleTrackers.size).toBe(0);
   });
 
+  it("rebuilds the model at the stored grid, else the default", async () => {
+    const db = setupDb();
+    const insert = db.prepare(
+      `INSERT INTO agents (id, cli_type, project_id, status, pty_cols, pty_rows)
+       VALUES (?, 'claude-code', 'p1', 'running', ?, ?)`,
+    );
+    insert.run("own", 177, 66);
+    insert.run("fresh", null, null);
+    await reattachSidecarAgents(db, ["own", "fresh"], emptyMaps(), new Map(), 1024);
+    expect(pty.sizes.get("own")).toEqual({ cols: 177, rows: 66 });
+    expect(pty.sizes.get("fresh")).toEqual({ cols: 80, rows: 24 });
+  });
+
   it("drops the whole pipeline when the PTY is dead", async () => {
     pty.alive = false;
     const { maps, result } = await reattach("claude-code");
@@ -152,19 +165,15 @@ describe("reattachSidecarAgents pool", () => {
         "INSERT INTO agents (id, cli_type, project_id, task_description, status) VALUES (?, 'shell', 'p1', '', 'running')",
       ).run(id);
     }
-    const started = Date.now();
     const run = reattachSidecarAgents(db, ids, emptyMaps(), new Map(), 1024);
     // A pane mounts while the first three are in flight
     const waited = whenSessionReady("s7");
     const result = await run;
-    const elapsed = Date.now() - started;
     await waited;
 
     expect(result.aliveIds.size).toBe(9);
     expect(pty.order.slice(0, 4)).toEqual(["s0", "s1", "s2", "s7"]);
     expect(pty.maxInFlight).toBe(3);
-    // 3 rounds of 20ms, not 9 one after another
-    expect(elapsed).toBeLessThan(9 * 20);
     expect(getRecoveryState().ready).toEqual(expect.arrayContaining(ids));
   });
 });

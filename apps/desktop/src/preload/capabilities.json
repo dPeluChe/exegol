@@ -1,5 +1,6 @@
 {
   "trpc": {
+    "repoCommands": ["review", "approve"],
     "projects": [
       "browserPermissions",
       "create",
@@ -14,6 +15,7 @@
       "list",
       "listAllWorktrees",
       "listWorktrees",
+      "mcpServers",
       "open",
       "openFolder",
       "openInIde",
@@ -21,16 +23,23 @@
       "reorder",
       "setAppearance",
       "setBrowserHosts",
-      "setGroup"
+      "setGroup",
+      "setMcpServers",
+      "setWorktreeCopy",
+      "shapes"
     ],
     "agents": [
       "answerDialog",
       "archive",
       "archiveEnded",
       "cancelParallelRun",
+      "chatOlder",
+      "chatTurns",
       "continueInShell",
       "defaultModel",
       "delete",
+      "deskFacts",
+      "doneSince",
       "followUps",
       "get",
       "getParallelRun",
@@ -44,6 +53,8 @@
       "listParallelRuns",
       "listProviders",
       "listResumable",
+      "listSuspended",
+      "mainSessions",
       "mcpStatus",
       "preflight",
       "previewSpawn",
@@ -56,11 +67,16 @@
       "removeFollowUp",
       "resetProviderArgs",
       "screenDialog",
+      "screenGate",
+      "inheritAlias",
+      "needsUser",
       "sessionFolder",
       "sessionNames",
       "setActiveView",
       "setAlias",
       "setIdleExempt",
+      "idleRestartSuspend",
+      "setMain",
       "setMuted",
       "spawn",
       "spawnParallel",
@@ -86,13 +102,12 @@
       "updateModelCatalog"
     ],
     "tokenUsage": [
-      "agentCosts",
-      "dailyTrend",
-      "history",
-      "modelBreakdown",
+      "limits",
       "pipelineRunCost",
       "scan",
-      "summary"
+      "setLimit",
+      "summary",
+      "usage"
     ],
     "resources": [
       "devServers",
@@ -105,6 +120,9 @@
       "refreshProjectDetect",
       "runPins",
       "setPreferredPort",
+      "sessionProcesses",
+      "backgroundWork",
+      "machineLoad",
       "sidecarMemory",
       "system",
       "toggleRunPin"
@@ -158,6 +176,7 @@
     ],
     "diff": [
       "branch",
+      "branchDiff",
       "commit",
       "createPullRequest",
       "gitState",
@@ -218,7 +237,6 @@
     ],
     "skills": [
       "getContent",
-      "getEnabledForSpawn",
       "list",
       "toggle"
     ],
@@ -235,20 +253,29 @@
       "connect",
       "disconnect",
       "exegolActivity",
+      "exegolSessions",
       "exegolStatus",
       "getConfigs",
       "listServers",
       "listTools",
       "saveConfigs"
     ],
-    "memory": [
-      "create",
-      "delete",
-      "extract",
-      "getContext",
+    "inbox": [
+      "capture",
+      "close",
+      "forward",
+      "get",
+      "issueDraft",
+      "keepOpen",
+      "lastTurn",
       "list",
-      "search",
-      "updateRelevance"
+      "open",
+      "reopen",
+      "reply",
+      "sendAsIssue",
+      "sendToSession",
+      "setSession",
+      "startSession"
     ],
     "messages": [
       "conversation",
@@ -278,6 +305,9 @@
       "rebuild"
     ],
     "github": [
+      "overview",
+      "taskPrompt",
+      "sendTask",
       "listIssues",
       "updateIssueLabels",
       "updateIssueState"
@@ -292,14 +322,6 @@
       "fuzzyFind",
       "grep",
       "projectSearch"
-    ],
-    "knowledge": [
-      "get",
-      "importMemoryBridgeAsSeed",
-      "initialize",
-      "refreshDigest",
-      "saveBrief",
-      "syncMemoryBridge"
     ],
     "doctor": [
       "run",
@@ -336,7 +358,7 @@
     "history": [
       "list",
       "finalOutput",
-      "hasLocalSession",
+      "lastLocal",
       "resumableLocal"
     ],
     "models": [
@@ -345,9 +367,11 @@
       "delete",
       "download",
       "list",
-      "setDefault"
+      "setDefault",
+      "voices"
     ],
     "storage": [
+      "cleanWorktrees",
       "clearBrowserCache",
       "clearOldLogs",
       "clearRecordings",
@@ -355,11 +379,13 @@
       "openFolder",
       "openOther",
       "report",
+      "worktreeCleanup",
       "worktreeSizes"
     ],
     "sidecar": [
       "health",
       "restart",
+      "restartImpact",
       "retry"
     ],
     "dictation": [
@@ -393,6 +419,52 @@
       "swipe",
       "tap",
       "type"
+    ],
+    "colabs": [
+      "addMember",
+      "create",
+      "delete",
+      "list",
+      "removeMember",
+      "setMain",
+      "setNotify",
+      "setRole",
+      "update"
+    ],
+    "commander": [
+      "history",
+      "markRead",
+      "prepare",
+      "rateVoice",
+      "removeVoiceFeedback",
+      "setAutonomy",
+      "setFeed",
+      "setVoice",
+      "state",
+      "unread",
+      "voice",
+      "voiceFeedback",
+      "voiceFeedbackList"
+    ],
+    "notes": [
+      "delete",
+      "list",
+      "openFolder",
+      "restore",
+      "retire",
+      "save"
+    ],
+    "views": [
+      "clear",
+      "copyImage",
+      "file",
+      "recapture",
+      "resume",
+      "servers",
+      "start",
+      "state",
+      "stop",
+      "thumb"
     ]
   },
   "ipc": [
@@ -404,6 +476,7 @@
     "terminal:save-clipboard-image",
     "terminal:get-size",
     "log:renderer-error",
+    "perf:report",
     "terminal:redraw",
     "terminal:clear",
     "terminal:gpu-repainted",
@@ -420,13 +493,31 @@
     "menu:focus-location",
     "menu:open-dashboard",
     "menu:report-bug",
+    "menu:restart-terminals",
     "pane-switcher:key",
     "agent:status-changed",
     "agent:follow-ups",
     "agent:pr-watch",
+    "agent:stuck-turn",
+    "agent:resource-alert",
+    "agent:activity",
+    "agent:message-held",
+    "agent:renamed",
+    "inbox:changed",
+    "notes:changed",
+    "views:changed",
+    "projects:changed",
+    "repo:commands-review",
+    "commander:restart-session",
+    "agent:cli-idle-restart",
+    "commander:alert",
+    "commander:open",
+    "commander:unread",
+    "agent:chat-updated",
     "agent:resume-missed",
     "agent:cli-self-updated",
     "agent:idle-suspended",
+    "storage:worktrees-heavy",
     "agent:sessions-lost",
     "recovery:progress",
     "window:focus-changed",
@@ -439,6 +530,7 @@
     "window:close",
     "notification:navigate",
     "deeplink:open-path",
+    "deeplink:capture",
     "updater:check",
     "updater:install",
     "updater:status",
@@ -452,6 +544,14 @@
     "floating:self-devtools",
     "floating:page",
     "floating:closed",
+    "genui:get",
+    "genui:waiting",
+    "genui:answer",
+    "genui:focus",
+    "genui:fit",
+    "genui:changed",
+    "genui:needs-you",
+    "genui:focus-session",
     "settings:open",
     "settings:self-close",
     "settings:show-dashboard",
@@ -466,6 +566,7 @@
     "browser:agent-state",
     "browser:open-request",
     "browser:open-result",
+    "browser:close-request",
     "browser:page-dialog",
     "browser:page-dialog-closed",
     "browser:page-dialog-answer",
@@ -478,6 +579,7 @@
     "files-preview:link",
     "agent:turn-changes",
     "models:progress",
+    "tokenUsage:updated",
     "dictation:audio",
     "dictation:mark-browser",
     "dictation:insert-browser",
@@ -486,6 +588,11 @@
     "dictation:engine",
     "dictation:key",
     "dictation:done",
+    "speech:speak",
+    "speech:stop",
+    "speech:reading",
+    "speech:audio",
+    "speech:end",
     "sidecar:health",
     "simulator:stream-start",
     "simulator:stream-visible",

@@ -1,9 +1,8 @@
 /**
  * T145 — Writes the "exegol" entry into a spawned agent's `.mcp.json`
  * (the widely-adopted MCP client config convention — Claude Code, Cursor,
- * Windsurf all discover it in the CWD). Upserts only the "exegol" key,
- * exactly like T140's managed-block pattern: never touches other servers
- * the user has configured.
+ * Windsurf all discover it in the CWD). Upserts only the "exegol" key:
+ * never touches other servers the user has configured.
  */
 
 import {
@@ -16,10 +15,12 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { EXEGOL_HOME, OWNS_USER_CONFIG } from "../lib/data-dir";
 import { excludeFromGit } from "../lib/git-exclude";
 import { logger } from "../lib/logger";
 import { nodeLaunch } from "../system/node-launch";
 import {
+  CODEX_ENV_VARS,
   removeTokenFile,
   SESSION_TOKEN_ENV,
   TOKEN_PATH_ENV,
@@ -28,9 +29,9 @@ import {
 } from "./exegol-mcp-token-file";
 import type { ExegolAccessMode } from "./exegol-protocol";
 
-const EXEGOL_SERVER_KEY = "exegol";
+export const EXEGOL_SERVER_KEY = "exegol";
 
-export const MCP_CONFIG_DIR = join(homedir(), ".exegol", "mcp");
+export const MCP_CONFIG_DIR = join(EXEGOL_HOME, "mcp");
 
 /**
  * T166: per-AGENT MCP config, outside the repo (~/.exegol/mcp/<agentId>.json).
@@ -44,12 +45,15 @@ export function writePerAgentMcpConfig(
   shimPath: string,
   token: string,
   accessMode: ExegolAccessMode,
+  /** The person's own servers a strict session keeps (their definitions, as configured) */
+  others: Record<string, unknown> = {},
 ): string | null {
   try {
     mkdirSync(MCP_CONFIG_DIR, { recursive: true, mode: 0o700 });
     const path = join(MCP_CONFIG_DIR, `${agentId}.json`);
     const body: McpJsonFile = {
       mcpServers: {
+        ...others,
         [EXEGOL_SERVER_KEY]: {
           ...nodeLaunch(shimPath),
           env: {
@@ -107,14 +111,15 @@ export function readsExegolMcpConfig(cliType: string): boolean {
 }
 
 /** Bundled bins sit beside this file in prod and under mcp/ in dev builds. */
-function resolveBundledBin(fileName: string): string | null {
+export function resolveBundledBin(fileName: string): string | null {
   const primary = join(__dirname, fileName);
   if (existsSync(primary)) return primary;
   const nested = join(__dirname, "mcp", fileName);
   return existsSync(nested) ? nested : null;
 }
 
-const SHIM_BIN = "exegol-mcp-shim-bin.js";
+export const SHIM_BIN = "exegol-mcp-shim-bin.js";
+export const CLAIM_GUARD_BIN = "exegol-claim-guard-bin.js";
 
 export function resolveMcpShimPath(): string {
   return resolveBundledBin(SHIM_BIN) ?? join(__dirname, "mcp", SHIM_BIN);
@@ -123,7 +128,7 @@ export function resolveMcpShimPath(): string {
 /** T175: the PreToolUse claim guard. Null when the bundle is missing, which
  *  means no enforcement rather than a broken hook command in the settings file. */
 export function resolveClaimGuardPath(): string | null {
-  return resolveBundledBin("exegol-claim-guard-bin.js");
+  return resolveBundledBin(CLAIM_GUARD_BIN);
 }
 
 interface McpJsonFile {
@@ -150,7 +155,7 @@ const CODEX_MARK_END = "# <<< exegol managed <<<";
 /**
  * codex reads only the GLOBAL `~/.codex/config.toml` — so the entry is static
  * and carries NO token: each codex agent's shim (spawned as codex's child)
- * inherits EXEGOL_MCP_TOKEN from the env Exegol set at spawn. Managed-marker
+ * gets EXEGOL_MCP_TOKEN from the env Exegol set at spawn, through `env_vars`. Managed-marker
  * block, idempotent, never touches the rest of the user's config.
  */
 function ensureCodexGlobalConfig(shimPath: string): void {
@@ -163,6 +168,7 @@ function ensureCodexGlobalConfig(shimPath: string): void {
     `command = ${JSON.stringify(command)}`,
     `args = [${args.map((a) => JSON.stringify(a)).join(", ")}]`,
     `env = { "ELECTRON_RUN_AS_NODE" = "1" }`,
+    `env_vars = ${CODEX_ENV_VARS}`,
     CODEX_MARK_END,
   ].join("\n");
   const existing = existsSync(configPath) ? readFileSync(configPath, "utf-8") : "";
@@ -294,7 +300,7 @@ export function writeAgentMcpConfigFor(
     const flavor = flavorForCli(cliType);
     // codex launches MCP servers with a SANITIZED env (verified live 2026-08-12):
     // it ignores .mcp.json, but the shim reads it from its cwd as a fallback.
-    if (flavor === "codex-global") ensureCodexGlobalConfig(shimPath);
+    if (flavor === "codex-global" && OWNS_USER_CONFIG) ensureCodexGlobalConfig(shimPath);
     const config = PROJECT_CONFIGS[flavor === "codex-global" ? "mcp-json" : flavor];
     const outcome = writeProjectMcpConfig(config, cwd, shimPath, token, accessMode);
     if (outcome === "created") excludeFromGit(cwd, config.relPath);

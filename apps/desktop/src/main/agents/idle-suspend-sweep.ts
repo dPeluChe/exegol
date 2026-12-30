@@ -1,15 +1,23 @@
 import { userInfo } from "node:os";
 import { type AgentStatus, LIVE_STATUSES } from "@exegol/shared";
 import type Database from "libsql";
-import { deleteShellRow, setAgentLastActivity, setAgentSuspended } from "../db/queries/agents";
+import {
+  deleteShellRow,
+  liveIn,
+  setAgentLastActivity,
+  setAgentSuspended,
+} from "../db/queries/agents";
 import { getAppSettings } from "../db/queries/settings";
 import { runNative } from "../lib/concurrency";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import { listTcpListeners } from "../system/ports";
 import { type ProcRow, readProcessTable } from "../system/shell-clis";
 import { getPtyHost } from "../terminal/pty-host";
-import { isAgentAwaitingApproval, msSinceAgentOutput } from "./agent-messaging";
+import { hasUnsentText, isAgentAwaitingApproval } from "./agent-message-queue";
+import { msSinceAgentOutput } from "./agent-message-sweep";
 import { keepWorktreeOnExit } from "./agent-worktree-ops";
 import { idleExempt, idleExemptReported } from "./idle-exempt";
 import {
@@ -24,7 +32,12 @@ import {
 } from "./idle-suspend";
 import { getAgentManager } from "./manager";
 import { getProviderRegistry } from "./registry";
-import { lastInputOf, pruneSessionActivity, setActivityPersister } from "./session-activity";
+import {
+  lastInputOf,
+  lastPersonInputOf,
+  pruneSessionActivity,
+  setActivityPersister,
+} from "./session-activity";
 import { broadcastShellClosed, coreRust } from "./spawn-env";
 
 const SWEEP_MS = 10 * 60_000;
@@ -33,12 +46,16 @@ const skipLogged = new Map<string, string>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let busy = false;
 
-type LiveRow = IdleSession & {
+export type LiveRow = IdleSession & {
   projectId: string;
   projectName: string;
   alias: string | null;
   pid: number | null;
   worktreePath: string | null;
+  cliVersion: string | null;
+  projectPath: string;
+  /** A CLI session id or resume command: a resume continues this conversation */
+  hasSessionHandle: boolean;
 };
 
 type Row = Record<string, unknown> & {
@@ -48,20 +65,20 @@ type Row = Record<string, unknown> & {
   started_at: number;
 };
 
-function liveSessions(db: Database.Database): LiveRow[] {
-  const statuses = [...LIVE_STATUSES];
+export function liveSessions(db: Database.Database, id?: string): LiveRow[] {
   const rows = db
     .prepare(
       `SELECT a.id, a.project_id, p.name AS project_name, a.alias, a.cli_type, a.status, a.pid,
               a.started_at, a.status_changed_at, a.last_activity_at, a.pr_watch,
-              a.launched_in_shell, a.parallel_run_id,
+              a.launched_in_shell, a.parallel_run_id, a.cli_version, p.path AS project_path,
+              (a.claude_session_id IS NOT NULL OR a.resume_command IS NOT NULL) AS has_handle,
               COALESCE((SELECT path FROM worktrees WHERE id = a.worktree_id),
                        (SELECT path FROM worktrees WHERE agent_id = a.id LIMIT 1)) AS worktree_path
        FROM agents a JOIN projects p ON p.id = a.project_id
        WHERE a.archived_at IS NULL AND a.suspended_at IS NULL
-         AND a.status IN (${statuses.map(() => "?").join(",")})`,
+         AND a.status IN (${liveIn()})${id ? " AND a.id = ?" : ""}`,
     )
-    .all(...statuses) as Row[];
+    .all(...LIVE_STATUSES, ...(id ? [id] : [])) as Row[];
   const manager = getAgentManager();
   return rows.map((r) => ({
     id: r.id,
@@ -78,18 +95,23 @@ function liveSessions(db: Database.Database): LiveRow[] {
     launchedInShell: r.launched_in_shell === 1,
     driven: r.parallel_run_id != null || manager.hasCompletionCallback(r.id),
     worktreePath: (r.worktree_path as string | null) ?? null,
+    cliVersion: (r.cli_version as string | null) ?? null,
+    projectPath: r.project_path as string,
+    hasSessionHandle: r.has_handle === 1,
   }));
 }
 
-function freshContext(days: number): IdleContext {
+export function freshContext(hours: number): IdleContext {
   const now = Date.now();
   const host = getPtyHost();
   return {
     now,
-    days,
+    hours,
     exempt: idleExempt(),
     awaitingApproval: isAgentAwaitingApproval,
-    questionOnScreen: (id) => host.screenDialog(id) != null,
+    questionOnScreen: (id) => host.holdsEnter(id),
+    personInput: lastPersonInputOf,
+    draft: hasUnsentText,
     activity: (id) => {
       const out = msSinceAgentOutput(id);
       const times = [lastInputOf(id), Number.isFinite(out) ? now - out : undefined];
@@ -112,7 +134,7 @@ async function processReason(
   if (!listening) return "no port info";
   const isBusy = s.launchedInShell
     ? typedCliBusy(pid, rows, listening)
-    : agentBusy(pid, rows, listening);
+    : agentBusy(pid, rows, listening, s.cliType);
   if (isBusy) return "busy";
   if (!s.worktreePath) return null;
   const rust = coreRust;
@@ -122,29 +144,33 @@ async function processReason(
   return dirty === false ? null : dirty ? "uncommitted changes" : "worktree check failed";
 }
 
-const displayName = (s: LiveRow) =>
+export const displayName = (s: { alias: string | null; cliType: string }) =>
   s.alias ?? getProviderRegistry().get(s.cliType)?.name ?? s.cliType;
 
 type Outcome = "suspended" | "closed";
+
+/** Suspended and its worktree kept, said to the renderer before the stop so the exit stays quiet */
+export function markSuspending(db: Database.Database, agentId: string): void {
+  setAgentSuspended(db, agentId, Math.floor(Date.now() / 1000), "idle");
+  keepWorktreeOnExit(agentId);
+  broadcast("agent:idle-suspended", { type: "suspending", agentId });
+}
 
 /** Stop one session for good only if it is still idle with the live exempt set and activity */
 async function stopIdle(
   db: Database.Database,
   id: string,
-  days: number,
+  hours: number,
   planned: IdleVerdict["kind"],
 ): Promise<Outcome | null> {
-  const s = liveSessions(db).find((r) => r.id === id);
-  const verdict = s && idleVerdict(s, freshContext(days));
+  const [s] = liveSessions(db, id);
+  const verdict = s && idleVerdict(s, freshContext(hours));
   // A CLI typed in a shell that started again was judged on the other rule: not this sweep
   if (!s || verdict?.kind !== planned || planned === "skip") return null;
   const host = getPtyHost();
   const shell = s.cliType === "shell";
   if (!shell) {
-    setAgentSuspended(db, s.id, Math.floor(Date.now() / 1000));
-    keepWorktreeOnExit(s.id);
-    // Before its stop: the renderer marks it suspended, so the exit stays quiet
-    broadcast("agent:idle-suspended", { type: "suspending", agentId: s.id });
+    markSuspending(db, s.id);
   }
   await getAgentManager().stop(db, s.id);
   if (host.isAlive(s.id)) throw new Error("did not exit");
@@ -156,15 +182,15 @@ async function stopIdle(
 }
 
 export async function sweepIdleSessions(db: Database.Database): Promise<void> {
-  const days = getAppSettings(db).idleSuspendDays;
+  const hours = getAppSettings(db).idleSuspendHours;
   const host = getPtyHost();
   const live = liveSessions(db).filter((s) => host.isAlive(s.id));
   const liveIds = new Set(live.map((s) => s.id));
   pruneSessionActivity(liveIds);
   for (const id of skipLogged.keys()) if (!liveIds.has(id)) skipLogged.delete(id);
-  if (!days || !idleExemptReported()) return;
+  if (!hours || !idleExemptReported()) return;
 
-  const ctx = freshContext(days);
+  const ctx = freshContext(hours);
   const idle = live.flatMap((s) => {
     const verdict = idleVerdict(s, ctx);
     return verdict ? [{ s, verdict }] : [];
@@ -199,7 +225,7 @@ export async function sweepIdleSessions(db: Database.Database): Promise<void> {
   const failed: string[] = [];
   for (const { s, line, kind } of plan) {
     try {
-      const action = await stopIdle(db, s.id, days, kind);
+      const action = await stopIdle(db, s.id, hours, kind);
       logger.info(`${line} -> ${action ?? "skipped (active again)"}`);
       if (!action) continue;
       const { id: agentId, projectId, projectName, cliType } = s;
@@ -210,24 +236,24 @@ export async function sweepIdleSessions(db: Database.Database): Promise<void> {
       logger.warn(`${line} -> skipped (stop failed)`, err);
     }
   }
-  broadcast("agent:idle-suspended", { type: "done", days, sessions, failed });
+  broadcast("agent:idle-suspended", { type: "done", hours, sessions, failed });
   const count = (a: Outcome) => sessions.filter((x) => x.action === a).length;
   logger.info(
-    `[IdleSuspend] sweep: ${count("suspended")} suspended, ${count("closed")} closed, ${failed.length} failed (idle ${days}+ days)`,
+    `[IdleSuspend] sweep: ${count("suspended")} suspended, ${count("closed")} closed, ${failed.length} failed (idle ${hours}+ h)`,
   );
 }
 
 export function startIdleSuspend(db: Database.Database): void {
   if (timer) return;
-  setActivityPersister((id, at) => setAgentLastActivity(db, id, at));
+  setActivityPersister((id, at, kind) => setAgentLastActivity(db, id, at, kind === "person"));
   timer = setInterval(() => {
     if (busy) return;
     busy = true;
-    sweepIdleSessions(db)
+    trackTask("idle suspend", () => sweepIdleSessions(db))
       .catch((err) => logger.warn("[IdleSuspend] sweep failed:", err))
       .finally(() => {
         busy = false;
       });
   }, SWEEP_MS);
-  timer.unref?.();
+  untilQuit(timer);
 }

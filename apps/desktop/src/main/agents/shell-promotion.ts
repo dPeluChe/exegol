@@ -7,6 +7,8 @@ import {
 import type Database from "libsql";
 import { setAgentModel, setAgentYolo } from "../db/queries";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
+import { untilQuit } from "../lib/until-quit";
 import {
   foregroundCommands,
   launchFlagsFromArgs,
@@ -14,10 +16,11 @@ import {
   providerCommands,
   readProcessTable,
 } from "../system/shell-clis";
+import { failQueuedMessages } from "./agent-messaging";
 import { pickAgentCodename } from "./agent-names";
-import type { SessionMaps } from "./agent-session-callbacks";
-import { dropFollowUps } from "./follow-up-queue";
 import { attachOutputPipeline, detachOutputPipeline } from "./output-pipeline";
+import { lastInputOf } from "./session-activity";
+import type { SessionMaps } from "./session-maps";
 import { broadcastAgentStatus } from "./spawn-env";
 
 /** A terminal session the watcher looks at: a plain shell, or one already promoted */
@@ -103,8 +106,10 @@ function applyTransition(
     const alias = session.alias ?? pickAgentCodename(db);
     db.prepare(
       `UPDATE agents SET cli_type = ?, launched_in_shell = 1, alias = ?, status = 'running',
-       current_step = NULL WHERE id = ?`,
+       current_step = NULL, resume_command = NULL, claude_session_id = NULL WHERE id = ?`,
     ).run(step.cliType, alias, session.id);
+    // A handle from an earlier CLI run in this shell names another conversation
+    maps.sessionIdsCaptured.delete(session.id);
     // Typed with --dangerously-skip-permissions or --model: Suspend + Resume (or a restart onto
     // an update) relaunches it from Exegol, which only knows what the row says
     const flags = launchFlagsFromArgs(step.cliType, cliArgs);
@@ -128,7 +133,7 @@ function applyTransition(
     });
     return;
   }
-  dropFollowUps(session.id);
+  failQueuedMessages(db, session.id);
   // The prompt's own output must not be read as the agent's status
   detachOutputPipeline(maps, session.id);
   db.prepare("UPDATE agents SET status = 'idle', current_step = NULL WHERE id = ?").run(session.id);
@@ -168,27 +173,77 @@ function reportShellCommands(
 }
 
 const POLL_MS = 3_000;
+/** A read this recent (and newer than the last input) is as good as a new one */
+const SHARED_READ_MS = 1_500;
+/** Shells left alone still get a read this often: a background job can start a CLI */
+const IDLE_READ_MS = 30_000;
+/** With every window hidden nobody watches a promotion land, so idle reads wait longer */
+const HIDDEN_IDLE_READ_MS = 60_000;
+
+export interface ProcessRead {
+  at: number;
+  /** Each session seen at that read, with its foreground command */
+  steps: ReadonlyMap<string, string | null>;
+}
+
+/**
+ * A promoted CLI is read every poll: its exit stops agent messages typed at a bare prompt. A
+ * plain shell starts nothing until input reaches it (one poll of slack for Enter before exec).
+ */
+export function needsProcessRead(
+  sessions: Pick<TerminalSession, "id" | "cliType" | "currentStep" | "launchedInShell">[],
+  lastRead: ProcessRead,
+  inputAt: (id: string) => number | undefined,
+  now: number,
+  hidden = false,
+): boolean {
+  if (now - lastRead.at >= (hidden ? HIDDEN_IDLE_READ_MS : IDLE_READ_MS)) return true;
+  return sessions.some(
+    (s) =>
+      s.cliType !== "shell" ||
+      s.launchedInShell ||
+      lastRead.steps.get(s.id) !== s.currentStep ||
+      (inputAt(s.id) ?? 0) >= lastRead.at - POLL_MS,
+  );
+}
+
+/** How old a shared read may be: never older than the newest input, so a CLI typed is seen */
+export function sharedReadAge(lastInput: number, now: number): number {
+  return Math.max(0, Math.min(SHARED_READ_MS, now - lastInput - 1));
+}
 
 /**
  * An agent CLI typed in a plain terminal (any provider) turns that session into the agent:
  * rename, status, attention, resume and scoring then work as for one Exegol launched.
- * One `ps` per tick, only while a terminal session is live.
+ * One `ps` per tick, only while a terminal session is live and could have started something
+ * (`needsProcessRead`), shared with the metrics collector when recent.
  */
-export function startShellPromotion(db: Database.Database, maps: SessionMaps): () => void {
+export function startShellPromotion(
+  db: Database.Database,
+  maps: SessionMaps,
+  appHidden: () => boolean = () => false,
+): () => void {
   // A Windows process read starts PowerShell (~0.5 s CPU): too heavy every 3 s
   if (process.platform === "win32") {
     logger.info("[ShellPromotion] Off on Windows: a CLI typed in a terminal stays a terminal");
     return () => {};
   }
   let busy = false;
+  let lastFailure = "";
+  let lastRead: ProcessRead = { at: 0, steps: new Map() };
   const tick = async () => {
     if (busy) return;
     busy = true;
     try {
       const sessions = listTerminalSessions(db);
       if (sessions.length === 0) return;
+      const now = Date.now();
+      if (!needsProcessRead(sessions, lastRead, lastInputOf, now, appHidden())) return;
+      const newestInput = Math.max(0, ...sessions.map((s) => lastInputOf(s.id) ?? 0));
+      const maxAgeMs = sharedReadAge(newestInput, now);
       const args: Record<string, string> = {};
-      const rows = await readProcessTable();
+      const rows = await readProcessTable({ maxAgeMs });
+      lastRead = { at: now - maxAgeMs, steps: new Map(sessions.map((s) => [s.id, s.currentStep])) };
       const found = matchShellClis(sessions, rows, providerCommands(), args);
       const shells = sessions.filter((s) => s.cliType === "shell" && !found[s.id]);
       reportShellCommands(db, shells, foregroundCommands(shells, rows));
@@ -199,13 +254,17 @@ export function startShellPromotion(db: Database.Database, maps: SessionMaps): (
         const session = byId.get(step.id);
         if (session) applyTransition(db, maps, session, step, args[step.id] ?? "");
       }
+      lastFailure = "";
     } catch (err) {
-      logger.warn("[ShellPromotion] Tick failed:", err);
+      // Every 3 s while it lasts: a run of these would push real problems out of a bug report
+      const failure = String(err);
+      if (failure !== lastFailure) logger.warn("[ShellPromotion] Tick failed:", err);
+      lastFailure = failure;
     } finally {
       busy = false;
     }
   };
-  const timer = setInterval(() => void tick(), POLL_MS);
-  timer.unref?.();
+  const timer = setInterval(() => void trackTask("shell promotion", tick), POLL_MS);
+  untilQuit(timer);
   return () => clearInterval(timer);
 }

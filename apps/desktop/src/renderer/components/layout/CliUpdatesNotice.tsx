@@ -1,8 +1,13 @@
-import { type CliUpdateStatus, INSTALL_METHOD_LABEL, LIVE_STATUSES } from "@exegol/shared";
+import {
+  type CliUpdateStatus,
+  cliRestartNeeded,
+  INSTALL_METHOD_LABEL,
+  LIVE_STATUSES,
+} from "@exegol/shared";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { useState } from "react";
-import { restartNeeded, updateAndRestart, useCliUpdates } from "../../hooks/use-cli-updates";
+import { updateAndRestart, useCliUpdates } from "../../hooks/use-cli-updates";
 import { useEnabledProviders } from "../../hooks/use-providers";
 import { useAgentStore } from "../../stores/agents";
 import { useAppStore } from "../../stores/app";
@@ -11,6 +16,8 @@ import { AgentIcon } from "../common/AgentIcon";
 import { SessionChips } from "../common/SessionChips";
 
 const DISMISSED_KEY = "exegol.cliUpdates.dismissed";
+/** `cliType@version` of the CLIs left out of an update, comma separated */
+const LEFT_OUT_KEY = "exegol.cliUpdates.leftOut";
 
 interface Row {
   status: CliUpdateStatus;
@@ -38,27 +45,60 @@ export function cliUpdateRows(
       return {
         status,
         sessions: live.map((a) => a.id),
-        behind: live.filter((a) => restartNeeded(a, status)).map((a) => a.id),
+        behind: live.filter((a) => cliRestartNeeded(a, status)).map((a) => a.id),
       };
     })
     .filter((r) => (r.status.updateAvailable && r.status.updateCommand) || r.behind.length > 0);
 }
 
-/** The versions this notice was dismissed for: it comes back only for newer ones. Not the
- *  session count: restarting one session from its pane changed it and reopened the notice */
-export const rowsKey = (rows: Pick<Row, "status">[]) =>
-  rows
-    .map((r) => `${r.status.cliType}@${r.status.latest ?? r.status.installed}`)
-    .sort()
-    .join(",");
+const rowKey = (r: Pick<Row, "status">) =>
+  `${r.status.cliType}@${r.status.latest ?? r.status.installed}`;
 
-function readDismissed(): string | null {
+/** What closing the notice remembers, per version and not per session count (restarting one
+ *  session from its pane must not reopen it): each CLI's last dismissed version, these rows over the
+ *  earlier ones, so a CLI that left the list and came back on that version stays closed */
+export function dismissedAfter(dismissed: string | null, rows: Pick<Row, "status">[]): string {
+  const byCli = new Map<string, string>();
+  for (const k of dismissed?.split(",") ?? []) if (k) byCli.set(k.split("@")[0] ?? k, k);
+  for (const r of rows) byCli.set(r.status.cliType, rowKey(r));
+  return [...byCli.values()].sort().join(",");
+}
+
+/** Open only for a CLI version not dismissed yet: once its other rows' sessions restart, what
+ *  is left must not ask again for an update already running */
+export function noticeOpen(rows: Pick<Row, "status">[], dismissed: string | null): boolean {
+  const seen = new Set(dismissed?.split(",") ?? []);
+  return rows.some((r) => !seen.has(rowKey(r)));
+}
+
+/** The rows still checked: a row is unchecked by its CLI and version, so a newer version offered
+ *  later starts checked again */
+export function pickedRows<T extends Pick<Row, "status">>(
+  rows: T[],
+  unchecked: ReadonlySet<string>,
+): T[] {
+  return rows.filter((r) => !unchecked.has(rowKey(r)));
+}
+
+function readKey(key: string): string | null {
   try {
-    return localStorage.getItem(DISMISSED_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
+
+function saveKey(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* the notice just comes back next launch */
+  }
+}
+
+/** The CLIs left out earlier: the notice lists them again when another CLI has an update */
+export const parseLeftOut = (stored: string | null): ReadonlySet<string> =>
+  new Set(stored?.split(",").filter(Boolean));
 
 /** After startup (never in the splash: the check needs the network, and updates can ask for a
  *  password): the CLIs in use with an update, and one step to install them and restart their
@@ -69,21 +109,27 @@ export function CliUpdatesNotice() {
   const providers = useEnabledProviders();
   const nameOf = (cliType: string) => providers.find((p) => p.id === cliType)?.name ?? cliType;
   const rows = cliUpdateRows(statuses, Object.values(agents));
-  const key = rowsKey(rows);
-  const [closedKey, setClosedKey] = useState<string | null>(readDismissed);
-  const open = rows.length > 0 && key !== closedKey;
+  const [closedKey, setClosedKey] = useState<string | null>(() => readKey(DISMISSED_KEY));
+  const open = noticeOpen(rows, closedKey);
+
+  const [unchecked, setUnchecked] = useState(() => parseLeftOut(readKey(LEFT_OUT_KEY)));
+  const picked = pickedRows(rows, unchecked);
+  const toggle = (key: string) =>
+    setUnchecked((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
 
   const close = () => {
-    setClosedKey(key);
-    try {
-      localStorage.setItem(DISMISSED_KEY, key);
-    } catch {
-      /* the notice just comes back next launch */
-    }
+    const next = dismissedAfter(closedKey, rows);
+    setClosedKey(next);
+    saveKey(DISMISSED_KEY, next);
+    saveKey(LEFT_OUT_KEY, [...unchecked].join(","));
   };
 
-  const toUpdate = rows.filter((r) => r.status.updateAvailable && r.status.updateCommand);
-  const behind = rows.flatMap((r) => r.behind);
+  const toUpdate = picked.filter((r) => r.status.updateAvailable && r.status.updateCommand);
+  const behind = picked.flatMap((r) => r.behind);
 
   const apply = () => {
     const restarts = useCliRestartStore.getState();
@@ -94,8 +140,10 @@ export function CliUpdatesNotice() {
       if (projectId) {
         updateAndRestart(
           projectId,
-          toUpdate.map((r) => r.status.updateCommand ?? ""),
-          toUpdate.flatMap((r) => r.sessions.filter((id) => !behind.includes(id))),
+          toUpdate.map((r) => ({
+            command: r.status.updateCommand ?? "",
+            agentIds: r.sessions.filter((id) => !behind.includes(id)),
+          })),
         ).catch((err) => console.error("[CliUpdates] Update failed to start:", err));
       }
     }
@@ -106,14 +154,14 @@ export function CliUpdatesNotice() {
     <Dialog.Root open={open} onOpenChange={(v) => !v && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
-        <Dialog.Content className="fixed left-1/2 top-[15%] z-50 flex w-full max-w-md -translate-x-1/2 flex-col gap-3 rounded-xl border border-border bg-bg-secondary p-4 shadow-2xl">
-          <div className="flex items-center justify-between">
-            <Dialog.Title className="text-sm font-semibold text-text-primary">
+        <Dialog.Content className="fixed left-1/2 top-[15%] z-50 flex w-[calc(100%-2rem)] max-w-md max-h-[85vh] overflow-y-auto -translate-x-1/2 flex-col gap-3 rounded-xl border border-border bg-bg-secondary p-4 shadow-2xl">
+          <div className="flex items-center justify-between gap-3">
+            <Dialog.Title className="min-w-0 text-sm font-semibold text-text-primary">
               CLI updates
             </Dialog.Title>
             <Dialog.Close
               aria-label="Close"
-              className="rounded p-1 text-text-muted hover:bg-white/10"
+              className="shrink-0 rounded p-1 text-text-muted hover:bg-white/10"
             >
               <X className="h-3.5 w-3.5" />
             </Dialog.Close>
@@ -121,7 +169,13 @@ export function CliUpdatesNotice() {
           <ul className="space-y-2">
             {rows.map((r) => (
               <li key={r.status.cliType} className="text-[11px]">
-                <div className="flex items-center gap-2">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={!unchecked.has(rowKey(r))}
+                    onChange={() => toggle(rowKey(r))}
+                    className="accent-accent"
+                  />
                   <AgentIcon provider={r.status.cliType} size={16} />
                   <span className="font-medium text-text-primary">{nameOf(r.status.cliType)}</span>
                   <span className="text-text-muted">
@@ -133,17 +187,17 @@ export function CliUpdatesNotice() {
                       ? `${r.behind.length} session${r.behind.length > 1 ? "s" : ""} on an older version`
                       : `${r.sessions.length} session${r.sessions.length > 1 ? "s" : ""}`}
                   </span>
-                </div>
+                </label>
                 {r.status.updateAvailable && r.status.updateCommand && (
-                  <p className="mt-0.5 truncate pl-6 font-mono text-[10px] text-text-muted">
+                  <p className="mt-0.5 truncate pl-11 font-mono text-[10px] text-text-muted">
                     {r.status.installMethod && `${INSTALL_METHOD_LABEL[r.status.installMethod]}: `}
                     {r.status.updateCommand}
                   </p>
                 )}
                 {r.status.updateAvailable && r.status.updateNote && (
-                  <p className="pl-6 text-[10px] text-amber-400">{r.status.updateNote}</p>
+                  <p className="pl-11 text-[10px] text-amber-400">{r.status.updateNote}</p>
                 )}
-                <div className="mt-1 pl-6">
+                <div className="mt-1 pl-11">
                   <SessionChips
                     sessions={(r.behind.length > 0 ? r.behind : r.sessions).flatMap((id) =>
                       agents[id] ? [agents[id]] : [],
@@ -171,7 +225,8 @@ export function CliUpdatesNotice() {
             <button
               type="button"
               onClick={apply}
-              className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-accent/90"
+              disabled={picked.length === 0}
+              className="rounded-lg bg-accent px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-accent/90 disabled:opacity-40 disabled:hover:bg-accent"
             >
               {toUpdate.length > 0 ? "Update and restart" : "Restart sessions"}
             </button>

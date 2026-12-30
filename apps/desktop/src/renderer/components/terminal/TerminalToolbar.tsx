@@ -2,31 +2,31 @@ import { type AgentAccessMode, type IsolationMode, LIVE_STATUSES } from "@exegol
 import { cn } from "@exegol/ui";
 import {
   AlertCircle,
-  AlertTriangle,
+  Bot,
   ExternalLink,
   FolderTree,
-  GitBranch,
   Github,
   Loader2,
   MessageSquare,
   Play,
-  Shield,
-  ShieldAlert,
   TerminalSquare,
   X,
 } from "lucide-react";
+import { relaunchState } from "../../lib/launch-here";
 import { openInBrowser } from "../../lib/open-in-browser";
 import { trpcMutate } from "../../lib/trpc-client";
 import { AccessModeBadge } from "../common/AccessModeBadge";
+import { ChipLabel } from "../common/ChipLabel";
 import { McpStatusIndicator } from "../common/McpStatusIndicator";
 import { type QuietAgent, QuietControls } from "../common/QuietControls";
 import { SessionAlias } from "../common/SessionAlias";
 import { WatchToggle } from "../common/WatchToggle";
 import { PaneDragHandle } from "../workspace/PaneDragHandle";
+import { BranchMenu } from "./BranchMenu";
 import { CliUpdateControl } from "./CliUpdateControl";
 import { FollowUpControl } from "./FollowUpControl";
-import { PrWatchControl } from "./PrWatchControl";
-import { TurnChangesChip } from "./TurnChanges";
+import { ISOLATION_LABEL } from "./isolation-label";
+import { MainSessionControl } from "./MainSessionControl";
 
 interface TerminalToolbarProps {
   /** The workspace pane showing it: a grip before the name drags it to another tab */
@@ -49,6 +49,8 @@ interface TerminalToolbarProps {
   /** Files panel beside the terminal */
   filesOpen?: boolean;
   onToggleFiles?: () => void;
+  /** Opens the launcher over this terminal (a plain shell, or a CLI typed in one) */
+  onLaunchHere?: () => void;
 }
 
 export function TerminalToolbar({
@@ -65,27 +67,54 @@ export function TerminalToolbar({
   onOpenRepo,
   filesOpen,
   onToggleFiles,
+  onLaunchHere,
 }: TerminalToolbarProps) {
   return (
-    // Badges live on the LEFT — the pane's hover actions (float/split/close)
-    // occupy the right edge and were covering them (verify session 2026-08-11).
-    <div className="flex shrink-0 items-center gap-2 border-b border-border/40 px-2 py-0.5">
+    // The pane's hover actions (float, split, close) sit over the right edge: a pane's toolbar
+    // keeps that strip free and clips, and under 56rem its chips show only their icons
+    <div
+      className={cn(
+        "@container/toolbar flex min-w-0 shrink-0 items-center gap-2 overflow-hidden border-b border-border/40 px-2 py-0.5",
+        paneId && "pr-46",
+      )}
+    >
       {paneId && <PaneDragHandle paneId={paneId} className="-mr-1 h-4 w-3.5 shrink-0" />}
-      {agent && agent.cliType !== "shell" && <SessionControls agent={agent} />}
+      {agent && agent.cliType !== "shell" && (
+        <SessionControls agent={agent} onLaunchHere={onLaunchHere} />
+      )}
+      {agent?.cliType === "shell" && onLaunchHere && (
+        <button
+          type="button"
+          onClick={onLaunchHere}
+          className="flex shrink-0 items-center gap-1 text-[9px] text-text-muted transition-colors hover:text-text-primary"
+          title="Launch an agent in this pane, in this terminal's folder, connected to Exegol (the terminal closes)"
+        >
+          <Bot className="h-2.5 w-2.5" />
+          <ChipLabel>Launch agent</ChipLabel>
+        </button>
+      )}
       {agent && agent.cliType !== "shell" && (
         <McpStatusIndicator agentId={agent.id} accessMode={accessMode} />
       )}
-      {isolationMode && <IsolationModeBadge mode={isolationMode} branchName={branchName} />}
-      {branchName && (
-        <span
-          className="flex min-w-0 items-center gap-1 text-[9px] text-text-secondary"
-          title={`Branch: ${branchName}`}
-        >
-          <GitBranch className="h-2.5 w-2.5 shrink-0 text-accent/80" />
-          <span className="max-w-36 truncate">{branchName}</span>
-        </span>
+      {branchName ||
+      dirtyCount > 0 ||
+      agent?.prWatch ||
+      // A git session's last turn stays reachable on a detached HEAD, ended or not
+      (isolationMode && agent && agent.cliType !== "shell") ? (
+        <BranchMenu
+          agent={agent ?? null}
+          isolation={isolationMode ?? null}
+          branchName={branchName ?? null}
+          dirtyCount={dirtyCount}
+          repoUrl={repoUrl}
+          onOpenInPane={onOpenRepo}
+        />
+      ) : (
+        <>
+          {isolationMode && <IsolationModeBadge mode={isolationMode} branchName={branchName} />}
+          {repoUrl && <RepoLink url={repoUrl} onOpenInPane={onOpenRepo} />}
+        </>
       )}
-      {repoUrl && <RepoLink url={repoUrl} onOpenInPane={onOpenRepo} />}
       {onToggleFiles && (
         <button
           type="button"
@@ -101,16 +130,8 @@ export function TerminalToolbar({
           }
         >
           <FolderTree className="h-2.5 w-2.5" />
-          Files
+          <ChipLabel>Files</ChipLabel>
         </button>
-      )}
-      {dirtyCount > 0 && (
-        <span
-          className="rounded bg-yellow-500/15 px-1 py-0.5 text-[9px] tabular-nums text-yellow-400"
-          title={`${dirtyCount} uncommitted file${dirtyCount === 1 ? "" : "s"}`}
-        >
-          ±{dirtyCount}
-        </span>
       )}
       {accessMode && accessMode !== "write" && <AccessModeBadge mode={accessMode} />}
       <TerminalViewToggle viewMode={viewMode} onToggle={onToggleView} />
@@ -162,37 +183,6 @@ function PreviewUrlChip({
 
 // ─── T105: Isolation status badge ───────────────────────────────────────────
 
-const ISOLATION_LABEL: Record<
-  IsolationMode,
-  { label: string; className: string; icon: typeof Shield; tooltip: string }
-> = {
-  isolated: {
-    label: "Worktree",
-    className: "bg-green-500/20 text-green-400",
-    icon: Shield,
-    tooltip: "Running in a dedicated git worktree — changes are isolated from project root.",
-  },
-  pipeline: {
-    label: "Pipeline WT",
-    className: "bg-green-500/20 text-green-300",
-    icon: GitBranch,
-    tooltip: "Running in the pipeline's shared worktree.",
-  },
-  "project-root": {
-    label: "Repo root",
-    className: "bg-yellow-500/20 text-yellow-400",
-    icon: AlertTriangle,
-    tooltip:
-      "Running directly in the repo's main checkout — edits touch your working tree (no worktree isolation).",
-  },
-  fallback: {
-    label: "Fallback",
-    className: "bg-red-500/20 text-red-400",
-    icon: ShieldAlert,
-    tooltip: "Worktree creation failed — agent silently fell back to project root. Check logs.",
-  },
-};
-
 function IsolationModeBadge({
   mode,
   branchName,
@@ -209,13 +199,13 @@ function IsolationModeBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide",
+        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide",
         config.className,
       )}
       title={tooltip}
     >
       <Icon className="h-2.5 w-2.5" />
-      {config.label}
+      <ChipLabel>{config.label}</ChipLabel>
     </span>
   );
 }
@@ -273,11 +263,13 @@ export function TerminalViewToggle({
     >
       {viewMode === "terminal" ? (
         <>
-          <MessageSquare className="h-3 w-3" /> Chat
+          <MessageSquare className="h-3 w-3" />
+          <ChipLabel>Chat</ChipLabel>
         </>
       ) : (
         <>
-          <TerminalSquare className="h-3 w-3" /> Terminal
+          <TerminalSquare className="h-3 w-3" />
+          <ChipLabel>Terminal</ChipLabel>
         </>
       )}
     </button>
@@ -339,9 +331,16 @@ export function LiveStartOverlay({
   );
 }
 
-/** The session's own controls: its name, Watch, Mute/Suspend while live, and Continue once a
+/** The session's own controls: its name, Watch, Mute/Suspend/Main while live, and Continue once a
  *  CLI typed in the terminal exited back to the shell prompt */
-function SessionControls({ agent }: { agent: QuietAgent }) {
+function SessionControls({
+  agent,
+  onLaunchHere,
+}: {
+  agent: QuietAgent;
+  onLaunchHere?: () => void;
+}) {
+  const relaunch = onLaunchHere ? relaunchState(agent) : "none";
   return (
     <>
       <SessionAlias agent={agent} textClassName="text-[10px]" />
@@ -350,9 +349,8 @@ function SessionControls({ agent }: { agent: QuietAgent }) {
       {LIVE_STATUSES.has(agent.status) && (
         <>
           <QuietControls agent={agent} className="py-0 text-[9px]" />
-          <PrWatchControl agent={agent} />
+          <MainSessionControl agentId={agent.id} />
           <CliUpdateControl agentId={agent.id} />
-          <TurnChangesChip agentId={agent.id} />
         </>
       )}
       {agent.launchedInShell && agent.status === "idle" && (
@@ -368,6 +366,22 @@ function SessionControls({ agent }: { agent: QuietAgent }) {
         >
           <Play className="h-2.5 w-2.5" />
           Continue
+        </button>
+      )}
+      {relaunch !== "none" && (
+        <button
+          type="button"
+          disabled={relaunch === "exit-first"}
+          onClick={onLaunchHere}
+          className="flex shrink-0 items-center gap-1 rounded border border-amber-500/40 px-1 text-[9px] text-amber-300 hover:text-text-primary disabled:opacity-60"
+          title={
+            relaunch === "ready"
+              ? "Typed in the terminal, it runs without Exegol's MCP, hooks or its own identity: relaunch it here from the launcher, continuing its conversation"
+              : "Typed in the terminal, it runs without Exegol's MCP, hooks or its own identity. Exit it first, then relaunch it here connected"
+          }
+        >
+          <Bot className="h-2.5 w-2.5" />
+          <ChipLabel>{relaunch === "ready" ? "Relaunch connected" : "Not connected"}</ChipLabel>
         </button>
       )}
     </>

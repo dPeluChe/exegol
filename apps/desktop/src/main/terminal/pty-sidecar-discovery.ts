@@ -1,10 +1,11 @@
 // Sidecar discovery: find running sidecar, or spawn a new one.
 
-import { spawn as cpSpawn, execFile } from "node:child_process";
+import { spawn as cpSpawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { satisfies } from "semver";
+import { execFileAsync } from "../lib/exec-file";
 import { logger } from "../lib/logger";
 import { withTimeout } from "../lib/timeout";
 import { nodeLaunch } from "../system/node-launch";
@@ -13,6 +14,7 @@ import { SidecarClient } from "./pty-sidecar-client";
 import {
   type PidFile,
   parsePidFile,
+  SIDECAR_COMPATIBLE_SINCE,
   SIDECAR_CONNECT_TIMEOUT_MS,
   SIDECAR_LOG_PATH,
   SIDECAR_PID_PATH,
@@ -39,7 +41,7 @@ export function readPidFile(): PidFile | null {
   }
 }
 
-function resolveSidecarPath(): string {
+export function resolveSidecarPath(): string {
   // Same directory as main bundle (rollupOptions.input output)
   const primary = join(__dirname, `${SIDECAR_ENTRY}.js`);
   if (existsSync(primary)) return primary;
@@ -56,6 +58,25 @@ export interface SidecarReplacement {
   liveSessionIds: string[];
 }
 
+/** Pure: main can drive a sidecar of this version (never newer than the app's) */
+export function sidecarCompatible(
+  version: string,
+  since = SIDECAR_COMPATIBLE_SINCE,
+  current = SIDECAR_VERSION,
+): boolean {
+  return satisfies(version, `>=${since} <=${current}`);
+}
+
+/** Pure: stay for live sessions. `null`: the list failed, and replacing would end what it missed */
+export function keepsSidecar(
+  version: string,
+  liveSessions: number | null,
+  since = SIDECAR_COMPATIBLE_SINCE,
+  current = SIDECAR_VERSION,
+): boolean {
+  return liveSessions !== 0 && sidecarCompatible(version, since, current);
+}
+
 /** "ready": reuse it; "retiring": another version, asked to shut down; "unreachable": no answer */
 async function tryConnect(
   client: SidecarClient,
@@ -66,8 +87,15 @@ async function tryConnect(
     await client.connect(pidFile.sock);
     const ping = await client.ping();
     if (ping.version === SIDECAR_VERSION) return "ready";
-    const info = await client.listSessionsInfo().catch(() => []);
-    const liveSessionIds = info.filter((s) => s.alive).map((s) => s.id);
+    const info = await client.listSessionsInfo().catch(() => null);
+    const liveSessionIds = (info ?? []).filter((s) => s.alive).map((s) => s.id);
+    if (keepsSidecar(ping.version, info ? liveSessionIds.length : null)) {
+      discoveryLog(
+        `keeping ${ping.version} for its ${info ? liveSessionIds.length : "unknown"} live session(s), app ${SIDECAR_VERSION}`,
+        true,
+      );
+      return "ready";
+    }
     discoveryLog(
       `replacing ${ping.version} -> ${SIDECAR_VERSION} (${liveSessionIds.length} live session(s)), pid ${pidFile.pid}`,
       true,
@@ -143,6 +171,16 @@ function waitForPidFile(token: string, timeoutMs: number): Promise<PidFile> {
   });
 }
 
+/** A fresh spawn after a reboot took 6.6 s (2026-12-15): past 5 s the app ran without the sidecar */
+const SIDECAR_SPAWN_TIMEOUT_MS = 20_000;
+
+/** At startup, before discovery: no pid file or a dead pid means the previous sidecar is gone
+ *  (reboot, kill), and every session it held with it */
+export function previousSidecarGone(): boolean {
+  const pidFile = readPidFile();
+  return !pidFile || !isProcessAlive(pidFile.pid);
+}
+
 /** A predecessor asked to shut down exits in ~0.5s; past this, stop waiting so one that will
  *  not die does not block startup. Drop with the wait once no sidecar before 1.6.0 is in use. */
 const EXIT_WAIT_MS = 3_000;
@@ -161,7 +199,7 @@ export async function waitForExit(pid: number, waitMs = EXIT_WAIT_MS): Promise<v
 
 /**
  * Ensure a sidecar is running and return a connected client.
- * Reuses existing sidecar if version matches, otherwise spawns a new one.
+ * Reuses a sidecar of this version or one kept by `keepsSidecar`, else spawns a new one.
  */
 export async function ensureSidecar(
   onReplace?: (r: SidecarReplacement) => void,
@@ -193,8 +231,9 @@ export async function ensureSidecar(
 
   const token = randomBytes(16).toString("hex");
   spawnSidecar(token);
-
-  const newPidFile = await waitForPidFile(token, SIDECAR_CONNECT_TIMEOUT_MS);
+  const spawnedAt = Date.now();
+  const newPidFile = await waitForPidFile(token, SIDECAR_SPAWN_TIMEOUT_MS);
+  const startMs = Date.now() - spawnedAt;
 
   const client = new SidecarClient();
   await client.connect(newPidFile.sock);
@@ -202,7 +241,9 @@ export async function ensureSidecar(
   if (ping.version !== SIDECAR_VERSION) {
     throw new Error(`Sidecar version mismatch: ${ping.version} !== ${SIDECAR_VERSION}`);
   }
-  discoveryLog(`spawned pid ${newPidFile.pid}`);
+  discoveryLog(
+    `spawned pid ${newPidFile.pid}${startMs > SIDECAR_CONNECT_TIMEOUT_MS ? `, started in ${(startMs / 1000).toFixed(1)}s` : ""}`,
+  );
   client.pid = newPidFile.pid;
   return client;
 }
@@ -216,7 +257,7 @@ export async function reconnectSidecar(): Promise<SidecarClient> {
   try {
     await client.connect(pidFile.sock);
     const ping = await withTimeout(client.ping(), 5_000, "Sidecar ping");
-    if (ping.version !== SIDECAR_VERSION) throw new Error("Sidecar version changed");
+    if (!sidecarCompatible(ping.version)) throw new Error("Sidecar version changed");
     client.pid = pidFile.pid;
     return client;
   } catch (err) {
@@ -232,7 +273,7 @@ async function runsSidecar(pid: number): Promise<boolean> {
       const row = (await readProcessTable()).find((r) => r.pid === pid);
       return !!row?.args.includes(SIDECAR_ENTRY);
     }
-    const { stdout } = await promisify(execFile)("ps", ["-o", "args=", "-p", String(pid)], {
+    const { stdout } = await execFileAsync("ps", ["-o", "args=", "-p", String(pid)], {
       timeout: 3_000,
     });
     return stdout.includes(SIDECAR_ENTRY);
@@ -248,9 +289,15 @@ export async function stopSidecarProcess(client: SidecarClient | null): Promise<
   if (client) await withTimeout(client.shutdown(), 1_000, "Sidecar shutdown").catch(() => {});
   client?.disconnect();
   if (pidFile && isProcessAlive(pidFile.pid) && (await runsSidecar(pidFile.pid))) {
-    process.kill(pidFile.pid, "SIGTERM");
-    await waitForExit(pidFile.pid);
-    if (isProcessAlive(pidFile.pid)) process.kill(pidFile.pid, "SIGKILL");
+    // SIGINT: a lone SIGTERM is kept while sessions live (pty-sidecar-signals)
+    // It may finish its shutdown meanwhile: ESRCH then is the outcome wanted
+    try {
+      process.kill(pidFile.pid, "SIGINT");
+      await waitForExit(pidFile.pid);
+      if (isProcessAlive(pidFile.pid)) process.kill(pidFile.pid, "SIGKILL");
+    } catch {
+      /* gone */
+    }
   }
   try {
     unlinkSync(SIDECAR_PID_PATH);

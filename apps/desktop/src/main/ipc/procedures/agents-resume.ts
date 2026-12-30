@@ -1,7 +1,14 @@
 // agents router, spawn and resume part: spawn, resume after a lost sidecar, shell folders, Watching pins.
-import type { ResumableSession, SpawnPreview } from "@exegol/shared";
-import { agentCliTypeSchema, agentCreateSchema } from "@exegol/shared";
+import { isAbsolute } from "node:path";
+import type { AgentCliType, ResumableSession, SpawnPreview } from "@exegol/shared";
+import {
+  agentCliTypeSchema,
+  agentCreateSchema,
+  LIVE_STATUSES,
+  RESUME_FAILED_STEP,
+} from "@exegol/shared";
 import { TRPCError } from "@trpc/server";
+import type Database from "libsql";
 import { z } from "zod";
 import { continueLastPart } from "../../agents/agent-spawn-flow";
 import {
@@ -13,6 +20,7 @@ import {
 import { finishAutoResume, planLostResume } from "../../agents/auto-resume-plan";
 import { settleLost, takeLostOnRestart } from "../../agents/lost-sessions";
 import { providerSessionId } from "../../agents/provider-session-id";
+import { liveSessionIds } from "../../agents/recover-lost-session";
 import { resolveSpawnTarget } from "../../agents/spawn-target";
 import { resolveTaskLabel } from "../../agents/task-label";
 import {
@@ -22,9 +30,9 @@ import {
   listWorktrees,
   updateAgentStatus,
 } from "../../db/queries";
+import { archiveAgent } from "../../db/queries/agent-history";
 import {
   AGENT_FOLDER_SQL,
-  archiveAgent,
   getAgentCwd,
   getAgentLastCwd,
   resumedInto,
@@ -32,7 +40,9 @@ import {
   setAgentResumedFrom,
   watchedInfo,
 } from "../../db/queries/agents";
+import { moveMainMark } from "../../db/queries/main-session";
 import { cliSessionNames, lastLocalSession } from "../../history";
+import { broadcast } from "../../lib/event-bus";
 import { logger } from "../../lib/logger";
 import { isPathAllowed } from "../../security/path-guard";
 import { redact } from "../../system/diagnostics";
@@ -72,6 +82,14 @@ function retireResumedSource(db: Parameters<typeof getAgent>[0], id: string): vo
 }
 
 /** One line of why a resume failed, without paths (the log goes into public bug reports) */
+/** The session a resume came from, ended and in the same project: why it did not come back. The
+ *  renderer sets the same step on its own copy, so no status push repeats its end */
+function noteResumeFailed(db: Database.Database, id: string, projectId: string, why: string): void {
+  const source = getAgent(db, id);
+  if (!source || source.projectId !== projectId || LIVE_STATUSES.has(source.status)) return;
+  updateAgentStatus(db, id, source.status, `${RESUME_FAILED_STEP}${why}`);
+}
+
 function resumeFailure(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   return redact(message.split("\n")[0] ?? "").slice(0, 160);
@@ -116,6 +134,7 @@ export const agentSpawnProcedures = {
           )
           .max(1000),
         totalMs: z.number().int().nonnegative(),
+        heldMs: z.number().int().nonnegative().default(0),
         kept: z.number().int().nonnegative(),
       }),
     )
@@ -125,6 +144,7 @@ export const agentSpawnProcedures = {
         input.outcomes.map((o) => ({ ...o, reason: o.reason && redact(o.reason) })),
         input.totalMs,
         input.kept,
+        input.heldMs,
       );
     }),
 
@@ -137,8 +157,7 @@ export const agentSpawnProcedures = {
           .string()
           .min(1)
           .max(4096)
-          .startsWith("/")
-          .refine((c) => !c.includes("\0"), "NUL in path"),
+          .refine((c) => isAbsolute(c) && !c.includes("\0"), "Not an absolute path"),
       }),
     )
     .mutation(({ ctx, input }) => {
@@ -162,7 +181,10 @@ export const agentSpawnProcedures = {
         throw new TRPCError({ code: "BAD_REQUEST", message: "No command for this CLI" });
       }
       const cwd = getAgentCwd(ctx.db, agent.id);
-      const last = cwd ? await lastLocalSession(agent.cliType, cwd) : undefined;
+      const live = liveSessionIds(ctx.db, agent.projectId, agent.cliType);
+      // Its own last conversation is the one to continue, though its row is still live
+      if (agent.claudeSessionId) live.delete(agent.claudeSessionId);
+      const last = cwd ? await lastLocalSession(agent.cliType, cwd, live) : undefined;
       const command = [
         provider.command,
         continueLastPart(agent.cliType, provider.capabilities, last?.sessionId ?? null),
@@ -212,7 +234,11 @@ export const agentSpawnProcedures = {
         // The codename is how the user (and other agents) knew this session —
         // a resume picker listing only task text makes them re-identify it.
         alias: r.alias,
-        taskDescription: r.task_description,
+        // A blank task is stored as the CLI's name, which says nothing about the session
+        taskDescription:
+          r.task_description === resolveTaskLabel(r.cli_type as AgentCliType)
+            ? ""
+            : r.task_description,
         status: r.status,
         endedAt: r.stopped_at ?? r.started_at,
         folder: r.folder,
@@ -316,6 +342,12 @@ export const agentSpawnProcedures = {
         throw new TRPCError({ code: "FORBIDDEN", message: "Start folder is outside the project" });
       }
     }
+    if (
+      input.worktreeRepo &&
+      !(project && (await isPathAllowed(input.worktreeRepo, [project.path])))
+    ) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "Repo is outside the project" });
+    }
     const agent = createAgent(ctx.db, input);
     // An agent's start folder: its resume, session list and links read it (AGENT_FOLDER_SQL)
     if (input.cwdOverride) setAgentLastCwd(ctx.db, agent.id, input.cwdOverride);
@@ -328,13 +360,19 @@ export const agentSpawnProcedures = {
       if (resumedFrom) {
         logger.info(`[Resume] ${resumedFrom} -> ${agent.id} ok${fresh}`);
         setAgentResumedFrom(ctx.db, agent.id, resumedFrom);
+        if (moveMainMark(ctx.db, resumedFrom, agent.id)) broadcast("projects:changed");
         retireResumedSource(ctx.db, resumedFrom);
       }
     } catch (err) {
-      if (resumedFrom) {
-        logger.warn(`[Resume] ${resumedFrom} -> ${agent.id} failed ${resumeFailure(err)}${fresh}`);
-      }
       updateAgentStatus(ctx.db, agent.id, "failed", String(err));
+      if (resumedFrom) {
+        const why = resumeFailure(err);
+        logger.warn(`[Resume] ${resumedFrom} -> ${agent.id} failed ${why}${fresh}`);
+        // The new row never reached a pane: kept in history, and the reason goes on the session
+        // that stays (a restart to update otherwise left it "suspended" with no word why)
+        archiveAgent(ctx.db, agent.id);
+        noteResumeFailed(ctx.db, resumedFrom, input.projectId, why);
+      }
       throw new TRPCError({
         code: "INTERNAL_SERVER_ERROR",
         message: `Failed to spawn agent: ${err instanceof Error ? err.message : String(err)}`,

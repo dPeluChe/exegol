@@ -1,4 +1,4 @@
-import type { Project } from "@exegol/shared";
+import type { Project, ProjectGroup } from "@exegol/shared";
 import type { ShortcutDigit } from "../stores/shortcuts";
 
 /** Keyboard order: Cmd+2 first, Cmd+0 (the tenth key) last */
@@ -21,4 +21,14 @@ export function autoOrderProjects(
   return [...projects].sort(
     (a, b) => tier(a) - tier(b) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
   );
+}
+
+/** As the sidebar draws them: each group's projects, then those without one */
+export function groupedOrder(
+  projects: readonly Project[],
+  groups: readonly Pick<ProjectGroup, "id">[],
+): Project[] {
+  const rank = new Map(groups.map((g, i) => [g.id, i]));
+  const of = (p: Project) => rank.get(p.groupId ?? "") ?? groups.length;
+  return [...projects].sort((a, b) => of(a) - of(b));
 }

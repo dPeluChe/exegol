@@ -8,6 +8,7 @@ import { TimeoutError, TransientError, withRetry } from "../../lib/errors";
 import { execFileAsync } from "../../lib/exec-file";
 import { remoteWebUrl } from "../../lib/remote-web-url";
 import { publicProcedure, router } from "../trpc";
+import { branchDiff, sessionFolder } from "./branch-diff-folder";
 import { aiProcedures } from "./diff-ai";
 import {
   coreRust,
@@ -54,6 +55,29 @@ async function runGitPush(cwd: string, args: string[]): Promise<string> {
     },
     { label: "diff.push", maxRetries: 2 },
   );
+}
+
+/** Push, setting the upstream for a new branch */
+async function push(cwd: string): Promise<{ output: string }> {
+  try {
+    const stdout = await runGitPush(cwd, ["push"]);
+    return { output: stdout.trim() };
+  } catch (err) {
+    // If no upstream, auto-set it and retry
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("no upstream branch") || msg.includes("has no upstream")) {
+      const { stdout: branch } = await execFileAsync("git", ["branch", "--show-current"], {
+        cwd,
+      });
+      const out = await runGitPush(cwd, ["push", "--set-upstream", "origin", branch.trim()]).catch(
+        (e) => {
+          throw new Error(gitErrorSummary((e as Error).cause ?? e));
+        },
+      );
+      return { output: out.trim() || "Pushed with upstream set" };
+    }
+    throw new Error(gitErrorSummary((err as Error).cause ?? err));
+  }
 }
 
 // ─── Router ─────────────────────────────────────────────────────────────────
@@ -123,6 +147,24 @@ export const diffRouter = router({
       });
     }),
 
+  /** The session's branch against its base (the repo's default branch): the PR so far */
+  branchDiff: publicProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        agentId: z.string().optional(),
+        prBase: z.string().max(200).optional(),
+        patch: z.boolean().default(false),
+      }),
+    )
+    .query(({ ctx, input }) => {
+      const cwd = sessionFolder(ctx.db, input.projectId, input.agentId);
+      const key = `${input.projectId}|branch|${cwd}|${input.prBase ?? ""}|${input.patch}`;
+      return diffCache.getOrCompute(key, () =>
+        branchDiff(cwd, { prBase: input.prBase, patch: input.patch }),
+      );
+    }),
+
   /** Legacy staged diff */
   stagedDiff: publicProcedure
     .input(z.object({ projectId: z.string(), pathOverride: z.string().optional() }))
@@ -155,8 +197,7 @@ export const diffRouter = router({
       const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
       const args =
         input.files && input.files.length > 0 ? ["add", "--", ...input.files] : ["add", "-A"];
-      await runGit(cwd, args);
-      invalidateProjectDiff(input.projectId);
+      await runGit(cwd, args).finally(() => invalidateProjectDiff(input.projectId));
       return { success: true };
     }),
 
@@ -175,8 +216,7 @@ export const diffRouter = router({
         input.files && input.files.length > 0
           ? ["reset", "-q", "HEAD", "--", ...input.files]
           : ["reset", "-q", "HEAD"];
-      await runGit(cwd, args);
-      invalidateProjectDiff(input.projectId);
+      await runGit(cwd, args).finally(() => invalidateProjectDiff(input.projectId));
       return { success: true };
     }),
 
@@ -201,13 +241,17 @@ export const diffRouter = router({
           /* */
         }
       }
-      // Stage all if requested (avoids race condition from separate stage+commit calls)
-      if (input.stageAll) {
-        await runGit(cwd, ["add", "-A"]);
+      try {
+        // Stage all if requested (avoids race condition from separate stage+commit calls)
+        if (input.stageAll) {
+          await runGit(cwd, ["add", "-A"]);
+        }
+        const stdout = await runGit(cwd, ["commit", "-m", input.message]);
+        return { output: stdout.trim() };
+      } finally {
+        // A refused commit after the add still changed the index
+        invalidateProjectDiff(input.projectId);
       }
-      const stdout = await runGit(cwd, ["commit", "-m", input.message]);
-      invalidateProjectDiff(input.projectId);
-      return { output: stdout.trim() };
     }),
 
   /** Push to remote (auto-sets upstream for new branches) */
@@ -215,28 +259,7 @@ export const diffRouter = router({
     .input(z.object({ projectId: z.string(), pathOverride: z.string().optional() }))
     .mutation(async ({ ctx, input }) => {
       const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
-      try {
-        const stdout = await runGitPush(cwd, ["push"]);
-        return { output: stdout.trim() };
-      } catch (err) {
-        // If no upstream, auto-set it and retry
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes("no upstream branch") || msg.includes("has no upstream")) {
-          const { stdout: branch } = await execFileAsync("git", ["branch", "--show-current"], {
-            cwd,
-          });
-          const out = await runGitPush(cwd, [
-            "push",
-            "--set-upstream",
-            "origin",
-            branch.trim(),
-          ]).catch((e) => {
-            throw new Error(gitErrorSummary((e as Error).cause ?? e));
-          });
-          return { output: out.trim() || "Pushed with upstream set" };
-        }
-        throw new Error(gitErrorSummary((err as Error).cause ?? err));
-      }
+      return push(cwd).finally(() => invalidateProjectDiff(input.projectId));
     }),
 
   /** Get current branch name */

@@ -1,8 +1,14 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { worktreeCopyPatterns } from "@exegol/shared";
+import type Database from "libsql";
+import { getProject } from "../db/queries";
+import { runSetupHook } from "../hooks/project-hooks";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { logger } from "../lib/logger";
 import { coreRust } from "./spawn-env";
+import { cloneDirs, splitCloneDirs } from "./worktree-clone-dirs";
+import { copyLocalFiles } from "./worktree-local-files";
 
 type RootKind = "worktrees" | "pipelines";
 
@@ -33,8 +39,8 @@ function worktreeRootFor(projectName: string, rootKind: RootKind = "worktrees"):
 export const removingWorktrees = new Set<string>();
 
 export const WORKTREE_ROOTS: Record<RootKind, string> = {
-  worktrees: join(homedir(), ".exegol", "worktrees"),
-  pipelines: join(homedir(), ".exegol", "pipelines"),
+  worktrees: join(EXEGOL_HOME, "worktrees"),
+  pipelines: join(EXEGOL_HOME, "pipelines"),
 };
 
 function buildTargetPath(rootKind: RootKind, projectName: string, worktreeName: string): string {
@@ -146,6 +152,52 @@ export function createManagedWorktree(
   throw lastError instanceof Error
     ? lastError
     : new Error(`Failed to create unique worktree for branch '${branchName}'`);
+}
+
+/** Worktrees still copying their local files, by path: a second spawn there waits too */
+const preparing = new Map<string, Promise<void>>();
+
+/** What a spawn reusing `worktreePath` waits for: the copy still running there, else nothing */
+export const worktreeCopied = (worktreePath: string): Promise<void> =>
+  preparing.get(worktreePath) ?? Promise.resolve();
+
+/**
+ * A new worktree's preparation: the project's local files (`copied`, which a spawn waits for),
+ * then its setup hook (`done`, which only a pipeline waits for). Neither rejects
+ */
+export function prepareNewWorktree(
+  db: Database.Database,
+  projectId: string,
+  projectPath: string,
+  worktreePath: string,
+  branchName: string,
+): { copied: Promise<void>; done: Promise<void> } {
+  const { dirs, files } = splitCloneDirs(
+    worktreeCopyPatterns(getProject(db, projectId)?.worktreeCopy),
+  );
+  const failed = (err: unknown) =>
+    logger.warn(`[WorktreeCopy] failed: ${(err as { code?: unknown }).code ?? "error"}`);
+  const copied = copyLocalFiles(projectPath, worktreePath, files)
+    .then((r) => {
+      if (r.copied + r.skipped > 0) {
+        logger.info(`[WorktreeCopy] copied ${r.copied} local file(s), skipped ${r.skipped}`);
+      }
+    }, failed)
+    .then(async () => {
+      if (dirs.length === 0) return;
+      const started = Date.now();
+      const r = await cloneDirs(projectPath, worktreePath, dirs);
+      logger.info(
+        `[WorktreeCopy] cloned ${r.cloned} folder(s), skipped ${r.skipped}, in ${Date.now() - started}ms`,
+      );
+    })
+    .catch(failed)
+    .finally(() => preparing.delete(worktreePath));
+  preparing.set(worktreePath, copied);
+  const done = copied
+    .then(() => runSetupHook(projectPath, worktreePath, branchName))
+    .catch(() => {});
+  return { copied, done };
 }
 
 export function removeManagedWorktree(

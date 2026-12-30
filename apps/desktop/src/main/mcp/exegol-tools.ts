@@ -1,18 +1,12 @@
-/**
- * T145 — Exegol MCP tool handlers: memory_search, memory_save, knowledge_get.
- * Every write is attributed via `context.agentId` (signed by the caller's
- * EXEGOL_AGENT_ID env, forwarded through the shim); access mode (T58) gates
- * which tools a `read`/`plan` agent may call — the store decides, the agent
- * can't corrupt data even if it tries.
- */
+/** T145: the Exegol MCP tool handlers. Identity and access rules: exegol-identity.ts */
 
-import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { MemoryCategory } from "@exegol/shared";
-import { MEMORY_CATEGORIES } from "@exegol/shared";
+import { acceptsFollowUps, otherCliName } from "@exegol/shared";
 import type Database from "libsql";
+import { HOLD_NOTE } from "../agents/agent-message-queue";
 import {
   AgentMessagingError,
+  assertReachable,
   cancelQueuedMessage,
   checkAgentMessages,
   getMessageDeliveryState,
@@ -20,7 +14,11 @@ import {
   resolveTargetAgent,
   sendAgentMessage,
 } from "../agents/agent-messaging";
+import { messageHistory } from "../agents/message-history";
 import { callBrowserTool, isBrowserTool } from "../browser/agent-browser-tools";
+import { commanderAutonomy, isCommander } from "../commander/home";
+import { recorded } from "../commander/log";
+import { callCommanderTool, projectNamed } from "../commander/tools";
 import { getProject } from "../db/queries";
 import {
   AGENT_LINK_ROLES,
@@ -28,35 +26,28 @@ import {
   createAgentLink,
   reverseLinkExists,
 } from "../db/queries/agent-links";
-import { listActiveAgents } from "../db/queries/agents";
+import { getAgent, listActiveAgents } from "../db/queries/agents";
 import { claimPaths, listProjectClaims, releasePaths } from "../db/queries/path-claims";
 import { getWorktreeByAgentId } from "../db/queries/worktrees";
-import { readProjectBrief } from "../knowledge/brief";
-import { getDigestPath } from "../knowledge/paths";
-import {
-  listMemories,
-  MAX_FACT_CHARS,
-  MAX_QUERY_CHARS,
-  observeMemory,
-  searchMemories,
-} from "../memory/store";
+import { callGenUiTool } from "../gen-ui/tools";
+import { trackTask } from "../lib/main-stalls";
+import { sameName, text } from "../lib/names";
+import { requestIdOf } from "../lib/request-idempotency";
 import { isPathInside, realpathSafeSync } from "../security/path-guard";
-import {
-  EXEGOL_TOOL_NAMES,
-  type ExegolToolContext,
-  ExegolToolError,
-  type ExegolToolName,
-  SEARCH_ONLY_TOOLS,
-} from "./exegol-protocol";
-
-// Tool definitions live in exegol-protocol.ts (dependency-free) so the shim
-// bundle never drags this module's memory/knowledge/db import graph.
-export { EXEGOL_TOOL_DEFS, getToolDefsForAccessMode } from "./exegol-protocol";
+import { isCommanderTool } from "./commander-tool-defs";
+import { callInboxTool } from "./exegol-inbox-tools";
+import { callNotesTool } from "./exegol-notes-tools";
+import { type ExegolToolContext, ExegolToolError, type ExegolToolName } from "./exegol-protocol";
+import { EXEGOL_TOOL_NAMES, NON_WRITE_TOOLS } from "./exegol-tool-defs";
+import { isGenUiTool } from "./gen-ui-tool-defs";
+import { isInboxTool } from "./inbox-tool-defs";
+import { isNotesTool } from "./notes-tool-defs";
+import { toolArguments } from "./tool-arguments";
 
 export { ExegolToolError };
 
 function requireWriteAccess(tool: ExegolToolName, context: ExegolToolContext): void {
-  if (SEARCH_ONLY_TOOLS.has(tool)) return;
+  if (NON_WRITE_TOOLS.has(tool)) return;
   if (context.accessMode !== "write") {
     throw new ExegolToolError(
       `Tool "${tool}" requires write access (agent is in "${context.accessMode}" mode)`,
@@ -65,111 +56,32 @@ function requireWriteAccess(tool: ExegolToolName, context: ExegolToolContext): v
   }
 }
 
-async function handleMemorySearch(
+type Listed = ReturnType<typeof listActiveAgents>;
+
+function agentsAsked(others: Listed, args: Record<string, unknown>, projectId: string): Listed {
+  const wanted = text(args.project).trim();
+  if (!wanted) {
+    return args.all_projects === true ? others : others.filter((a) => a.projectId === projectId);
+  }
+  const listed = others.filter((a) => sameName(a.projectName, wanted));
+  if (listed.length > 0) return listed;
+  const names = [...new Set(others.map((a) => a.projectName))].join(", ") || "none";
+  throw new ExegolToolError(
+    `No live agent in a project named ${JSON.stringify(wanted)}. With live agents: ${names}`,
+    -32602,
+  );
+}
+
+/** Also the caller's OWN identity: agents did not know their session name */
+function handleAgentsList(
   db: Database.Database,
   args: Record<string, unknown>,
   context: ExegolToolContext,
 ) {
-  const query = String(args.query ?? "");
-  if (!query) throw new ExegolToolError("memory_search requires a non-empty query", -32602);
-  if (query.length > MAX_QUERY_CHARS) {
-    // The store enforces it too; translating here keeps the agent's error a
-    // "your input was invalid" instead of an opaque internal failure.
-    throw new ExegolToolError(`memory_search query too long (max ${MAX_QUERY_CHARS})`, -32602);
-  }
-
-  const category = typeof args.category === "string" ? (args.category as MemoryCategory) : null;
-  const results = await searchMemories(db, context.projectId, query);
-  const filtered = category ? results.filter((m) => m.category === category) : results;
-
-  return {
-    facts: filtered.map((m) => ({
-      id: m.id,
-      category: m.category,
-      content: m.content,
-      relevanceScore: m.relevanceScore,
-    })),
-  };
-}
-
-function handleMemoryList(
-  db: Database.Database,
-  args: Record<string, unknown>,
-  context: ExegolToolContext,
-) {
-  const limit = Math.min(Math.max(Number(args.limit) || 10, 1), 30);
-  const category = typeof args.category === "string" ? (args.category as MemoryCategory) : null;
-  const all = listMemories(db, context.projectId);
-  const filtered = category ? all.filter((m) => m.category === category) : all;
-  return {
-    total: filtered.length,
-    facts: filtered.slice(0, limit).map((m) => ({
-      id: m.id,
-      category: m.category,
-      content: m.content,
-      relevanceScore: m.relevanceScore,
-    })),
-  };
-}
-
-function handleMemorySave(
-  db: Database.Database,
-  args: Record<string, unknown>,
-  context: ExegolToolContext,
-) {
-  const fact = String(args.fact ?? "");
-  const category = args.category as MemoryCategory;
-  if (!fact) throw new ExegolToolError("memory_save requires a non-empty fact", -32602);
-  if (fact.length > MAX_FACT_CHARS) {
-    throw new ExegolToolError(`memory_save fact too long (max ${MAX_FACT_CHARS})`, -32602);
-  }
-  if (!MEMORY_CATEGORIES.includes(category)) {
-    throw new ExegolToolError(
-      `memory_save requires a valid category (one of ${MEMORY_CATEGORIES.join(", ")})`,
-      -32602,
-    );
-  }
-
-  const id = observeMemory(db, {
-    projectId: context.projectId,
-    category,
-    content: fact,
-    sourceAgentId: context.agentId,
-    relevanceScore: 0.6,
-  });
-  return { id };
-}
-
-function handleKnowledgeGet(
-  db: Database.Database,
-  args: Record<string, unknown>,
-  context: ExegolToolContext,
-) {
-  const project = getProject(db, context.projectId);
-  if (!project) throw new ExegolToolError(`Project ${context.projectId} not found`, -32603);
-
-  // STRICTLY read-only: this runs for read/plan agents too — creating
-  // PROJECT.md or regenerating DIGEST.md here would dirty the user's repo
-  // from a read call (and violate the read-mode contract).
-  const section = typeof args.section === "string" ? args.section : null;
-  const result: { brief?: string | null; digest?: string | null } = {};
-
-  if (section === "brief" || !section) {
-    result.brief = readProjectBrief(project.path);
-  }
-  if (section === "digest" || !section) {
-    const digestPath = getDigestPath(project.path);
-    result.digest = existsSync(digestPath) ? readFileSync(digestPath, "utf-8") : null;
-  }
-  return result;
-}
-
-/** T157: other live agents the caller can message, plus the caller's OWN
- *  identity (agents didn't know their own session name — "me llamó Juanito y
- *  no sé de dónde salió", 2026-08-12). */
-function handleAgentsList(db: Database.Database, context: ExegolToolContext) {
   const all = listActiveAgents(db);
   const me = all.find((a) => a.id === context.agentId);
+  const others = all.filter((a) => a.id !== context.agentId && acceptsFollowUps(a));
+  const listed = agentsAsked(others, args, context.projectId);
   // Shape is a CONTRACT: `self` and `agents` are always present, so a client
   // can destructure without guarding (a caller crashed when an early response
   // omitted `self` — Juanito, 2026-08-13).
@@ -177,18 +89,19 @@ function handleAgentsList(db: Database.Database, context: ExegolToolContext) {
     self: {
       id: context.agentId,
       name: me?.alias ?? null,
-      note: "This is YOU. Sign messages with this name; others reach you via agent_send with it. Your id and name do not change for the rest of this session.",
+      cli_name: me ? otherCliName(me) : null,
+      note: "This is YOU. Sign messages with this name; others reach you via agent_send with it. Your id does not change for the rest of this session; the name changes only if the person renames you.",
     },
-    agents: all
-      .filter((a) => a.id !== context.agentId)
-      .map((a) => ({
-        id: a.id,
-        name: a.alias ?? null,
-        provider: a.cliType,
-        project: a.projectName,
-        status: a.status,
-        task: a.taskDescription.slice(0, 120),
-      })),
+    agents: listed.map((a) => ({
+      id: a.id,
+      name: a.alias ?? null,
+      cli_name: otherCliName(a),
+      provider: a.cliType,
+      project: a.projectName,
+      status: a.status,
+      task: a.taskDescription.slice(0, 120),
+    })),
+    inOtherProjects: others.length - listed.length,
   };
 }
 
@@ -202,19 +115,29 @@ function handleAgentSend(
   const targetId = String(args.target ?? "");
   const message = String(args.message ?? "");
   if (!targetId) throw new ExegolToolError("agent_send requires target (name or id)", -32602);
+  if (isCommander(db, context) && commanderAutonomy(db) === "ask") {
+    throw new ExegolToolError(
+      "The person set you to ask first: show them the message and the session it is for, and let them send it.",
+      -32010,
+    );
+  }
   const result = sendAgentMessage(db, {
     fromAgentId: context.agentId,
     toAgentId: targetId,
     text: message,
     expectsReply: args.expects_reply !== false,
-    clientKey: typeof args.message_id === "string" ? args.message_id.slice(0, 200) : undefined,
+    clientKey: requestIdOf(args.request_id ?? args.message_id) ?? undefined,
     inReplyTo: typeof args.in_reply_to === "string" ? args.in_reply_to : undefined,
   });
+  const held = result.delivered
+    ? undefined
+    : getMessageDeliveryState(db, result.messageId, context.agentId).heldBy;
   return {
     messageId: result.messageId,
     status: result.delivered ? "delivered" : "queued_for_next_turn_boundary",
+    ...(held ? { held_by: HOLD_NOTE[held] } : {}),
     ...(result.duplicate
-      ? { duplicate: true, note: "Already sent earlier with this message_id — not re-sent." }
+      ? { duplicate: true, note: "Already sent earlier with this request_id — not re-sent." }
       : {}),
   };
 }
@@ -227,7 +150,8 @@ function handleMessageStatus(
 ) {
   const messageId = String(args.message_id ?? "");
   if (!messageId) throw new ExegolToolError("message_status requires message_id", -32602);
-  return getMessageDeliveryState(db, messageId, context.agentId);
+  const { heldBy, ...state } = getMessageDeliveryState(db, messageId, context.agentId);
+  return heldBy ? { ...state, held_by: HOLD_NOTE[heldBy] } : state;
 }
 
 /** T172: a queued message is still ours — withdrawing it beats sending a
@@ -375,6 +299,7 @@ function handleAgentLink(
   if (target.id === context.agentId) {
     throw new ExegolToolError("cannot link to yourself", -32602);
   }
+  assertReachable(target);
   const once = args.once !== false;
   // Cycle guard: a recurring (once:false) link whose reverse already exists is
   // a perpetual A↔B notify machine (simplify A7). One-shots are self-limiting.
@@ -405,30 +330,59 @@ function handleAgentLink(
 export async function callExegolTool(
   db: Database.Database,
   tool: string,
-  args: Record<string, unknown>,
+  given: unknown,
   context: ExegolToolContext,
 ): Promise<unknown> {
   if (!(EXEGOL_TOOL_NAMES as readonly string[]).includes(tool)) {
     throw new ExegolToolError(`Unknown tool: ${tool}`, -32601);
   }
   const toolName = tool as ExegolToolName;
+  return trackTask(`mcp ${toolName}`, () => runTool(db, toolName, given, context));
+}
+
+async function runTool(
+  db: Database.Database,
+  toolName: ExegolToolName,
+  given: unknown,
+  context: ExegolToolContext,
+): Promise<unknown> {
   requireWriteAccess(toolName, context);
+  const args = toolArguments(toolName, given);
   if (isBrowserTool(toolName)) return callBrowserTool(db, toolName, args, context);
+  if (isCommander(db, context)) {
+    return recorded(db, context.agentId, toolName, args, () =>
+      dispatch(db, toolName, args, context, true),
+    );
+  }
+  return dispatch(db, toolName, args, context, false);
+}
+
+async function dispatch(
+  db: Database.Database,
+  toolName: ExegolToolName,
+  args: Record<string, unknown>,
+  context: ExegolToolContext,
+  commander: boolean,
+): Promise<unknown> {
+  if (isCommanderTool(toolName)) {
+    if (!commander) throw new ExegolToolError(`Unknown tool: ${toolName}`, -32601);
+    return callCommanderTool(db, toolName, args, context);
+  }
+  // The Commander acts in the project it names; anyone else's `project` is ignored
+  const acting =
+    commander && args.project
+      ? { ...context, projectId: projectNamed(db, args.project).id }
+      : context;
+  if (isInboxTool(toolName)) return callInboxTool(db, toolName, args, acting);
+  if (isNotesTool(toolName)) return callNotesTool(db, toolName, args, acting);
+  if (isGenUiTool(toolName)) return callGenUiTool(db, toolName, args, context);
 
   // Single translation point: messaging throws AgentMessagingError (its own
   // JSON-RPC codes), which the socket layer surfaces to the agent verbatim.
   try {
     switch (toolName) {
-      case "memory_search":
-        return await handleMemorySearch(db, args, context);
-      case "memory_list":
-        return handleMemoryList(db, args, context);
-      case "memory_save":
-        return handleMemorySave(db, args, context);
-      case "knowledge_get":
-        return handleKnowledgeGet(db, args, context);
       case "agents_list":
-        return handleAgentsList(db, context);
+        return handleAgentsList(db, args, context);
       case "agent_send":
         return handleAgentSend(db, args, context);
       case "message_status":
@@ -437,6 +391,8 @@ export async function callExegolTool(
         return handleMessageCancel(db, args, context);
       case "messages_check":
         return checkAgentMessages(db, context.agentId);
+      case "messages_list":
+        return messageHistory(db, getAgent(db, context.agentId) ?? { id: context.agentId }, args);
       case "claim_paths":
         return handleClaimPaths(db, args, context);
       case "release_paths":

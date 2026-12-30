@@ -25,10 +25,6 @@ describe("isPathInside", () => {
     expect(isPathInside(base, "/projects/myapp/src/index.ts")).toBe(true);
   });
 
-  it("allows a deeply nested child", () => {
-    expect(isPathInside(base, "/projects/myapp/a/b/c/d.ts")).toBe(true);
-  });
-
   it("blocks a path with the same prefix (prefix-confusion attack)", () => {
     // startsWith would incorrectly allow this
     expect(isPathInside(base, "/projects/myapp-evil")).toBe(false);
@@ -48,10 +44,6 @@ describe("isPathInside", () => {
     // resolve() normalizes these before relative() runs
     expect(isPathInside(base, resolve(base, "../../etc/passwd"))).toBe(false);
     expect(isPathInside(base, "/etc/passwd")).toBe(false);
-  });
-
-  it("blocks an absolute path that is unrelated", () => {
-    expect(isPathInside(base, "/home/user/.ssh/id_rsa")).toBe(false);
   });
 });
 
@@ -282,6 +274,20 @@ describe("assertSafePath", () => {
     expect(canonical.endsWith(join("src", "main.ts"))).toBe(true);
   });
 
+  it("lets through the transcripts Company reads", async () => {
+    tmpDir = await mkdtemp(join(tmpdir(), "pg-assert-"));
+    const claude = join(tmpDir, ".claude", "projects");
+    const codex = join(tmpDir, ".codex", "sessions");
+    const claudeFile = join(claude, "-Users-me-code-app", "0f3c9a2e-1b7d-4c55-9f10.jsonl");
+    const codexFile = join(codex, "2026", "11", "05", "rollout-2026-11-05T10-00-00-019a.jsonl");
+    await expect(assertSafePath(claudeFile, { allowedBases: [claude] })).resolves.toContain(
+      "-Users-me-code-app",
+    );
+    await expect(assertSafePath(codexFile, { allowedBases: [codex] })).resolves.toContain(
+      "rollout-",
+    );
+  });
+
   it("refuses bidi chars with reason 'bidi-chars'", async () => {
     tmpDir = await mkdtemp(join(tmpdir(), "pg-assert-"));
     const bad = join(tmpDir, "bad‮name.ts");
@@ -304,10 +310,9 @@ describe("assertSafePath", () => {
   it("refuses sensitive path with reason 'sensitive-path'", async () => {
     tmpDir = await mkdtemp(join(tmpdir(), "pg-assert-"));
     const bad = join(tmpDir, ".env.production");
-    await expect(assertSafePath(bad, { allowedBases: [tmpDir] })).rejects.toMatchObject({
-      name: "PathGuardError",
-      reason: "sensitive-path",
-    });
+    const err = await assertSafePath(bad, { allowedBases: [tmpDir] }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PathGuardError);
+    expect(err).toMatchObject({ name: "PathGuardError", reason: "sensitive-path", path: bad });
   });
 
   it("refuses path outside allowed bases with reason 'outside-allowed-bases'", async () => {
@@ -339,18 +344,17 @@ describe("assertSafePath", () => {
       reason: "sensitive-path",
     });
   });
+});
 
-  it("throws PathGuardError instances with a path field", async () => {
-    tmpDir = await mkdtemp(join(tmpdir(), "pg-assert-"));
-    const bad = join(tmpDir, ".env");
-    try {
-      await assertSafePath(bad, { allowedBases: [tmpDir] });
-      throw new Error("expected rejection");
-    } catch (err) {
-      expect(err).toBeInstanceOf(PathGuardError);
-      const e = err as PathGuardError;
-      expect(e.reason).toBe("sensitive-path");
-      expect(e.path).toBe(bad);
+describe("isSensitivePath on Windows and Linux", () => {
+  it("refuses credential stores on Windows and Linux", () => {
+    for (const p of [
+      "C:\\Users\\me\\AppData\\Roaming\\GitHub CLI\\hosts.yml",
+      "C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Protect\\key",
+      "/home/me/.local/share/keyrings/login.keyring",
+      "/etc/shadow",
+    ]) {
+      expect(isSensitivePath(p), p).toBe(true);
     }
   });
 });

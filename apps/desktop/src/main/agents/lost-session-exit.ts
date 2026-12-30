@@ -5,12 +5,13 @@ import { logger } from "../lib/logger";
 import { revokeAgentMcpToken } from "../mcp/exegol-server";
 import { forgetTerminalLogs } from "../terminal/mount-log";
 import { forgetTerminalViewers } from "../terminal/pty-visibility";
-import type { SessionMaps } from "./agent-session-callbacks";
 import { lastActiveOf } from "./auto-resume";
 import { addLost } from "./lost-sessions";
+import { forgetOscState } from "./osc-delivery";
 import { detachOutputPipeline } from "./output-pipeline";
+import type { SessionMaps } from "./session-maps";
 import { type AgentContext, broadcastAgentStatus, forgetBroadcastStatus } from "./spawn-env";
-import { forgetTurns } from "./turn-snapshots";
+import { settleTurns } from "./turn-snapshots";
 
 export const lostStep = (reason: string) => `Session interrupted: sidecar stopped (${reason})`;
 
@@ -23,6 +24,7 @@ export function handleLostSession(
   persist: boolean,
 ): void {
   detachOutputPipeline(maps, agent.id);
+  forgetOscState(agent.id);
   maps.sessionIdsCaptured.delete(agent.id);
   maps.dataCallbacks.delete(agent.id);
   maps.contexts.delete(agent.id);
@@ -32,7 +34,7 @@ export function handleLostSession(
   forgetBroadcastStatus(agent.id);
   forgetTerminalViewers(agent.id);
   forgetTerminalLogs(agent.id);
-  forgetTurns(agent.id);
+  settleTurns(agent.id);
   if (!persist) return;
 
   const row = db

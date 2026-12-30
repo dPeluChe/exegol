@@ -10,6 +10,22 @@ export interface LiveSnapshot {
 }
 
 /** `terminal:mount-log`, logged by main as `[TermMount]`: sizes, counts and times, never content */
+/** WebGL contexts in a renderer: parked ones shown again, new ones, parked ones evicted */
+export interface WebglCounts {
+  reused: number;
+  attached: number;
+  evicted: number;
+}
+
+/** One window's terminal repaint after a GPU process crash: WebGL addons alive at each step */
+export interface GpuRepaintReport {
+  views: number;
+  before: number;
+  /** Should be 0: an addon still held keeps xterm's shared glyph atlas, blank since the crash */
+  afterDrop: number;
+  rebuilt: number;
+}
+
 export type MountStats =
   | { kind: "unmount" }
   | {
@@ -38,7 +54,11 @@ export type MountStats =
       reflows: number;
       pending: number;
       ended: "settled" | "timeout" | "switched";
+      webgl: WebglCounts;
     }
+  /** The view's output made `pages` glyph atlas pages in `overMs` (colors that never repeat):
+   *  on the DOM renderer for `domForMs` */
+  | { kind: "atlas-churn"; pages: number; overMs: number; domForMs: number }
   /** One Send to, sent under the target's id: what reached it, never the text. `from`: the
    *  selection at pick time or the one the list opened with */
   | {

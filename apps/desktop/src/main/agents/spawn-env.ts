@@ -1,7 +1,5 @@
-import { exec, execSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
-import { delimiter, join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   type AgentCliType,
   type AgentSignalType,
@@ -14,6 +12,7 @@ import {
 import type Database from "libsql";
 import { getDb } from "../db/client";
 import { createOplogEntry, getAgent, insertActivity, isAgentQuiet, stopAgent } from "../db/queries";
+import { loadCoreRust } from "../lib/core-rust";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { resolveClaimGuardPath } from "../mcp/exegol-mcp-config";
@@ -21,15 +20,10 @@ import { getNotificationBus } from "../notifications/bus";
 import { getApiKey } from "../security/keystore";
 import { type NodeLaunch, nodeLaunch, nodeShellCommand } from "../system/node-launch";
 import { refreshTray } from "../system/tray";
-import {
-  deliverPendingAgentMessages,
-  fireAgentLinks,
-  isAgentAwaitingApproval,
-  setAgentAwaitingApproval,
-} from "./agent-messaging";
-import { COMMAND_ALIASES } from "./cli-catalog";
+import { noteApprovalStatus } from "./agent-message-queue";
+import { deliverPendingAgentMessages, fireAgentLinks } from "./agent-messaging";
+import { followCliName } from "./cli-name";
 import { scoreAgent } from "./scoring";
-import { windowsShell } from "./shell-dialect";
 import { bashPath, HOOKS_DIR, type NotifyEvent, notifyCommand } from "./wrappers";
 
 /** Claude runs hooks through Git Bash on Windows, which wants forward-slash paths */
@@ -64,6 +58,8 @@ interface AgentStatusEvent {
   needsAttention?: boolean;
   /** At its prompt without having finished a turn (`idle` signal): delivers messages, fires no links */
   idleOnly?: boolean;
+  /** From the CLI's own signal (hook or terminal report), not scraped: a turn end there is no question */
+  reported?: boolean;
   /** Pending question text extracted from an `attention` signal's detail, if any. */
   attentionDetail?: string;
   /** Set when a terminal's session became an agent (or went back to its prompt) */
@@ -132,13 +128,7 @@ export function broadcastAgentStatus(event: AgentStatusEvent): void {
   // needsAttention is transient (never persisted), so messaging can't read it
   // from the DB — mirror it here so a sender can't inject into a permission
   // dialog and confirm it with the trailing Enter.
-  // Only leaving waiting_input clears it: a redrawn dialog scraped as plain
-  // waiting_input is still the dialog.
-  setAgentAwaitingApproval(
-    event.agentId,
-    event.needsAttention === true ||
-      (event.status === "waiting_input" && isAgentAwaitingApproval(event.agentId)),
-  );
+  noteApprovalStatus(event.agentId, event);
 
   // T157/T162: turn boundary = a real transition INTO waiting_input that is NOT
   // an attention prompt. Delivering on `needsAttention` would inject (with a
@@ -154,6 +144,7 @@ export function broadcastAgentStatus(event: AgentStatusEvent): void {
       const db = getDb();
       deliverPendingAgentMessages(db, event.agentId);
       if (!event.idleOnly) fireAgentLinks(db, event.agentId);
+      void followCliName(db, { id: event.agentId, cliType: event.cliType }, "turn_end");
     } catch (err) {
       // db not ready during early startup — non-fatal, but never silent: a
       // swallowed delivery failure looks exactly like "nobody wrote to me".
@@ -292,7 +283,9 @@ export function buildClaudeCodeHooksFile(
         ],
         Stop: [hookEntry("finished", true, "stop")],
         PostToolUse: [{ matcher: "*", hooks: [fileEvent("tool_use")] }],
-        UserPromptSubmit: [{ hooks: [fileEvent("prompt_submit")] }],
+        // Over OSC too, in the PTY stream with Stop: a late file event would reopen a closed turn.
+        // No stdout fallback: this hook's stdout joins the prompt
+        UserPromptSubmit: [hookEntry("turn_started", false, "prompt_submit")],
       },
     };
     writeFileSync(path, JSON.stringify(settings, null, 2), "utf-8");
@@ -303,146 +296,12 @@ export function buildClaudeCodeHooksFile(
   }
 }
 
-// ─── Rust native module (git2 worktree ops) ──────────────────────────────
-//
-// Resolution order:
-// 1. Normal require (dev mode + any classic node_modules install).
-// 2. `process.resourcesPath/core-rust` — packaged app via electron-builder's
-//    extraResources. This is where we land in production because
-//    @exegol/core-rust is a bun workspace symlink that lives at the repo
-//    root's node_modules and electron-builder doesn't resolve it through
-//    the usual apps/desktop node_modules collection.
-
-export let coreRust: typeof import("@exegol/core-rust") | null = null;
-try {
-  coreRust = require("@exegol/core-rust");
-} catch {
-  try {
-    const electron = require("electron") as { app?: { isPackaged?: boolean } } | undefined;
-    if (electron?.app?.isPackaged && process.resourcesPath) {
-      const path = require("node:path") as typeof import("node:path");
-      const fallbackPath = path.join(process.resourcesPath, "core-rust");
-      coreRust = require(fallbackPath);
-      logger.info("[AgentManager] Loaded @exegol/core-rust from resourcesPath fallback");
-    } else {
-      throw new Error("not packaged, no fallback");
-    }
-  } catch (err) {
-    logger.warn(
-      `[AgentManager] @exegol/core-rust native module not available — worktrees + Rust git/diff disabled: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-}
+export const coreRust = loadCoreRust();
 
 // ─── PTY constants ──────────────────────────────────────────────────────
 
-const SHELL_PATH_TIMEOUT_MS = 5_000;
 export const DEFAULT_PTY_COLS = 120;
 export const DEFAULT_PTY_ROWS = 30;
-
-// ─── Shell PATH resolution ──────────────────────────────────────────────
-
-/**
- * Get the full user shell PATH. Electron doesn't inherit the full PATH
- * from the user's shell on macOS/Linux.
- */
-/** The login shell: $SHELL, else the account's, else the platform default (zsh is macOS's, not
- *  Linux's). Windows has none: PowerShell, else cmd.exe ($SHELL there is often an MSYS path
- *  ConPTY cannot start) */
-export function loginShell(): string {
-  if (process.platform === "win32") return windowsShell(process.env, findOnPath);
-  let account = "";
-  try {
-    account = userInfo().shell ?? "";
-  } catch {
-    /* no passwd entry */
-  }
-  return process.env.SHELL || account || (process.platform === "darwin" ? "/bin/zsh" : "/bin/bash");
-}
-
-const shellPathCommand = () => `${loginShell()} -ilc 'echo $PATH'`;
-
-function getShellPath(): string {
-  // A Windows app inherits the user's full PATH; there is no login shell to ask
-  if (process.platform === "win32") return process.env.PATH ?? "";
-  try {
-    const result = execSync(shellPathCommand(), {
-      encoding: "utf-8",
-      timeout: SHELL_PATH_TIMEOUT_MS,
-    }).trim();
-    return result || fallbackPath();
-  } catch {
-    return fallbackPath();
-  }
-}
-
-// A heavy rc file can blow the timeout; launchd's PATH alone hides every Homebrew CLI
-function fallbackPath(): string {
-  const home = homedir();
-  const extra = [
-    ...(process.platform === "darwin"
-      ? ["/opt/homebrew/bin"]
-      : ["/snap/bin", "/var/lib/flatpak/exports/bin"]),
-    "/usr/local/bin",
-    join(home, ".local/bin"),
-    join(home, ".bun/bin"),
-    join(home, ".cargo/bin"),
-  ];
-  const parts = (process.env.PATH || "").split(":").filter(Boolean);
-  return [...new Set([...parts, ...extra])].join(":");
-}
-
-let resolvedPath: string | null = null;
-
-/** Resolve the login-shell PATH off the main thread so the first spawn or Doctor run doesn't block on it. */
-export function warmShellPath(): void {
-  if (process.platform === "win32") return;
-  exec(shellPathCommand(), { timeout: SHELL_PATH_TIMEOUT_MS }, (err, stdout) => {
-    // Overwrites a sync fallback too: the real shell PATH wins whenever it arrives
-    if (!err && stdout.trim()) {
-      resolvedPath = stdout.trim();
-      process.env.PATH = resolvedPath;
-    }
-  });
-}
-
-/** Whether `command` resolves to a file on the login shell's PATH: a stat per PATH dir, no
- *  process. Spawn launches what this finds, so the launcher's "installed" asks the same thing */
-export function commandOnPath(command: string): boolean {
-  return findOnPath(command) !== null;
-}
-
-/** Where `command` resolves on the login shell's PATH, or null */
-export function findOnPath(command: string): string | null {
-  if (command.includes("/") || command.includes("\\")) {
-    return existsSync(command) ? command : null;
-  }
-  const exts =
-    process.platform === "win32" ? ["", ...(process.env.PATHEXT ?? ".EXE;.CMD").split(";")] : [""];
-  for (const dir of _getFullPath().split(delimiter)) {
-    if (!dir) continue;
-    for (const ext of exts) {
-      const full = join(dir, command + ext);
-      if (existsSync(full)) return full;
-    }
-  }
-  return null;
-}
-
-/** The binary to launch for a provider command: itself, or the new name it moved to (kilo) */
-export function resolveCommand(command: string): string {
-  if (commandOnPath(command)) return command;
-  return COMMAND_ALIASES[command]?.find(commandOnPath) ?? command;
-}
-
-// Adopted into process.env: main's own execs (gh, git, lsof) otherwise get launchd's PATH from Finder
-export function _getFullPath(): string {
-  if (!resolvedPath) {
-    resolvedPath = getShellPath();
-    process.env.PATH = resolvedPath;
-  }
-  return resolvedPath;
-}
 
 // ─── Worktree helpers ───────────────────────────────────────────────────
 
@@ -495,6 +354,8 @@ function endEvent(agent: AgentContext, status: AgentStatus): AgentStatusEvent {
  * Finalize agent status on process exit: update DB, broadcast, log activity.
  * Returns the final status string, or null if the agent was already terminal.
  */
+const EXIT_CTRL_C = 130;
+
 export function finalizeAgentStatus(
   db: Database.Database,
   agent: AgentContext,
@@ -512,7 +373,9 @@ export function finalizeAgentStatus(
       return null;
     }
 
-    const finalStatus: "completed" | "failed" | "stopped" = stoppedByUser
+    // 130 = 128 + SIGINT: the person quit the CLI with Ctrl+C, which is no failure
+    const quitByPerson = stoppedByUser || exitCode === EXIT_CTRL_C;
+    const finalStatus: "completed" | "failed" | "stopped" = quitByPerson
       ? "stopped"
       : exitCode === 0
         ? "completed"
@@ -520,8 +383,8 @@ export function finalizeAgentStatus(
     logger.info(`[Finalize] ${agent.id} (${agent.cliType}) → ${finalStatus} (exit=${exitCode})`);
     stopAgent(db, agent.id, finalStatus);
     broadcastAgentStatus(endEvent(agent, finalStatus));
-    // The user just pressed Stop: no desktop notification about it
-    if (agent.cliType !== "shell" && !stoppedByUser && !isAgentQuiet(db, agent.id)) {
+    // The user just pressed Stop or Ctrl+C: no desktop notification about it
+    if (agent.cliType !== "shell" && !quitByPerson && !isAgentQuiet(db, agent.id)) {
       getNotificationBus().emit({
         type: finalStatus === "completed" ? "agent:finished" : "agent:failed",
         title: `Agent ${finalStatus}`,

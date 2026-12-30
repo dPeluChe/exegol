@@ -1,23 +1,20 @@
 import { LIVE_STATUSES } from "@exegol/shared";
 import { cn } from "@exegol/ui";
+import { ArrowUpRight, ChevronDown, GripVertical, PinOff, RefreshCw, X } from "lucide-react";
 import {
-  ArrowUpRight,
-  ChevronDown,
-  GripVertical,
-  Maximize2,
-  Minimize2,
-  PinOff,
-  X,
-} from "lucide-react";
-import { type DragEvent, useRef, useState } from "react";
+  type Dispatch,
+  type DragEvent,
+  memo,
+  type SetStateAction,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useShallow } from "zustand/react/shallow";
+import { kickTerminal } from "../../../lib/dispatch-refit";
 import { rememberMirrorFocus } from "../../../lib/pane-focus";
 import { type AgentState, useAgentStore } from "../../../stores/agents";
-import {
-  DEFAULT_CARD_FONT,
-  MAX_OPEN_MIRRORS,
-  stepCardFont,
-  useWatchStore,
-} from "../../../stores/watch";
+import { MAX_OPEN_MIRRORS, useWatchStore } from "../../../stores/watch";
 import { AgentQuestion } from "../../agents/AgentQuestion";
 import { ResumeButton } from "../../agents/ResumeButton";
 import { AgentIcon } from "../../common/AgentIcon";
@@ -25,9 +22,11 @@ import { FilterChip } from "../../common/FilterChip";
 import { ProjectChip, type ProjectMeta } from "../../common/ProjectChip";
 import { SessionAlias } from "../../common/SessionAlias";
 import { StatusDot } from "../../common/StatusDot";
-import { ErrorBoundary, paneFallback } from "../../ErrorBoundary";
+import { CardSizeControls } from "../../terminal/CardSizeControls";
+import { CliUpdateControl } from "../../terminal/CliUpdateControl";
 import { FollowUpControl } from "../../terminal/FollowUpControl";
-import { TerminalInstance, type TerminalInstanceHandle } from "../../terminal/TerminalInstance";
+import { MirrorFrame } from "../../terminal/MirrorFrame";
+import type { TerminalInstanceHandle } from "../../terminal/TerminalInstance";
 import { WatchCardMenu } from "./DashboardMenus";
 import { WatchGoneCard, WatchGoneStrip } from "./WatchGoneStrip";
 
@@ -43,6 +42,33 @@ interface DragProps {
   onDrop: (e: DragEvent) => void;
 }
 
+type SetDragOver = Dispatch<SetStateAction<string | null>>;
+
+function dragPropsFor(
+  id: string,
+  setDragOver: SetDragOver,
+  moveWatched: (from: string, to: string) => void,
+): DragProps {
+  return {
+    draggable: true,
+    onDragStart: (e) => {
+      e.dataTransfer.setData(DRAG_TYPE, id);
+      e.dataTransfer.effectAllowed = "move";
+    },
+    onDragOver: (e) => {
+      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+      e.preventDefault();
+      setDragOver(id);
+    },
+    onDragLeave: () => setDragOver((cur) => (cur === id ? null : cur)),
+    onDrop: (e) => {
+      const moved = e.dataTransfer.getData(DRAG_TYPE);
+      setDragOver(null);
+      if (moved) moveWatched(moved, id);
+    },
+  };
+}
+
 /**
  * T194: sessions pinned from any project, each with an interactive mirror of its
  * terminal. The mirror types into the session but the pane that owns it keeps
@@ -52,7 +78,7 @@ interface DragProps {
  * in its row as a thin vertical strip. Order is the user's (drag strips or card
  * headers); a session that needs input opens itself in place.
  */
-export function WatchingSection({
+export const WatchingSection = memo(function WatchingSection({
   projectMeta,
   onOpenAgent,
 }: {
@@ -64,12 +90,17 @@ export function WatchingSection({
   const columns = useWatchStore((s) => s.columns);
   const setColumns = useWatchStore((s) => s.setColumns);
   const moveWatched = useWatchStore((s) => s.moveWatched);
-  const agents = useAgentStore((s) => s.agents);
-  const attentionItems = useAgentStore((s) => s.attentionItems);
+  // Only the watched sessions: a push for any other agent leaves the section alone
+  const agents = useAgentStore(
+    useShallow((s) => Object.fromEntries(watched.map((id) => [id, s.agents[id]]))),
+  );
+  const unreadIds = useAgentStore(
+    useShallow((s) => watched.filter((id) => s.attentionItems[id]?.read === false)),
+  );
   const gone = useWatchStore((s) => s.gone);
   const [dragOver, setDragOver] = useState<string | null>(null);
 
-  const needsInput = (id: string) => !!attentionItems[id] && !attentionItems[id]?.read;
+  const needsInput = (id: string) => unreadIds.includes(id);
   // A question opens a mirror on its own, but the open cap holds for it too
   const openIds = new Set(
     watched
@@ -97,24 +128,7 @@ export function WatchingSection({
   }
   if (row.length) rows.push(row);
 
-  const dragProps = (id: string): DragProps => ({
-    draggable: true,
-    onDragStart: (e) => {
-      e.dataTransfer.setData(DRAG_TYPE, id);
-      e.dataTransfer.effectAllowed = "move";
-    },
-    onDragOver: (e) => {
-      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
-      e.preventDefault();
-      setDragOver(id);
-    },
-    onDragLeave: () => setDragOver((cur) => (cur === id ? null : cur)),
-    onDrop: (e) => {
-      const moved = e.dataTransfer.getData(DRAG_TYPE);
-      setDragOver(null);
-      if (moved) moveWatched(moved, id);
-    },
-  });
+  const dragProps = (id: string) => dragPropsFor(id, setDragOver, moveWatched);
 
   return (
     <section className="space-y-2">
@@ -145,7 +159,6 @@ export function WatchingSection({
               needsInput: needsInput(id),
               project: agent ? projectMeta.get(agent.projectId) : undefined,
               dropTarget: dragOver === id,
-              dragProps: dragProps(id),
             };
             const goneInfo = gone[id];
             if (openIds.has(id) && !agent && goneInfo) {
@@ -155,19 +168,27 @@ export function WatchingSection({
                   gone={goneInfo}
                   agentId={id}
                   height={FULL_HEIGHT}
-                  dragProps={common.dragProps}
+                  dragProps={dragProps(id)}
                   dropTarget={common.dropTarget}
                 />
               );
             }
             return openIds.has(id) && agent ? (
-              <WatchCard key={id} agent={agent} onOpenAgent={onOpenAgent} {...common} />
+              <WatchCard
+                key={id}
+                agent={agent}
+                onOpenAgent={onOpenAgent}
+                {...common}
+                setDragOver={setDragOver}
+                moveWatched={moveWatched}
+              />
             ) : (
               <CollapsedStrip
                 key={id}
                 agentId={id}
                 agent={agent}
                 onOpenAgent={onOpenAgent}
+                dragProps={dragProps(id)}
                 {...common}
               />
             );
@@ -179,7 +200,7 @@ export function WatchingSection({
       </div>
     </section>
   );
-}
+});
 
 function CollapsedStrip({
   agentId,
@@ -258,21 +279,28 @@ function CollapsedStrip({
   );
 }
 
-function WatchCard({
+// Memo: an open card holds a live mirror; only its own agent's changes should re-render it
+const WatchCard = memo(function WatchCard({
   agent,
   needsInput,
   project,
   onOpenAgent,
   dropTarget,
-  dragProps,
+  setDragOver,
+  moveWatched,
 }: {
   agent: AgentState;
   needsInput: boolean;
   project: ProjectMeta | undefined;
   onOpenAgent: (agent: AgentState) => void;
   dropTarget: boolean;
-  dragProps: DragProps;
+  setDragOver: SetDragOver;
+  moveWatched: (from: string, to: string) => void;
 }) {
+  const dragProps = useMemo(
+    () => dragPropsFor(agent.id, setDragOver, moveWatched),
+    [agent.id, setDragOver, moveWatched],
+  );
   const openedByUser = useWatchStore((s) => s.open.includes(agent.id));
   const toggleOpen = useWatchStore((s) => s.toggleOpen);
   const toggleWatch = useWatchStore((s) => s.toggleWatch);
@@ -296,6 +324,7 @@ function WatchCard({
       onCollapse={collapse}
     >
       <div
+        data-watching-card
         style={{ height: FULL_HEIGHT }}
         className={cn(
           "flex min-w-0 flex-1 flex-col rounded-xl border bg-bg-secondary/40",
@@ -330,7 +359,18 @@ function WatchCard({
             )}
           </div>
           <FollowUpControl agentId={agent.id} className="py-0.5 text-[10px]" />
+          {live && <CliUpdateControl agentId={agent.id} />}
           {live && <CardSizeControls agentId={agent.id} />}
+          {live && (
+            <button
+              type="button"
+              onClick={() => kickTerminal(agent.id)}
+              className="shrink-0 rounded p-1 text-text-muted hover:bg-white/10 hover:text-text-primary"
+              title="Refresh terminal: the CLI redraws its screen"
+            >
+              <RefreshCw className="h-3 w-3" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onOpenAgent(agent)}
@@ -356,30 +396,18 @@ function WatchCard({
         {live ? (
           // Focusing the mirror keeps it open after the question is answered and
           // clears the attention badge, as reading it in its pane would.
-          <div
+          <MirrorFrame
+            agent={agent}
+            terminalRef={terminalRef}
+            cardFont={cardFont}
+            menuOnRightButton
             className="mx-2 mb-2 min-h-0 flex-1 overflow-hidden rounded-md border border-border bg-black/40 p-1"
-            data-mirror-agent-id={agent.id}
-            // Our menu takes the right button: a TUI tracking the mouse must not get the press
-            onMouseDownCapture={(e) => {
-              if (e.button === 2) e.stopPropagation();
-            }}
             onFocusCapture={() => {
               rememberMirrorFocus(agent.id);
               if (!openedByUser) toggleOpen(agent.id);
               if (needsInput) useAgentStore.getState().markAttentionRead(agent.id);
             }}
-          >
-            <ErrorBoundary fallback={paneFallback}>
-              <TerminalInstance
-                ref={terminalRef}
-                key={`mirror-${agent.id}`}
-                agentId={agent.id}
-                cliType={agent.cliType}
-                mirror
-                cardFont={cardFont}
-              />
-            </ErrorBoundary>
-          </div>
+          />
         ) : (
           <div className="mx-3 mb-2 flex items-center gap-2 text-[11px] text-text-muted">
             <span>Session ended ({agent.status}).</span>
@@ -389,44 +417,4 @@ function WatchCard({
       </div>
     </WatchCardMenu>
   );
-}
-
-/**
- * A-/A+ and "fit session to card": a plain mirror shows the owner pane's grid
- * shrunk to fit, which gets tiny side by side. Sizing the session to the card
- * reads at a normal font; the pane takes the size back when it is shown again.
- */
-function CardSizeControls({ agentId }: { agentId: string }) {
-  const cardFont = useWatchStore((s) => s.cardFont[agentId]);
-  const setCardFont = useWatchStore((s) => s.setCardFont);
-  const sizing = cardFont !== undefined;
-  const step = (delta: number) => stepCardFont(agentId, delta);
-  const btn =
-    "rounded px-1 py-0.5 text-[10px] text-text-muted hover:bg-white/10 hover:text-text-primary";
-
-  return (
-    <div className="flex shrink-0 items-center gap-0.5">
-      <button type="button" onClick={() => step(-1)} className={btn} title="Smaller text">
-        A−
-      </button>
-      {sizing && (
-        <span className="w-5 text-center text-[10px] tabular-nums text-accent">{cardFont}</span>
-      )}
-      <button type="button" onClick={() => step(1)} className={btn} title="Larger text">
-        A+
-      </button>
-      <button
-        type="button"
-        onClick={() => setCardFont(agentId, sizing ? null : DEFAULT_CARD_FONT)}
-        className={cn(btn, sizing && "text-accent")}
-        title={
-          sizing
-            ? "Stop sizing the session here: show the pane's layout, scaled to fit"
-            : "Fit the session to this card: readable text, but it changes the session's width, and a CLI that redraws in place (Claude) can leave overlapped lines when you switch between the card and its pane"
-        }
-      >
-        {sizing ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-      </button>
-    </div>
-  );
-}
+});

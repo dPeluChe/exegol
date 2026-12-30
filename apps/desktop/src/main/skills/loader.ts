@@ -1,4 +1,3 @@
-import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type {
@@ -9,30 +8,9 @@ import type {
   SkillSource,
 } from "@exegol/shared";
 import { SKILL_CATEGORIES } from "@exegol/shared";
+import { commandOnPath } from "../agents/shell-path";
+import { parseFrontmatter } from "../lib/frontmatter";
 import { logger } from "../lib/logger";
-
-// ─── Frontmatter parser ──────────────────────────────────────────────────────
-
-interface ParsedSkillFile {
-  meta: Record<string, string>;
-  body: string;
-}
-
-function parseFrontmatter(content: string): ParsedSkillFile {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  if (!match) return { meta: {}, body: content };
-
-  const meta: Record<string, string> = {};
-  const yamlBlock = match[1] ?? "";
-  for (const line of yamlBlock.split("\n")) {
-    const idx = line.indexOf(":");
-    if (idx > 0) {
-      meta[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
-    }
-  }
-
-  return { meta, body: match[2] ?? "" };
-}
 
 function parseCommaSeparated(value: string | undefined): string[] {
   if (!value) return [];
@@ -44,29 +22,13 @@ function parseCommaSeparated(value: string | undefined): string[] {
 
 // ─── Requirement checking ────────────────────────────────────────────────────
 
-// Cached: discovery runs on every spawn, and each execSync blocks the main
-// process up to 3s. Installed binaries don't churn — 5 min TTL is plenty.
-const binCache = new Map<string, { ok: boolean; ts: number }>();
-const BIN_CACHE_TTL = 300_000;
-
 function isBinAvailable(bin: string): boolean {
   // Validate bin name to prevent command injection
   if (!/^[a-zA-Z0-9._-]+$/.test(bin)) {
     logger.warn(`[Skills] Rejected suspicious binary name: ${bin}`);
     return false;
   }
-  const cached = binCache.get(bin);
-  if (cached && Date.now() - cached.ts < BIN_CACHE_TTL) return cached.ok;
-
-  let ok: boolean;
-  try {
-    execSync(`command -v ${bin}`, { stdio: "ignore", timeout: 3_000 });
-    ok = true;
-  } catch {
-    ok = false;
-  }
-  binCache.set(bin, { ok, ts: Date.now() });
-  return ok;
+  return commandOnPath(bin);
 }
 
 function checkRequirements(requires: SkillRequirements): boolean {

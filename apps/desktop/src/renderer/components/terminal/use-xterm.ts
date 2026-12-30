@@ -1,11 +1,11 @@
-import { gridLabel } from "@exegol/shared";
+import { DEFAULT_TERMINAL_FONT, gridLabel } from "@exegol/shared";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { SerializeAddon } from "@xterm/addon-serialize";
 import type { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLatest } from "../../hooks/use-latest";
 import { useSettings } from "../../hooks/use-trpc";
-import { GPU_REPAINT_EVENT, type GpuRepaintDetail } from "../../lib/gpu-repaint";
+import { kickTerminal } from "../../lib/dispatch-refit";
 import { claimPaneFocus } from "../../lib/pane-focus";
 import { noteSwitchMount } from "../../lib/project-switch-log";
 import { useTerminalStore } from "../../stores/terminals";
@@ -14,49 +14,25 @@ import {
   getProjectState,
   useWorkspaceStore,
 } from "../../stores/workspace";
-import { layoutHasPane } from "../../stores/workspace/helpers";
 import { refitWhenFontLoads } from "./font-ready";
 import { mountRepaint } from "./live-seq";
 import { createSettleTracker, SETTLE_WINDOW_MS } from "./mount-settle";
 import { trackMousePress } from "./mouse-release";
+import { cancelPtyResize, fitAndSyncSize, fitMirror } from "./terminal-fit";
+import { type SnapshotApplied, setupTerminalSession, type TerminalSession } from "./terminal-setup";
+import { createWebglController, listenGpuRepaint, type WebglController } from "./terminal-webgl";
+import { useTerminalVisibility } from "./use-terminal-visibility";
+import { trackTerminalView } from "./webgl-budget";
 import {
-  cancelPtyResize,
-  fitAndSyncSize,
-  fitMirror,
-  type SnapshotApplied,
-  setupTerminalSession,
-  type TerminalSession,
-} from "./terminal-setup";
-import {
-  CANVAS_ONLY_CLI_TYPES,
-  DARK_BLACK_TERMINAL_THEME,
-  DARK_TERMINAL_THEME,
-  LIGHT_TERMINAL_THEME,
-  type TerminalInstanceProps,
-} from "./terminal-types";
-import { createWebglController, type WebglController } from "./terminal-webgl";
-import { HIDE_DEBOUNCE_MS, useTerminalVisibility } from "./use-terminal-visibility";
-import { trackTerminalView, webglBudget } from "./webgl-budget";
-
-/** Sessions this renderer has mounted an owner view of: the first mount kicks an alt screen */
-const mountedSessions = new Set<string>();
-/** The grid each session's pane last fitted at, for the next mount to start from */
-const lastGrids = new Map<string, { cols: number; rows: number }>();
-
-function resolveTerminalTheme(theme: string) {
-  const isLight =
-    theme === "light" ||
-    (theme === "system" && window.matchMedia("(prefers-color-scheme: light)").matches);
-  if (isLight) return LIGHT_TERMINAL_THEME;
-  return theme === "dark-black" ? DARK_BLACK_TERMINAL_THEME : DARK_TERMINAL_THEME;
-}
-
-type UseXtermArgs = Omit<TerminalInstanceProps, "paneId" | "readOnly" | "liveFeed" | "mirror"> & {
-  paneId: string | undefined;
-  readOnly: boolean;
-  liveFeed: boolean;
-  mirror: boolean;
-};
+  inActiveTab,
+  isShown,
+  lastGrids,
+  mountedSessions,
+  observeContainerSize,
+  resolveTerminalTheme,
+  type UseXtermArgs,
+  wantsWebgl,
+} from "./xterm-view-helpers";
 
 /** The xterm.js lifecycle (rule 4: external system sync): session mount, sizing,
  *  appearance, visibility-driven WebGL and dormant ring, and window refit events */
@@ -82,9 +58,6 @@ export function useXterm({
   const refitRef = useRef<() => void>(() => {});
   // A hide dropped a size this view was settling: refit once it is back on screen
   const resizeDroppedRef = useRef(false);
-  // WebGL cells are whole device pixels (8.0 vs the DOM's 8.43 px): a fit before the addon attaches
-  // lands ~5% fewer columns and refits a frame later (`settled 130x57 -> 137x57`)
-  const webglPendingRef = useRef(false);
   // The live session in state, so the visibility effects re-run on every rebuild
   const [session, setSession] = useState<TerminalSession | null>(null);
   // Inactive tabs and the Agents area under the Dashboard are `invisible`, which xterm and an
@@ -98,7 +71,7 @@ export function useXterm({
 
   const { data: settings } = useSettings();
   const fontSize = settings?.terminalFontSize ?? 14;
-  const fontFamily = settings?.terminalFontFamily ?? "Menlo, Monaco, monospace";
+  const fontFamily = settings?.terminalFontFamily ?? DEFAULT_TERMINAL_FONT;
   const terminalTheme = resolveTerminalTheme(settings?.theme ?? "dark");
 
   // A card that sizes its session behaves like an owner pane for sizing only
@@ -163,16 +136,15 @@ export function useXterm({
       const t = terminalRef.current;
       if (settled || !applied || !fitted || !t) return;
       settled = true;
-      const owner = !readOnly && !mirror;
       const repaint = mountRepaint({
-        owner,
+        live: !readOnly,
         alternate: t.buffer.active.type === "alternate",
         firstMount: !mountedSessions.has(agentId),
         snapshotBytes: applied.bytes,
         snap: applied.grid,
         fit: { cols: t.cols, rows: t.rows },
       });
-      if (owner) mountedSessions.add(agentId);
+      if (!readOnly) mountedSessions.add(agentId);
       if (repaint === "kick") window.api.terminal.redraw(agentId);
       window.api.terminal.mountLog(agentId, {
         kind: "mount",
@@ -253,9 +225,20 @@ export function useXterm({
     if (live.cardOwns && live.cardFont) {
       next.terminal.options.fontSize = live.cardFont;
     }
-    webglPendingRef.current = wantsWebgl(mirror, live.cliType);
+    // Parked and concealed until the visibility effect shows it: never a DOM frame first
+    webglRef.current = wantsWebgl(mirror, live.cliType)
+      ? createWebglController(next.terminal, {
+          // Same as the menu's Refresh Terminal: the resize makes a TUI redraw its screen
+          onLost: () => kickTerminal(agentId),
+          onRendererChanged: () => refitRef.current(),
+          onChurn: (trip) =>
+            window.api.terminal.mountLog(agentId, { kind: "atlas-churn", ...trip }),
+        })
+      : null;
     const refit = () => {
-      if (webglPendingRef.current) return;
+      // WebGL cells are whole device pixels (8.0 vs the DOM's 8.43 px): a fit before the addon
+      // attaches lands ~5% fewer columns and refits a frame later (`settled 130x57 -> 137x57`)
+      if (webglRef.current?.pending()) return;
       if (!latest.current.sizeTerminal(next.terminal, next.fitAddon)) return;
       settle?.fit(gridLabel(next.terminal.cols, next.terminal.rows));
       fitted = true;
@@ -365,9 +348,6 @@ export function useXterm({
     const terminal = session?.terminal;
     // Rebuilt earlier in this commit: the render carrying the new session attaches
     if (!terminal || terminal !== terminalRef.current) return;
-    // Mirrors draw on canvas: several open at once would eat into Chromium's
-    // ~16 WebGL contexts, and each one rebuilds its atlas on every font fit
-    const useCanvas = !wantsWebgl(mirror, cliType);
     const onScreen = isVisible && shown;
     // A size measured just before hiding is not the one it comes back to
     if (!onScreen && cancelPtyResize(agentId, terminal)) resizeDroppedRef.current = true;
@@ -375,71 +355,62 @@ export function useXterm({
       resizeDroppedRef.current = false;
       refitRef.current();
     }
-    if (onScreen && !webglRef.current && !useCanvas) {
-      // Same as the menu's Refresh Terminal: the resize makes a TUI redraw its screen
-      const controller = createWebglController(terminal, () =>
-        window.dispatchEvent(new CustomEvent("exegol:kick-terminal", { detail: { agentId } })),
-      );
-      controller.attach();
-      webglRef.current = controller;
-      if (webglPendingRef.current) {
-        webglPendingRef.current = false;
-        refitRef.current();
-      }
-    } else if (!onScreen && webglRef.current) {
-      // Debounced like the IPC hide: scrolling past must not tear down and
-      // rebuild a GL context and its glyph atlas every time
-      const timer = setTimeout(() => {
-        webglRef.current?.dispose();
-        webglRef.current = null;
-        webglPendingRef.current = !useCanvas && !webglBudget.isDomOnly();
-      }, HIDE_DEBOUNCE_MS);
-      return () => clearTimeout(timer);
-    }
-  }, [session, isVisible, shown, mirror, cliType, agentId]);
+    // Parking is at once: the context stays, it only becomes the first a shown terminal may take
+    if (onScreen) webglRef.current?.unpark();
+    else webglRef.current?.park();
+  }, [session, isVisible, shown, agentId]);
 
-  // T155 (verify session): manual "Refresh Terminal" from the pane menu —
-  // refit + SIGWINCH jiggle + repaint, for TUIs stuck black after reload.
+  // A shell promoted to a canvas-only CLI (or a cliType that loaded after mount) drops WebGL
+  useEffect(() => {
+    if (!session || wantsWebgl(mirror, cliType) || !webglRef.current) return;
+    webglRef.current.dispose();
+    webglRef.current = null;
+    refitRef.current();
+  }, [session, mirror, cliType]);
+
+  // Refit, redraw this view and have the CLI repaint (all of it, or only an alt screen). Pane and
+  // mirror of one session both ask; main makes one repaint of the burst
+  const repaintView = useCallback(
+    (onlyAlt: boolean) => {
+      const terminal = terminalRef.current;
+      if (!terminal) return false;
+      handleResize();
+      terminal.refresh(0, terminal.rows - 1);
+      if (!readOnly && (!onlyAlt || terminal.buffer.active.type === "alternate")) {
+        window.api.terminal.redraw(agentId);
+      }
+      return true;
+    },
+    [agentId, readOnly, handleResize],
+  );
+
+  // Refresh Terminal (pane menu, Watching card)
   useEffect(() => {
     const handleKick = (e: Event) => {
       const detail = (e as CustomEvent).detail as { agentId?: string } | undefined;
       if (detail?.agentId !== agentId) return;
-      const terminal = terminalRef.current;
-      if (!terminal || mirror) return;
       try {
-        handleResize();
-        if (!readOnly) window.api.terminal.redraw(agentId);
-        terminal.refresh(0, terminal.rows - 1);
+        repaintView(false);
       } catch {
         /* not ready */
       }
     };
     window.addEventListener("exegol:kick-terminal", handleKick);
     return () => window.removeEventListener("exegol:kick-terminal", handleKick);
-  }, [agentId, mirror, readOnly, handleResize]);
+  }, [agentId, repaintView]);
 
   // GPU process crashed (lib/gpu-repaint): a context xterm "restored" while hidden can stay
-  // blank, so every view takes a new addon, refits, repaints and kicks an alt-screen TUI
-  useEffect(() => {
-    const handleGpuRepaint = (e: Event) => {
-      const terminal = terminalRef.current;
-      if (!terminal) return;
-      const detail = (e as CustomEvent<GpuRepaintDetail>).detail;
-      detail.views++;
-      try {
-        webglRef.current?.rebuild();
-        handleResize();
-        terminal.refresh(0, terminal.rows - 1);
-        if (!mirror && !readOnly && terminal.buffer.active.type === "alternate") {
-          window.api.terminal.redraw(agentId);
-        }
-      } catch {
-        /* not ready */
-      }
-    };
-    window.addEventListener(GPU_REPAINT_EVENT, handleGpuRepaint);
-    return () => window.removeEventListener(GPU_REPAINT_EVENT, handleGpuRepaint);
-  }, [agentId, mirror, readOnly, handleResize]);
+  // blank, so every view drops its addon (freeing the shared glyph atlas, blank since the
+  // crash), then takes a new one, refits, repaints and kicks an alt-screen TUI
+  useEffect(
+    () =>
+      listenGpuRepaint(
+        window,
+        () => webglRef.current,
+        () => repaintView(true),
+      ),
+    [repaintView],
+  );
 
   // Keyboard navigation (lib/pane-focus) hands this pane the cursor
   useEffect(() => {
@@ -483,8 +454,10 @@ export function useXterm({
     const handleRefit = () => {
       const terminal = terminalRef.current;
       const container = containerRef.current;
-      if (container) setShown(isShown(container));
-      if (!terminal) return;
+      const visible = !container || isShown(container);
+      if (container) setShown(visible);
+      // A view just hidden is refit by the `shown` effect when it comes back
+      if (!terminal || !visible) return;
       try {
         handleResize();
         terminal.refresh(0, terminal.rows - 1);
@@ -501,51 +474,4 @@ export function useXterm({
   }, [handleResize]);
 
   return { containerRef, terminalRef, fitAddonRef, serializeAddonRef, shown };
-}
-
-function inActiveTab(paneId: string): boolean {
-  const { tabs, activeTabId } = getProjectState();
-  const tab = tabs.find((t) => t.id === activeTabId);
-  return !!tab && layoutHasPane(tab.layout, paneId);
-}
-
-/** Mirrors and canvas-only CLIs never take WebGL, nor anything once the GPU fell back for good */
-function wantsWebgl(mirror: boolean, cliType: string | undefined): boolean {
-  return !mirror && !(cliType && CANVAS_ONLY_CLI_TYPES.has(cliType)) && !webglBudget.isDomOnly();
-}
-
-/** On the container's parent: the container itself is display: none while hidden, and a hidden
- *  tab or the Agents area under the Dashboard is `visibility: hidden` */
-function isShown(container: HTMLElement): boolean {
-  const el = container.parentElement ?? container;
-  return el.checkVisibility?.({ visibilityProperty: true }) ?? true;
-}
-
-/** Refits on every box change; `disconnect` also cancels a pending mirror refit */
-function observeContainerSize(container: HTMLDivElement, mirror: boolean, refit: () => void) {
-  let mirrorFitTimer: ReturnType<typeof setTimeout> | null = null;
-  let observedBox = "";
-  const resizeObserver = new ResizeObserver(([entry]) => {
-    const width = entry?.contentRect.width ?? -1;
-    if (mirror) {
-      // The card sets both dimensions (the grid never sizes its box), so any
-      // real change is news. A drag changes it every frame; refit once it
-      // stops, since each font step rebuilds the glyph atlas
-      const box = `${Math.round(width)}x${Math.round(entry?.contentRect.height ?? -1)}`;
-      if (box === observedBox) return;
-      observedBox = box;
-      if (mirrorFitTimer) clearTimeout(mirrorFitTimer);
-      mirrorFitTimer = setTimeout(refit, 120);
-      return;
-    }
-    // ResizeObserver already fires at most once per frame
-    refit();
-  });
-  resizeObserver.observe(container);
-  return {
-    disconnect: () => {
-      if (mirrorFitTimer) clearTimeout(mirrorFitTimer);
-      resizeObserver.disconnect();
-    },
-  };
 }

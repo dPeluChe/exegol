@@ -1,4 +1,4 @@
-import { setLostOnRestart } from "../agents/lost-sessions";
+import { addLost, bindLostStore, restoreLost } from "../agents/lost-sessions";
 import { getAgentManager } from "../agents/manager";
 import { getDb } from "../db/client";
 import { recoverStaleAgents } from "../db/queries";
@@ -6,8 +6,14 @@ import { markStaleQueuedUndeliverable } from "../db/queries/messages";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
 import { getPtyHost } from "../terminal/pty-host";
-import { ensureSidecar, isProcessAlive, waitForExit } from "../terminal/pty-sidecar-discovery";
+import {
+  ensureSidecar,
+  isProcessAlive,
+  previousSidecarGone,
+  waitForExit,
+} from "../terminal/pty-sidecar-discovery";
 import { settleAllReattach } from "../terminal/reattach-gate";
+import { lostAtStartup } from "../terminal/sidecar-loss";
 import { successorSidecar } from "../terminal/sidecar-reconnect";
 import {
   type CrashContext,
@@ -44,27 +50,6 @@ export function cleanupStaleData(): void {
   } catch (err) {
     logger.warn("[Startup] Could not clean shell terminals:", err);
   }
-  try {
-    const cleaned = getDb()
-      .prepare(
-        `DELETE FROM memories WHERE
-          content LIKE '%' || X'1B' || '%'
-          OR content LIKE '%' || X'0D' || '%'
-          OR content LIKE '%bun install%'
-          OR content LIKE '%npm install%'
-          OR content LIKE '%yarn add%'
-          OR content LIKE '%pip install%'
-          OR content LIKE '%packages installed%'
-          OR content LIKE '%Update now%'
-          OR content LIKE '%Skip until next%'`,
-      )
-      .run();
-    if (cleaned.changes > 0) {
-      logger.info(`[Startup] Cleaned ${cleaned.changes} ANSI-contaminated memories`);
-    }
-  } catch {
-    /* table may not exist yet */
-  }
 }
 
 /** The sidecar stopped under the running app: a fresh one for the resumes, then the renderer
@@ -86,6 +71,8 @@ async function reconnectAfterLoss(reason: string): Promise<void> {
 
 // Background: sidecar connection + agent recovery (non-blocking)
 export async function runStartupRecovery(): Promise<void> {
+  // Before anything can throw: a sidecar lost later in this run is still saved
+  bindLostStore(getDb());
   // Snapshot of DB agents at startup — helps diagnose recovery issues
   try {
     const db = getDb();
@@ -116,11 +103,20 @@ export async function runStartupRecovery(): Promise<void> {
   }
 
   const recoveryStarted = Date.now();
+  // Per stage, so a block during recovery points at the stage that ran it
+  const stages: string[] = [];
+  let stageStart = recoveryStarted;
+  const stage = (name: string) => {
+    const now = Date.now();
+    stages.push(`${name} ${now - stageStart}ms`);
+    stageStart = now;
+  };
   const replaced = new Set<string>();
   let aliveSessionIds: string[] = [];
   let sidecarConnected = false;
   /** -1: unknown (old sidecar, or none): never read as "every session was lost" */
   let sidecarSessionTotal = -1;
+  const previousGone = previousSidecarGone();
   try {
     const sidecarClient = await ensureSidecar((r) => {
       for (const id of r.liveSessionIds) replaced.add(id);
@@ -132,6 +128,7 @@ export async function runStartupRecovery(): Promise<void> {
   } catch (err) {
     logger.warn("[Startup] PTY sidecar unavailable, using legacy subprocess mode:", err);
   }
+  stage("connect");
 
   // Query sessions AFTER connection succeeded, with a separate try/catch so
   // a listInfo failure (e.g., older sidecar missing the RPC) doesn't cause
@@ -149,11 +146,12 @@ export async function runStartupRecovery(): Promise<void> {
         logger.info(`[Startup] Alive sidecar sessions: ${aliveSessionIds.join(", ")}`);
       }
       if (deadInfo.length > 0) {
-        logger.warn(
-          `[Startup] Dead sidecar sessions (in 60s grace period): ${deadInfo
-            .map((s) => `${s.id}(exit=${s.exitCode ?? "?"}/sig=${s.signal ?? "?"})`)
-            .join(", ")}`,
-        );
+        const line = `[Startup] Dead sidecar sessions (in 60s grace period): ${deadInfo
+          .map((s) => `${s.id}(exit=${s.exitCode ?? "?"}/sig=${s.signal ?? "?"})`)
+          .join(", ")}`;
+        // Exit 0 is a session that ended; anything else stays visible in bug reports
+        if (deadInfo.every((s) => s.exitCode === 0 && !s.signal)) logger.info(line);
+        else logger.warn(line);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -180,6 +178,7 @@ export async function runStartupRecovery(): Promise<void> {
       }
     }
   }
+  stage("list");
   let crashedIds: string[] = [];
   try {
     // Only agents that are ACTUALLY alive get skipped from the crash sweep.
@@ -197,6 +196,7 @@ export async function runStartupRecovery(): Promise<void> {
     };
     if (aliveSessionIds.length > 0) {
       const result = await getAgentManager().reattachSidecarAgents(getDb(), aliveSessionIds);
+      stage("reattach");
       aliveSkipIds = result.aliveIds;
       why.dead = result.deadIds;
       why.failed = result.failedIds;
@@ -228,18 +228,25 @@ export async function runStartupRecovery(): Promise<void> {
         }
       }
     }
+    stage("orphan kills sent");
     const recovery = recoverStaleAgents(getDb(), aliveSkipIds, (id) => crashReason(id, why));
+    stage("sweep");
     crashedIds = recovery.crashedIds;
     logger.info(
-      `[Recovery] done in ${Date.now() - recoveryStarted}ms: ${recovery.alive} reattached, ${recovery.crashed} crashed${recovery.crashed > 0 ? ` (${countReasons(recovery.reasons)})` : ""}, ${orphans} orphan session(s) killed`,
+      `[Recovery] done in ${Date.now() - recoveryStarted}ms: ${recovery.alive} reattached, ${recovery.crashed} crashed${recovery.crashed > 0 ? ` (${countReasons(recovery.reasons)})` : ""}, ${orphans} orphan session(s) killed (${stages.join(", ")})`,
     );
-    // An empty sidecar lost every session at once (restart): bring them back in their panes
-    if (sidecarSessionTotal === 0 && recovery.crashedIds.length > 0) {
-      setLostOnRestart(
+    restoreLost(getDb());
+    // An empty sidecar, or none after the old one died (reboot), lost every session at once:
+    // bring them back in their panes
+    if (
+      lostAtStartup(sidecarSessionTotal, sidecarConnected, previousGone) &&
+      recovery.crashedIds.length > 0
+    ) {
+      addLost(
         recovery.crashedIds.map((id) => ({ id, lastActiveAt: recovery.lastActive.get(id) ?? 0 })),
       );
       logger.info(
-        `[Startup] ${recovery.crashedIds.length} session(s) lost with the sidecar: offered for auto-resume`,
+        `[Startup] ${recovery.crashedIds.length} session(s) lost with the sidecar${sidecarConnected ? "" : " (none came up)"}: offered for auto-resume`,
       );
     }
 

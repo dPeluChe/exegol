@@ -1,4 +1,4 @@
-import { dictationSettingsOf, type Settings, settingsSchema } from "@exegol/shared";
+import { dictationSettingsOf, type Settings, settingsUpdateSchema } from "@exegol/shared";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { registerGlobalHotkey } from "../../bootstrap/global-hotkey";
@@ -38,7 +38,7 @@ export const settingsRouter = router({
     return getAppSettings(ctx.db);
   }),
 
-  update: publicProcedure.input(settingsSchema.partial()).mutation(({ ctx, input }) => {
+  update: publicProcedure.input(settingsUpdateSchema).mutation(({ ctx, input }) => {
     const current = getAppSettings(ctx.db);
     const updated: Settings = { ...current, ...input };
     // A hotkey that cannot be registered (malformed, or owned by another app) is not saved

@@ -24,6 +24,8 @@ export interface Session {
   emulator: HeadlessEmulator;
   pid: number | null;
   alive: boolean;
+  /** Killed by destroyAll at quit: its exit frame runs no onExit (the database is closing) */
+  killedAtQuit?: boolean;
   callbacks: SessionCallbacks;
   scrollbackPath: string | null;
   flushTimer: ReturnType<typeof setTimeout> | null;
@@ -47,5 +49,6 @@ export interface Session {
 
 export const MAX_CONCURRENT_SPAWNS = 3;
 export const SCROLLBACK_THROTTLE_MS = 5_000;
+export const SCROLLBACK_MAX_THROTTLE_MS = 60_000;
 export const SUBPROCESS_READY_TIMEOUT_MS = 10_000;
 export const SHELL_READY_TIMEOUT_MS = 15_000;

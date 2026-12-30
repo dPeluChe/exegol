@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
+import { delimiter } from "node:path";
 import type { Agent, AgentCreate } from "@exegol/shared";
 import Database from "libsql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runMigrations } from "../db/migrations";
 import { createAgent } from "../db/queries";
 import type { LocalSession } from "../history/types";
+import { AGENT_BIN_DIR } from "../mcp/agent-cli-install";
+import { setupAgentCwd } from "./agent-cwd-setup";
 import { beforeAgentPrefix, buildPtyInvocation } from "./agent-spawn-flow";
 import type { AgentProviderRegistry } from "./registry";
 
@@ -21,23 +24,26 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./spawn-env", () => ({
   coreRust: null,
   slugifyBranchName: (s: string) => s,
-  _getFullPath: () => "/usr/local/bin:/usr/bin",
   buildApiKeyEnv: () => ({ ANTHROPIC_API_KEY: "sk-test" }),
   buildClaudeCodeHooksFile: mocks.buildClaudeCodeHooksFile,
+}));
+vi.mock("./shell-path", () => ({
+  _getFullPath: () => "/usr/local/bin:/usr/bin",
   loginShell: () => process.env.SHELL || "/bin/zsh",
 }));
 vi.mock("./spawn-context", () => ({
-  buildSpawnContext: () => ({ contextPrefix: "" }),
+  buildSpawnContext: () => "",
   buildShellCommand: (
     _registry: unknown,
-    _agent: unknown,
+    agent: { taskDescription: string },
     cliConfig: { command: string; args: string[] },
-  ) => [cliConfig.command, ...cliConfig.args].join(" ").trim(),
+  ) => [cliConfig.command, ...cliConfig.args, agent.taskDescription].join(" ").trim(),
 }));
 vi.mock("./worktrees", () => ({
   createManagedWorktree: vi.fn(),
   removeManagedWorktree: vi.fn(),
   getWorktreeName: (b: string) => b,
+  prepareNewWorktree: vi.fn(() => ({ copied: Promise.resolve(), done: Promise.resolve() })),
 }));
 vi.mock("../hooks/project-hooks", () => ({ runSetupHook: vi.fn(async () => {}) }));
 vi.mock("../lifecycle/loader", () => ({ loadLifecycleConfig: () => mocks.lifecycle }));
@@ -59,7 +65,13 @@ vi.mock("../terminal/shell-wrappers", () => ({
 }));
 
 const PROVIDERS: Record<string, { capabilities: Record<string, unknown> }> = {
-  "claude-code": { capabilities: { supportsPromptArg: true, resumeFlag: "--continue" } },
+  "claude-code": {
+    capabilities: {
+      supportsPromptArg: true,
+      resumeFlag: "--continue",
+      resumeCommandPattern: "claude --resume ",
+    },
+  },
   gemini: { capabilities: { supportsPromptArg: false, resumeFlag: "" } },
   opencode: {
     capabilities: {
@@ -85,6 +97,23 @@ const session = (sessionId: string): LocalSession => ({
   endedAt: null,
   version: null,
   sizeBytes: 0,
+});
+
+describe("setupAgentCwd", () => {
+  it("falls back to the worktree's repo, not a project root that is no repo", () => {
+    const db = new Database(":memory:");
+    runMigrations(db);
+    db.prepare("INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/w')").run();
+    const config: AgentCreate = {
+      projectId: "p1",
+      cliType: "claude-code",
+      useWorktree: true,
+      worktreeRepo: "/w/api",
+    };
+    const agent = createAgent(db, config);
+    const project = { path: "/w", name: "P" };
+    expect(setupAgentCwd(db, agent, config, project, new Map(), new Map()).cwd).toBe("/w/api");
+  });
 });
 
 describe("buildPtyInvocation", () => {
@@ -151,7 +180,7 @@ describe("buildPtyInvocation", () => {
     expect(inv.env.DISABLE_AUTO_UPDATE).toBe("true");
     expect(inv.env.ANTHROPIC_API_KEY).toBe("sk-test");
     expect(inv.env.CLI_EXTRA).toBe("1");
-    expect(inv.env.PATH).toBe("/usr/local/bin:/usr/bin");
+    expect(inv.env.PATH).toBe(`/usr/local/bin:/usr/bin${delimiter}${AGENT_BIN_DIR}`);
     expect(inv.env.EXEGOL_AGENT_ID).toBe(agent.id);
     expect(inv.env.EXEGOL_ACCESS_MODE).toBe("write");
     expect(inv.env.EXEGOL_MCP_TOKEN).toBe("test-mcp-token");
@@ -162,9 +191,39 @@ describe("buildPtyInvocation", () => {
       "/shim/exegol-mcp-shim.js",
       "test-mcp-token",
       "write",
+      {},
     );
     expect(mocks.writeAgentMcpConfigFor).not.toHaveBeenCalled();
     expect(inv.args.join(" ")).toContain("--mcp-config /tmp/exegol-mcp/agent.json");
+    expect(inv.args.join(" ")).not.toContain("--strict-mcp-config");
+  });
+
+  it("a project's chosen servers go into the session's config, and Claude starts strict", () => {
+    const [agent, config] = makeAgent("claude-code");
+    const spawn = (servers: Record<string, unknown>) =>
+      buildPtyInvocation(
+        db,
+        agent,
+        config,
+        "/tmp/p1",
+        registry,
+        cliConfig,
+        "/tmp/p1",
+        undefined,
+        servers,
+      ).args.join(" ");
+
+    expect(spawn({ db: { command: "db-server" } })).toContain(
+      "--mcp-config /tmp/exegol-mcp/agent.json --strict-mcp-config",
+    );
+    expect(mocks.writePerAgentMcpConfig).toHaveBeenLastCalledWith(
+      expect.any(String),
+      "/shim/exegol-mcp-shim.js",
+      "test-mcp-token",
+      "write",
+      { db: { command: "db-server" } },
+    );
+    expect(spawn({})).toContain("--strict-mcp-config");
   });
 
   it("defaults EXEGOL_ACCESS_MODE to write and honors an explicit read mode", () => {
@@ -293,7 +352,22 @@ describe("buildPtyInvocation", () => {
     expect(flag.args[1]).toContain("claude --continue --dangerously-skip-permissions");
   });
 
-  it("marks only an unchecked generic resume as blind (the missed-resume relaunch)", () => {
+  it("starts with no prompt when the task already ran, keeping it on the row", () => {
+    for (const cli of ["claude-code", "aider", "gemini"]) {
+      const spawn = (create: Partial<AgentCreate>) => {
+        const [agent, config] = makeAgent(cli, create);
+        expect(agent.taskDescription).toBe("do the task");
+        const cfg = { command: cli, args: ["--flag"], env: {} };
+        const inv = buildPtyInvocation(db, agent, config, "/tmp/cwd", registry, cfg, "/tmp/p1");
+        return `${inv.args.join(" ")} ${inv.stdinCommand ?? ""}`;
+      };
+      expect(spawn({})).toContain("do the task");
+      expect(spawn({ skipTask: true })).not.toContain("do the task");
+      expect(spawn({ skipTask: true })).toContain(`${cli} --flag`);
+    }
+  });
+
+  it("marks as blind a resume not checked first: the generic one, and any by a stored id", () => {
     const build = (create: Partial<AgentCreate>, prior: LocalSession | null | undefined) => {
       const [agent, config] = makeAgent("claude-code", create);
       return buildPtyInvocation(
@@ -307,12 +381,25 @@ describe("buildPtyInvocation", () => {
         prior,
       );
     };
-    expect(build({ resumeSession: true }, undefined).blindResume).toBe(true);
-    expect(build({ resumeSession: true }, session("abc")).blindResume).toBe(false);
+    expect(build({ resumeSession: true }, undefined).blindResume).toBe("last");
+    const picked = build({ resumeSession: true, resumeLocalSessionId: "abc" }, undefined);
+    expect(picked.blindResume).toBe("id");
+    const [old] = makeAgent("claude-code");
+    const resumed = { resumeSession: true, resumeFromAgentId: old.id };
+    db.prepare("UPDATE agents SET claude_session_id = 'gone' WHERE id = ?").run(old.id);
+    expect(build(resumed, undefined).blindResume).toBe("id");
+    db.prepare("UPDATE agents SET resume_command = 'claude --resume gone' WHERE id = ?").run(
+      old.id,
+    );
+    expect(build(resumed, undefined).blindResume).toBe("id");
+    const known = build({ resumeSession: true }, session("abc"));
+    expect(known.blindResume).toBeNull();
+    // The session the launcher named, not whatever --continue would pick
+    expect(known.args[1]).toContain("claude --resume abc");
     const none = build({ resumeSession: true }, null);
-    expect(none.blindResume).toBe(false);
+    expect(none.blindResume).toBeNull();
     expect(none.args[1]).not.toContain("--continue");
-    expect(build({}, undefined).blindResume).toBe(false);
+    expect(build({}, undefined).blindResume).toBeNull();
   });
 
   // opencode's --continue is project-wide (every worktree) or, outside git, shared by all folders
@@ -331,7 +418,7 @@ describe("buildPtyInvocation", () => {
     );
     expect(inv.stdinCommand).toContain("opencode -s ses_abc");
     expect(inv.stdinCommand).not.toContain("--continue");
-    expect(inv.blindResume).toBe(false);
+    expect(inv.blindResume).toBeNull();
   });
 
   it("a name from the launcher is the session's alias, even when resuming a named one", () => {
@@ -428,8 +515,8 @@ describe("buildPtyInvocation", () => {
     ).toThrow(/safety guard/);
   });
 
-  // Byte-identical to what every release wrote for codex on macOS and Linux
-  it("passes codex its per-session MCP env in POSIX single quotes", () => {
+  // ps shows argv to every local user: the token rides the env, forwarded by name
+  it("passes codex its per-session MCP env in POSIX single quotes, the token by name only", () => {
     const [agent, config] = makeAgent("codex");
     const inv = buildPtyInvocation(
       db,
@@ -441,8 +528,9 @@ describe("buildPtyInvocation", () => {
       "/tmp/p1",
     );
     expect(inv.stdinCommand).toBe(
-      `exec codex -c 'mcp_servers.exegol.env.ELECTRON_RUN_AS_NODE="1"' -c 'mcp_servers.exegol.env.EXEGOL_MCP_TOKEN="test-mcp-token"'`,
+      `exec codex do the task -c 'mcp_servers.exegol.env.ELECTRON_RUN_AS_NODE="1"' -c 'mcp_servers.exegol.env_vars=["EXEGOL_MCP_TOKEN"]'`,
     );
+    expect(inv.stdinCommand).not.toContain("test-mcp-token");
     expect(inv.submit).toBe("\n");
   });
 
@@ -494,7 +582,7 @@ describe("buildPtyInvocation", () => {
       );
       expect(inv.args).toContain("-NoExit");
       expect(inv.stdinCommand).toBe(
-        'codex -c "mcp_servers.exegol.env.ELECTRON_RUN_AS_NODE=`"1`"" -c "mcp_servers.exegol.env.EXEGOL_MCP_TOKEN=`"test-mcp-token`""; exit $LASTEXITCODE',
+        'codex do the task -c "mcp_servers.exegol.env.ELECTRON_RUN_AS_NODE=`"1`"" -c "mcp_servers.exegol.env_vars=[`"EXEGOL_MCP_TOKEN`"]"; exit $LASTEXITCODE',
       );
       expect(inv.submit).toBe("\r");
       expect(inv.enableMarker).toBe(true);

@@ -9,17 +9,19 @@
     "dev:fresh": "bun run kill:sidecar && bun run dev",
     "dev:ui": "turbo run dev",
     "build": "turbo run build",
+    "postinstall": "node scripts/build-node-pty.mjs",
     "build:rust": "cd packages/core-rust && npx napi build --platform --release",
-    "rebuild:native": "bun run build:rust && electron-rebuild -v 41.0.2 -m . -o node-pty",
-    "lint": "biome check --error-on-warnings apps/ packages/shared/src/ packages/ui/src/",
+    "rebuild:native": "bun run build:rust && electron-rebuild -v 41.10.7 -m . -o node-pty",
+    "lint": "biome check --error-on-warnings apps/ packages/shared/src/ packages/ui/src/ packages/cli/src/",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "clean": "turbo run clean && rm -rf node_modules .turbo",
     "clean:build": "cd apps/desktop && bun run clean:build",
-    "clean:dev": "bun run kill:sidecar && rm -rf .turbo apps/desktop/dist apps/desktop/out coverage && (cd packages/core-rust && cargo clean) && git worktree prune",
-    "kill:sidecar": "pkill -f pty-sidecar-entry.js || true",
+    "clean:dev": "rm -rf .turbo apps/desktop/dist apps/desktop/out coverage && (cd packages/core-rust && cargo clean) && git worktree prune",
+    "kill:sidecar": "sh scripts/kill-dev-sidecar.sh || true",
     "typecheck": "turbo run typecheck",
     "test": "cd apps/desktop && vitest run",
+    "posttest": "cd apps/desktop && bun scripts/clean-build.ts --apply --tmp-only",
     "test:shared": "cd packages/shared && vitest run",
     "test:watch": "cd apps/desktop && vitest",
     "test:coverage": "cd apps/desktop && vitest run --coverage",
@@ -32,13 +34,16 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.7",
-    "@electron/rebuild": "4.0.3",
-    "turbo": "^2.4.0",
+    "@electron/rebuild": "4.2.1",
+    "turbo": "^2.11.18",
     "typescript": "^5.7.0"
   },
   "packageManager": "bun@1.2.23",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "patchedDependencies": {
+    "node-pty@1.1.0": "patches/node-pty@1.1.0.patch"
+  }
 }

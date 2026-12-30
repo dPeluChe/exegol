@@ -5,14 +5,17 @@ import { join, resolve } from "node:path";
 import Database from "libsql";
 import { beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "../db/migrations";
+import { ancestorChain } from "./exegol-identity";
 import type { JsonRpcResponse } from "./exegol-protocol";
 import {
+  getMcpSessions,
   handleRequest,
   type McpConnectionState,
   registerAgentMcpToken,
   restoreAgentMcpToken,
   revokeAgentMcpToken,
 } from "./exegol-server";
+import { clearTokens } from "./exegol-tokens";
 
 function fakeSocket(): { socket: Socket; responses: JsonRpcResponse[] } {
   const responses: JsonRpcResponse[] = [];
@@ -60,27 +63,38 @@ describe("exegol MCP server token lifecycle", () => {
     revokeAgentMcpToken("reader");
   });
 
+  it("lists browser_eval only where the project allows it", async () => {
+    const token = registerAgentMcpToken("writer", "p1");
+    const names = async () => {
+      const res = await call(db, { tool: "", args: {}, token }, "list_tools");
+      return (res.result as { tools: { name: string }[] }).tools.map((t) => t.name);
+    };
+    expect(await names()).not.toContain("browser_eval");
+    db.prepare("UPDATE projects SET browser_eval = 1 WHERE id = 'p1'").run();
+    expect(await names()).toContain("browser_eval");
+  });
+
   it("rejects unknown methods with -32601", async () => {
-    const res = await call(db, { tool: "memory_list", args: {} }, "list_tools_nope");
+    const res = await call(db, { tool: "list_claims", args: {} }, "list_tools_nope");
     expect(res.error?.code).toBe(-32601);
   });
 
   it("rejects a call with no token with -32002", async () => {
-    const res = await call(db, { tool: "memory_list", args: {} });
+    const res = await call(db, { tool: "list_claims", args: {} });
     expect(res.error?.code).toBe(-32002);
     expect(res.result).toBeUndefined();
   });
 
   it("rejects an unknown token with -32002", async () => {
-    const res = await call(db, { tool: "memory_list", args: {}, token: "deadbeef" });
+    const res = await call(db, { tool: "list_claims", args: {}, token: "deadbeef" });
     expect(res.error?.code).toBe(-32002);
   });
 
   it("accepts a call carrying a freshly minted token", async () => {
     const token = registerAgentMcpToken("writer", "p1");
-    const res = await call(db, { tool: "memory_list", args: {}, token });
+    const res = await call(db, { tool: "list_claims", args: {}, token });
     expect(res.error).toBeUndefined();
-    expect(res.result).toMatchObject({ total: 0, facts: [] });
+    expect(res.result).toMatchObject({ claims: [] });
   });
 
   it("mints one stable token per agent", () => {
@@ -93,7 +107,7 @@ describe("exegol MCP server token lifecycle", () => {
   it("rejects a revoked token with -32002", async () => {
     const token = registerAgentMcpToken("writer", "p1");
     revokeAgentMcpToken("writer");
-    const res = await call(db, { tool: "memory_list", args: {}, token });
+    const res = await call(db, { tool: "list_claims", args: {}, token });
     expect(res.error?.code).toBe(-32002);
   });
 
@@ -101,48 +115,27 @@ describe("exegol MCP server token lifecycle", () => {
     const token = registerAgentMcpToken("writer", "p1");
     revokeAgentMcpToken("writer");
     restoreAgentMcpToken("writer", "p1", token);
-    const res = await call(db, { tool: "memory_list", args: {}, token });
+    const res = await call(db, { tool: "list_claims", args: {}, token });
     expect(res.error).toBeUndefined();
   });
 
-  it("allows memory_save for an agent the DB marks as write", async () => {
+  it("lets an agent the DB marks as write past the write gate", async () => {
     const token = registerAgentMcpToken("writer", "p1");
-    const res = await call(db, {
-      tool: "memory_save",
-      args: { fact: "uses bun as package manager", category: "convention" },
-      token,
-    });
-    expect(res.error).toBeUndefined();
-    expect(res.result).toHaveProperty("id");
-    const row = db.prepare("SELECT content, source_agent_id FROM memories").get() as {
-      content: string;
-      source_agent_id: string;
-    };
-    expect(row.content).toBe("uses bun as package manager");
-    expect(row.source_agent_id).toBe("writer");
+    const res = await call(db, { tool: "browser_navigate", args: { url: "about:blank" }, token });
+    expect(res.error?.code).not.toBe(-32001);
   });
 
-  it("denies memory_save for an agent the DB marks as read, with -32001", async () => {
+  it("denies a write tool to an agent the DB marks as read, with -32001", async () => {
     const token = registerAgentMcpToken("reader", "p1");
-    const res = await call(db, {
-      tool: "memory_save",
-      args: { fact: "should never land", category: "convention" },
-      token,
-    });
+    const res = await call(db, { tool: "browser_navigate", args: { url: "about:blank" }, token });
     expect(res.error?.code).toBe(-32001);
     expect(res.error?.message).toContain("read");
-    const count = db.prepare("SELECT COUNT(*) AS n FROM memories").get() as { n: number };
-    expect(count.n).toBe(0);
   });
 
   it("derives access mode from the DB, not from the client or mint-time state", async () => {
     const token = registerAgentMcpToken("writer", "p1");
     db.prepare("UPDATE agents SET access_mode = 'read' WHERE id = 'writer'").run();
-    const res = await call(db, {
-      tool: "memory_save",
-      args: { fact: "demoted mid-session", category: "convention" },
-      token,
-    });
+    const res = await call(db, { tool: "browser_navigate", args: { url: "about:blank" }, token });
     expect(res.error?.code).toBe(-32001);
   });
 
@@ -156,34 +149,30 @@ describe("exegol MCP server token lifecycle", () => {
     const tokenOfSibling = registerAgentMcpToken("writer", "p1");
 
     const res = await call(db, {
-      tool: "memory_save",
-      args: { fact: "written by the twin", category: "convention" },
+      tool: "inbox_post",
+      args: { target: "personal", title: "From the twin", body: "written by the twin" },
       token: tokenOfSibling,
       ppid: 4242,
     });
 
     expect(res.error).toBeUndefined();
-    const row = db
-      .prepare("SELECT source_agent_id FROM memories WHERE content = 'written by the twin'")
-      .get() as { source_agent_id?: string } | undefined;
-    expect(row?.source_agent_id).toBe("twin");
+    const row = db.prepare("SELECT agent_id FROM inbox_messages").get() as
+      | { agent_id?: string }
+      | undefined;
+    expect(row?.agent_id).toBe("twin");
     revokeAgentMcpToken("writer");
   });
 
   it("rejects a token whose agent row is gone (leaked/stale secret is inert)", async () => {
     const token = registerAgentMcpToken("ghost", "p1");
-    const res = await call(db, {
-      tool: "memory_save",
-      args: { fact: "no row", category: "convention" },
-      token,
-    });
+    const res = await call(db, { tool: "list_claims", args: {}, token });
     expect(res.error?.code).toBe(-32002);
     revokeAgentMcpToken("ghost");
   });
 
   it("still allows read-only tools for a read-mode agent", async () => {
     const token = registerAgentMcpToken("reader", "p1");
-    const res = await call(db, { tool: "memory_list", args: {}, token });
+    const res = await call(db, { tool: "list_claims", args: {}, token });
     expect(res.error).toBeUndefined();
   });
 
@@ -246,6 +235,38 @@ describe("identity is stable and never guessed", () => {
     const res = await call(db, { tool: "agents_list", args: {}, token });
     expect(res.error).toBeUndefined();
     expect((res.result as { self: { id: string } }).self.id).toBe("writer");
+  });
+});
+
+describe("a bridge says who it is on connect", () => {
+  it("marks the session connected before any tool call, and lists it by name", async () => {
+    const db = setupDb();
+    clearTokens();
+    db.prepare("UPDATE agents SET alias = 'Vega' WHERE id = 'writer'").run();
+    const token = registerAgentMcpToken("writer", "p1");
+    const state = () => Object.fromEntries(getMcpSessions(db).map((s) => [s.id, s.state]));
+    expect(state()).toEqual({ writer: "not_connected", reader: "not_wired" });
+
+    await call(db, { tool: "", args: {}, token: "nope" }, "hello", { id: 9002 });
+    expect(state().writer).toBe("not_connected");
+
+    const res = await call(db, { tool: "", args: {}, token }, "hello", { id: 9001 });
+    expect(res.error).toBeUndefined();
+    expect(state().writer).toBe("connected");
+    expect(getMcpSessions(db).find((s) => s.id === "writer")).toMatchObject({
+      alias: "Vega",
+      projectName: "proj",
+      cliType: "claude-code",
+    });
+  });
+
+  it("leaves a token shared by two sessions unknown until a call tells them apart", async () => {
+    const db = setupDb();
+    clearTokens();
+    const token = registerAgentMcpToken("writer", "p1");
+    restoreAgentMcpToken("reader", "p1", token);
+    await call(db, { tool: "", args: {}, token }, "hello", { id: 9003 });
+    expect(getMcpSessions(db).every((s) => s.state === "not_connected")).toBe(true);
   });
 });
 
@@ -336,5 +357,19 @@ describe("check_path guard", () => {
     ).run(resolve("/repo/src/auth.ts"));
     const res = await checkPath(registerAgentMcpToken("writer", "p1"), "/repo/src/auth.ts");
     expect(res.allowed).toBe(true);
+  });
+});
+
+describe("ancestorChain", () => {
+  it("climbs up to the hop limit and stops at an unknown parent", () => {
+    const parents = new Map([
+      [9, 8],
+      [8, 7],
+      [7, 6],
+      [6, 5],
+    ]);
+    const up = (pid: number) => parents.get(pid);
+    expect(ancestorChain(7, up)).toEqual([7, 6, 5]);
+    expect(ancestorChain(9, up)).toEqual([9, 8, 7, 6]);
   });
 });

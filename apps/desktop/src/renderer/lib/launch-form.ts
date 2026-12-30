@@ -8,33 +8,62 @@ export function defaultModelLabel(cliDefault: { model: string; source: string } 
 interface PastSession {
   agentId: string;
   alias: string | null;
+  cliType: string;
+  taskDescription: string;
+}
+
+export interface NamedLocalSession {
+  sessionId: string;
+  /** The /rename name in Claude Code */
+  name?: string | null;
+  /** Its name in Exegol, when it ran here */
+  alias?: string | null;
+  title: string | null;
+}
+
+/** Its name in Exegol, then the one it has in its CLI */
+function bothNames(alias: string | null | undefined, cliName: string | null | undefined): string {
+  return [...new Set([alias, cliName].filter(Boolean))].join(" · ");
+}
+
+export function localSessionLabel(s: NamedLocalSession): string {
+  return bothNames(s.alias, s.name ?? s.title) || s.sessionId.slice(0, 8);
+}
+
+/** What its CLI calls a past session, else its task */
+export function sessionAbout(s: PastSession, cliName: string | undefined): string | null {
+  return cliName || s.taskDescription.trim() || null;
+}
+
+export function pastSessionLabel(s: PastSession, cliName: string | undefined): string {
+  return bothNames(s.alias, sessionAbout(s, cliName)) || s.cliType;
 }
 
 /**
  * The Name row under Session: an input for a new session; a resumed one already has a name, so
- * it shows that (the CLI's own name, else the codename). Continue last shows the newest session
+ * it shows that (its name in Exegol and the CLI's own). Continue last shows the newest session
  * this CLI recorded in the folder when Exegol can read it
  */
 export function sessionNameDisplay(opts: {
   session: PastSession | "last" | null;
   localSessionId: string | null;
   cliNames: Record<string, string>;
-  localSessions: { sessionId: string; name?: string | null; title: string | null }[];
+  localSessions: NamedLocalSession[];
+  lastSession: NamedLocalSession | null;
 }): { input: true } | { input: false; name: string } {
-  const { session, localSessionId, cliNames, localSessions } = opts;
-  const localName = (id: string | undefined) => {
-    const s = localSessions.find((l) => l.sessionId === id);
-    return s ? (s.name ?? s.title ?? s.sessionId.slice(0, 8)) : null;
-  };
-  if (localSessionId) return { input: false, name: localName(localSessionId) ?? "Claude session" };
+  const { session, localSessionId, cliNames, localSessions, lastSession } = opts;
+  if (localSessionId) {
+    const picked = localSessions.find((l) => l.sessionId === localSessionId);
+    return { input: false, name: picked ? localSessionLabel(picked) : "Claude session" };
+  }
   if (session === "last") {
     return {
       input: false,
-      name: localName(localSessions[0]?.sessionId) ?? "the last session here",
+      name: lastSession ? localSessionLabel(lastSession) : "the last session here",
     };
   }
   if (session) {
-    return { input: false, name: cliNames[session.agentId] ?? session.alias ?? "past session" };
+    return { input: false, name: pastSessionLabel(session, cliNames[session.agentId]) };
   }
   return { input: true };
 }

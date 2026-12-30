@@ -2,7 +2,7 @@ import { access, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCliType } from "@exegol/shared";
 import { providerBinaries } from "./cli-catalog";
-import { commandOnPath } from "./spawn-env";
+import { findOnPath } from "./shell-path";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -24,7 +24,7 @@ interface PreflightResult {
 /** The same PATH check the launcher and spawn use (renamed binaries included), so a CLI the
  *  launcher offers is never refused here */
 function checkCliAvailable(command: string): Promise<boolean> {
-  return Promise.resolve(providerBinaries(command).some(commandOnPath));
+  return Promise.resolve(providerBinaries(command).some((bin) => findOnPath(bin) !== null));
 }
 
 async function checkProjectPath(projectPath: string): Promise<"ok" | "missing" | "not-dir"> {
@@ -36,7 +36,7 @@ async function checkProjectPath(projectPath: string): Promise<"ok" | "missing" |
   }
 }
 
-async function checkGitRepo(projectPath: string): Promise<boolean> {
+export async function checkGitRepo(projectPath: string): Promise<boolean> {
   try {
     await access(join(projectPath, ".git"));
     return true;
@@ -52,6 +52,8 @@ interface PreflightOptions {
   command: string;
   projectPath: string;
   useWorktree?: boolean;
+  /** The repo the worktree comes from, when it is not the project root */
+  worktreeRepo?: string;
   coreRustLoaded?: boolean;
 }
 
@@ -64,7 +66,7 @@ export async function runPreflight(opts: PreflightOptions): Promise<PreflightRes
   const [cliFound, pathStatus, isGitRepo] = await Promise.all([
     opts.command === "__shell__" ? Promise.resolve(true) : checkCliAvailable(opts.command),
     checkProjectPath(opts.projectPath),
-    opts.useWorktree ? checkGitRepo(opts.projectPath) : Promise.resolve(true),
+    opts.useWorktree ? checkGitRepo(opts.worktreeRepo ?? opts.projectPath) : Promise.resolve(true),
   ]);
 
   // ── Error: CLI not found ──────────────────────────────────────────────────

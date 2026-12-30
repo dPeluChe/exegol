@@ -6,7 +6,8 @@ import { cliSetupFor, interruptKeyOf } from "../../agents/cli-catalog";
 import { cliDefaultModel } from "../../agents/default-model";
 import { listCliModels } from "../../agents/model-lists";
 import { runPreflight } from "../../agents/preflight";
-import { coreRust, resolveCommand } from "../../agents/spawn-env";
+import { resolveCommand, shellPathReady } from "../../agents/shell-path";
+import { coreRust } from "../../agents/spawn-env";
 import { installedProviderIds } from "../../system/cli-versions";
 import { publicProcedure } from "../trpc";
 
@@ -27,14 +28,18 @@ function withInstallInfo(providers: AgentProvider[]): AgentProvider[] {
 }
 
 export const agentProviderProcedures = {
-  listProviders: publicProcedure.query(({ ctx }) => withInstallInfo(ctx.providerRegistry.list())),
+  listProviders: publicProcedure.query(async ({ ctx }) => {
+    await shellPathReady();
+    return withInstallInfo(ctx.providerRegistry.list());
+  }),
 
   /** List only enabled providers (for launcher/modal UI — respects Settings toggles) */
-  listEnabledProviders: publicProcedure.query(({ ctx }) =>
-    withInstallInfo(
+  listEnabledProviders: publicProcedure.query(async ({ ctx }) => {
+    await shellPathReady();
+    return withInstallInfo(
       ctx.providerRegistry.list().filter((p) => p.enabled !== false && p.id !== "shell"),
-    ),
-  ),
+    );
+  }),
 
   registerProvider: publicProcedure
     .input(
@@ -43,7 +48,7 @@ export const agentProviderProcedures = {
         name: z.string().min(1),
         command: z.string().min(1),
         args: z.array(z.string()).default([]),
-        env: z.record(z.string()).default({}),
+        env: z.record(z.string(), z.string()).default({}),
         argsTemplate: z.string().default("{command} {task}"),
         icon: z.string().max(3).default("?"),
         color: z.string().default("#6B7280"),
@@ -59,7 +64,7 @@ export const agentProviderProcedures = {
             promptFlag: z.string().default(""),
             pipelineIdleCloseSeconds: z.number().default(0),
           })
-          .default({}),
+          .prefault({}),
         enabled: z.boolean().default(true),
       }),
     )

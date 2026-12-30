@@ -21,6 +21,14 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: '1.2.23'
+      - id: rust
+        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            packages/core-rust/target
+          key: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('packages/core-rust/Cargo.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run typecheck
@@ -28,6 +36,12 @@ jobs:
       - run: bun run test:shared
       - run: cargo test --locked --manifest-path packages/core-rust/Cargo.toml
       - run: bun run build
+      # What every start reads (the entry and its preloads): a heavy library goes behind a lazy import
+      - working-directory: apps/desktop/out/renderer
+        run: |
+          files=$(grep -oE 'assets/[^"]+\.js' index.html)
+          size=$(cat $files | wc -c)
+          echo "$size bytes in" $files; test "$size" -lt 2300000
   windows-tests:
     # Unit tests on Windows paths and shells, beside the macOS checks (free on a public repo)
     runs-on: windows-latest
@@ -45,9 +59,50 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: '1.2.23'
+      # Only here: on macOS and Linux restoring it takes as long as the install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - id: rust
+        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            packages/core-rust/target
+          key: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('packages/core-rust/Cargo.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun run test
       - run: bun run test:shared
+      - run: cargo test --locked --manifest-path packages/core-rust/Cargo.toml
+  linux-tests:
+    # Same unit tests and real system calls (os-contract.test.ts) on the third system
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.2.23'
+      - id: rust
+        run: echo "version=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            packages/core-rust/target
+          key: cargo-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('packages/core-rust/Cargo.lock') }}
+      - run: sudo apt-get update && sudo apt-get install -y build-essential python3 libsecret-1-dev
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run test:shared
+      - run: cargo test --locked --manifest-path packages/core-rust/Cargo.toml
   react-doctor:
     # React health of what the PR changes: errors fail it, new warnings are listed in the log to
     # fix or justify (a finding kept on purpose re-appears when its lines move, so warnings

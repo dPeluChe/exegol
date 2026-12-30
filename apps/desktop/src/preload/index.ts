@@ -1,79 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import capabilities from "./capabilities.json";
+import { keyedChannel } from "./keyed-channel";
+import { listen, makeDenialError, safe, trpcAllowed } from "./safe-ipc";
 
-type TrpcAllow = "*" | readonly string[];
-type Capabilities = {
-  trpc: Readonly<Record<string, TrpcAllow>>;
-  ipc: readonly string[];
-};
-
-const caps = capabilities as unknown as Capabilities;
-const ipcSet = new Set(caps.ipc);
-
-// Wildcards mean: every procedure under this router is allowed today. Tightening
-// to per-procedure lists is a future migration; the gate must already be in
-// place at every call site so the migration is purely a JSON edit.
-function trpcAllowed(path: string): boolean {
-  if (typeof path !== "string") return false;
-  const dot = path.indexOf(".");
-  if (dot <= 0) return false;
-  const router = path.slice(0, dot);
-  const procedure = path.slice(dot + 1);
-  if (!procedure) return false;
-  const allow = caps.trpc[router];
-  if (!allow) return false;
-  if (allow === "*") return true;
-  return allow.includes(procedure);
-}
-
-function makeDenialError(target: string, kind: "trpc" | "ipc"): Error {
-  const msg = kind === "trpc" ? `Capability denied: ${target}` : `Capability denied: ipc:${target}`;
-  console.warn(`[capabilities] ${msg}`);
-  return Object.assign(new Error(msg), { code: "FORBIDDEN", name: "CapabilityDeniedError" });
-}
-
-// `invoke` and `send` route synchronous-style API calls; returning a rejected
-// Promise (for invoke) or throwing (for send, which is fire-and-forget) keeps
-// the existing call contract intact for `.catch(...)` chains.
-const safe = {
-  invoke: (channel: string, ...args: unknown[]) =>
-    ipcSet.has(channel)
-      ? ipcRenderer.invoke(channel, ...args)
-      : Promise.reject(makeDenialError(channel, "ipc")),
-  send: (channel: string, ...args: unknown[]) => {
-    if (!ipcSet.has(channel)) throw makeDenialError(channel, "ipc");
-    ipcRenderer.send(channel, ...args);
-  },
-  // `on` runs inside React effects — a sync throw would crash the subtree at
-  // mount time. Log the denial, return without attaching the listener, and let
-  // the calling component degrade gracefully (the unsubscribe wrapper is still
-  // safe to call later because removeListener with a never-attached handler
-  // is a no-op in Electron).
-  on: (
-    channel: string,
-    handler: (event: Electron.IpcRendererEvent, ...args: unknown[]) => void,
-  ) => {
-    if (!ipcSet.has(channel)) {
-      makeDenialError(channel, "ipc");
-      return;
-    }
-    ipcRenderer.on(channel, handler);
-  },
-  off: (
-    _channel: string,
-    handler: (event: Electron.IpcRendererEvent, ...args: unknown[]) => void,
-  ) => {
-    // Removing a listener is always safe — no allowlist gate needed.
-    ipcRenderer.removeListener(_channel, handler);
-  },
-};
-
-/** One payload per event; returns the unsubscribe */
-function listen(channel: string, callback: (data: unknown) => void): () => void {
-  const handler = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data);
-  safe.on(channel, handler as never);
-  return () => safe.off(channel, handler as never);
-}
+const terminalData = keyedChannel("terminal:data");
+const terminalResized = keyedChannel("terminal:resized");
 
 contextBridge.exposeInMainWorld("api", {
   /** Absolute path of a file dropped from Finder (File.path was removed in Electron 32) */
@@ -86,20 +16,8 @@ contextBridge.exposeInMainWorld("api", {
   },
   terminal: {
     /** `seq`: the session's output seq after this chunk (absent when main has none) */
-    onData: (id: string, callback: (data: string, seq?: number) => void) => {
-      const handler = (
-        _event: Electron.IpcRendererEvent,
-        termId: string,
-        data: string,
-        seq?: number,
-      ): void => {
-        if (termId === id) callback(data, seq);
-      };
-      safe.on("terminal:data", handler as never);
-      return () => {
-        safe.off("terminal:data", handler as never);
-      };
-    },
+    onData: (id: string, callback: (data: string, seq?: number) => void) =>
+      terminalData(id, callback as (...args: unknown[]) => void),
     write: (id: string, data: string) => safe.send("terminal:write", id, data),
     resize: (id: string, cols: number, rows: number) =>
       safe.send("terminal:resize", id, cols, rows),
@@ -119,27 +37,16 @@ contextBridge.exposeInMainWorld("api", {
     /** Forget the session's history in main and the sidecar (Clear Terminal) */
     clear: (id: string) => safe.send("terminal:clear", id),
     /** How many terminal views repainted after a GPU process crash (main logs the count) */
-    gpuRepainted: (views: number) => safe.send("terminal:gpu-repainted", views),
+    gpuRepainted: (report: import("@exegol/shared").GpuRepaintReport) =>
+      safe.send("terminal:gpu-repainted", report),
     /** Mounted views and live WebGL contexts in this window, logged with a GPU crash */
     gpuStats: (stats: { views: number; webgl: number; capped: boolean }) =>
       safe.send("terminal:gpu-stats", stats),
     /** The PTY's current grid (T194 mirrors), null when the session is gone */
     getSize: (id: string): Promise<{ cols: number; rows: number } | null> =>
       safe.invoke("terminal:get-size", id),
-    onResized: (id: string, callback: (cols: number, rows: number) => void) => {
-      const handler = (
-        _event: Electron.IpcRendererEvent,
-        termId: string,
-        cols: number,
-        rows: number,
-      ): void => {
-        if (termId === id) callback(cols, rows);
-      };
-      safe.on("terminal:resized", handler as never);
-      return () => {
-        safe.off("terminal:resized", handler as never);
-      };
-    },
+    onResized: (id: string, callback: (cols: number, rows: number) => void) =>
+      terminalResized(id, callback as (...args: unknown[]) => void),
     /** Save clipboard image as temp file, returns file path or null */
     saveClipboardImage: (): Promise<string | null> => safe.invoke("terminal:save-clipboard-image"),
   },
@@ -160,12 +67,14 @@ contextBridge.exposeInMainWorld("api", {
         | "reload"
         | "focus-location"
         | "open-dashboard"
-        | "report-bug",
+        | "report-bug"
+        | "restart-terminals",
     ) => void,
   ) => {
     const onNewTab = () => callback("new-tab");
     const onOpenDashboard = () => callback("open-dashboard");
     const onReportBug = () => callback("report-bug");
+    const onRestartTerminals = () => callback("restart-terminals");
     const onClosePane = () => callback("close-pane");
     const onReload = () => callback("reload");
     const onFocusLocation = () => callback("focus-location");
@@ -175,6 +84,7 @@ contextBridge.exposeInMainWorld("api", {
     safe.on("menu:focus-location", onFocusLocation as never);
     safe.on("menu:open-dashboard", onOpenDashboard as never);
     safe.on("menu:report-bug", onReportBug as never);
+    safe.on("menu:restart-terminals", onRestartTerminals as never);
     return () => {
       safe.off("menu:new-tab", onNewTab as never);
       safe.off("menu:close-pane", onClosePane as never);
@@ -182,6 +92,7 @@ contextBridge.exposeInMainWorld("api", {
       safe.off("menu:focus-location", onFocusLocation as never);
       safe.off("menu:open-dashboard", onOpenDashboard as never);
       safe.off("menu:report-bug", onReportBug as never);
+      safe.off("menu:restart-terminals", onRestartTerminals as never);
     };
   },
   /** Ctrl+Tab and the Ctrl release from a focused browser pane's page (main forwards them) */
@@ -225,6 +136,33 @@ contextBridge.exposeInMainWorld("api", {
       safe.off("agent:pr-watch", handler as never);
     };
   },
+  /** T200.10: a turn ran past the alert limit or went silent (attention item) */
+  onStuckTurn: (callback: (event: unknown) => void) => listen("agent:stuck-turn", callback),
+  onResourceAlert: (callback: (event: unknown) => void) => listen("agent:resource-alert", callback),
+  onAgentActivity: (callback: (event: unknown) => void) => listen("agent:activity", callback),
+  onMessageHeld: (callback: (event: unknown) => void) => listen("agent:message-held", callback),
+  onAgentRenamed: (callback: (event: unknown) => void) => listen("agent:renamed", callback),
+  onChatUpdated: (callback: (event: unknown) => void) => listen("agent:chat-updated", callback),
+  onInboxChanged: (callback: (event: unknown) => void) => listen("inbox:changed", callback),
+  onNotesChanged: (callback: (event: unknown) => void) => listen("notes:changed", callback),
+  onViewsChanged: (callback: (event: unknown) => void) => listen("views:changed", callback),
+  onProjectsChanged: (callback: (event: unknown) => void) => listen("projects:changed", callback),
+  /** A repo's hooks were skipped: its commands wait for the person's review */
+  onRepoCommandsReview: (callback: (event: unknown) => void) =>
+    listen("repo:commands-review", callback),
+  onCommanderAlert: (callback: (event: unknown) => void) => listen("commander:alert", callback),
+  onCommanderOpen: (callback: (event: unknown) => void) => listen("commander:open", callback),
+  /** T240: an agent's checklist or form window opened or ended (main window) */
+  onGenUiNeedsYou: (callback: (event: unknown) => void) => listen("genui:needs-you", callback),
+  /** T240: its window asked to show the session it belongs to (main window) */
+  onGenUiFocusSession: (callback: (event: unknown) => void) =>
+    listen("genui:focus-session", callback),
+  onCommanderUnread: (callback: (event: unknown) => void) => listen("commander:unread", callback),
+  onCommanderRestart: (callback: (event: unknown) => void) =>
+    listen("commander:restart-session", callback),
+  /** Main found a session idle on an older CLI than the one installed */
+  onCliIdleRestart: (callback: (event: unknown) => void) =>
+    listen("agent:cli-idle-restart", callback),
   /** A session's CLI updated itself and exited: the pane offers Restart session */
   onCliSelfUpdated: (callback: (event: unknown) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data);
@@ -241,6 +179,14 @@ contextBridge.exposeInMainWorld("api", {
       safe.off("agent:idle-suspended", handler as never);
     };
   },
+  /** Closed sessions' worktrees passed the warning size (daily check) */
+  onWorktreesHeavy: (callback: (event: unknown) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data);
+    safe.on("storage:worktrees-heavy", handler as never);
+    return () => {
+      safe.off("storage:worktrees-heavy", handler as never);
+    };
+  },
   /** The sidecar stopped under the running app: its sessions wait in the lost list (T202) */
   onSessionsLost: (callback: () => void) => {
     const handler = () => callback();
@@ -249,7 +195,7 @@ contextBridge.exposeInMainWorld("api", {
       safe.off("agent:sessions-lost", handler as never);
     };
   },
-  /** A "continue last" found no session and exited: the renderer relaunches it fresh */
+  /** A resume found no session and exited: the renderer relaunches it fresh */
   onResumeMissed: (callback: (event: unknown) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data);
     safe.on("agent:resume-missed", handler as never);
@@ -315,6 +261,15 @@ contextBridge.exposeInMainWorld("api", {
     },
     onState: (callback: (event: unknown) => void) => listen("simulator:stream-state", callback),
   },
+  /** T222: replies read aloud; the audio comes back only to the window that asked */
+  speech: {
+    speak: (input: { text: string; agentId: string; auto?: boolean }) =>
+      safe.invoke("speech:speak", input),
+    stop: (id?: string) => safe.invoke("speech:stop", id),
+    reading: (on: boolean) => safe.invoke("speech:reading", on),
+    onAudio: (callback: (event: unknown) => void) => listen("speech:audio", callback),
+    onEnd: (callback: (event: unknown) => void) => listen("speech:end", callback),
+  },
   onModelProgress: (callback: (event: unknown) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data);
     safe.on("models:progress", handler as never);
@@ -322,6 +277,8 @@ contextBridge.exposeInMainWorld("api", {
       safe.off("models:progress", handler as never);
     };
   },
+  /** `token_usage` changed: an import or a scan wrote rows */
+  onUsageUpdated: (callback: (event: unknown) => void) => listen("tokenUsage:updated", callback),
   /** Terminals not answering (the PTY sidecar's health watch) and back */
   onSidecarHealth: (callback: (event: unknown) => void) => listen("sidecar:health", callback),
   /** The GPU process crashed: WebGL terminals must rebuild and repaint */
@@ -336,8 +293,8 @@ contextBridge.exposeInMainWorld("api", {
     };
   },
   dialog: {
-    // biome-ignore lint/suspicious/noExplicitAny: Electron dialog options are dynamic
-    showOpenDialog: (options: any) => safe.invoke("dialog:showOpenDialog", options),
+    showOpenDialog: (options: Electron.OpenDialogOptions) =>
+      safe.invoke("dialog:showOpenDialog", options),
   },
   windowControls: {
     minimize: () => safe.send("window:minimize"),
@@ -362,6 +319,14 @@ contextBridge.exposeInMainWorld("api", {
       safe.off("deeplink:open-path", handler as never);
     };
   },
+  onDeepLinkCapture: (callback: (data: import("@exegol/shared").CaptureLink) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, data: Parameters<typeof callback>[0]) =>
+      callback(data);
+    safe.on("deeplink:capture", handler as never);
+    return () => {
+      safe.off("deeplink:capture", handler as never);
+    };
+  },
   // T44: Auto-updater
   updater: {
     check: () => safe.invoke("updater:check"),
@@ -380,6 +345,9 @@ contextBridge.exposeInMainWorld("api", {
   /** T196: renderer errors to main's log file */
   reportError: (source: string, message: string, stack: string) =>
     safe.send("log:renderer-error", source, message, stack),
+  /** T237: the render monitor's 30 s summary to main's log */
+  perfReport: (report: import("@exegol/shared").PerfReport | "start" | "stop") =>
+    safe.send("perf:report", report),
   browser: {
     executeJs: (code: string, webContentsId?: number) =>
       safe.invoke("browser:execute-js", { code, webContentsId }),
@@ -410,8 +378,14 @@ contextBridge.exposeInMainWorld("api", {
         safe.off("browser:open-request", handler as never);
       };
     },
-    openResult: (result: { requestId: string; paneId?: string; error?: string }) =>
-      safe.invoke("browser:open-result", result),
+    openResult: (result: {
+      requestId: string;
+      paneId?: string;
+      reused?: boolean;
+      error?: string;
+    }) => safe.invoke("browser:open-result", result),
+    onCloseRequest: (callback: (paneId: string) => void) =>
+      listen("browser:close-request", callback as (data: unknown) => void),
     /** alert / confirm / prompt of a pane's page, answered in the pane */
     onPageDialog: (callback: (dialog: unknown) => void) => listen("browser:page-dialog", callback),
     onPageDialogClosed: (callback: (closed: unknown) => void) =>
@@ -442,7 +416,7 @@ contextBridge.exposeInMainWorld("api", {
   // T120: Settings as a separate BrowserWindow
   settings: {
     /** Open the settings window (or focus it if already open) */
-    open: (tab?: "general" | "clis" | "terminal" | "shortcuts" | "apikeys") =>
+    open: (tab?: "general" | "clis" | "terminal" | "shortcuts" | "apikeys" | "storage") =>
       safe.invoke("settings:open", tab),
     /** Close the settings window from inside it */
     selfClose: () => safe.send("settings:self-close"),
@@ -467,12 +441,27 @@ contextBridge.exposeInMainWorld("api", {
       };
     },
   },
+  // T240: inside a project's UI window (main answers only the window it opened)
+  genUi: {
+    get: () => safe.invoke("genui:get"),
+    waiting: () => safe.invoke("genui:waiting"),
+    answer: (id: string, answer: unknown) => safe.invoke("genui:answer", id, answer),
+    focusSession: (id: string) => safe.send("genui:focus", id),
+    fit: (height: number) => safe.send("genui:fit", height),
+    onChanged: (callback: () => void) => {
+      const handler = () => callback();
+      safe.on("genui:changed", handler as never);
+      return () => {
+        safe.off("genui:changed", handler as never);
+      };
+    },
+  },
   // T84: Picture-in-Picture pane floating windows
   floating: {
     /** Open a floating pane window from the main window */
     open: (config: {
       paneId: string;
-      type: "terminal" | "browser";
+      type: "terminal" | "browser" | "chat";
       title: string;
       agentId?: string;
       url?: string;

@@ -9,7 +9,12 @@ import { AgentSwitcher } from "../agents/AgentSwitcher";
 import { LaunchButton } from "../agents/SpawnAgentModal";
 import { SpawnFormBody } from "../agents/SpawnFormBody";
 import { useSpawnAgent } from "../agents/use-spawn-agent";
-import { canLaunchForm, type SessionChoice, useSpawnForm } from "../agents/use-spawn-form";
+import {
+  canLaunchForm,
+  type SessionChoice,
+  type SpawnForm,
+  useSpawnForm,
+} from "../agents/use-spawn-form";
 import { Kbd } from "../common/Kbd";
 
 /** T204: a picked agent turns the empty pane into its launch form, in the launcher's folder.
@@ -23,6 +28,10 @@ export function PaneLaunchForm({
   folder,
   folderName,
   onBack,
+  onSpawned,
+  note,
+  resumeFolder,
+  replacing,
 }: {
   projectId: string;
   paneId: string;
@@ -33,6 +42,14 @@ export function PaneLaunchForm({
   folder: string | undefined;
   folderName: string;
   onBack: () => void;
+  /** The new session is in the pane: what it replaced goes */
+  onSpawned?: (agentId: string, form: SpawnForm) => void;
+  /** One line under the header (what launching here does to the pane) */
+  note?: string;
+  /** A resumed session starts here (the terminal's folder) instead of where it last ran */
+  resumeFolder?: string;
+  /** The session this pane must still show for the new one to take it */
+  replacing?: string;
 }) {
   const enabledProviders = useEnabledProviders();
   const form = useSpawnForm({
@@ -44,7 +61,14 @@ export function PaneLaunchForm({
     initialAccessMode: accessMode,
     folder,
   });
-  const { spawning, spawn } = useSpawnAgent({ projectId, targetPaneId: paneId, onClose: onBack });
+  const { spawning, spawn } = useSpawnAgent({
+    projectId,
+    targetPaneId: paneId,
+    onClose: onBack,
+    onSpawned,
+    resumeFolder,
+    replacing,
+  });
   const promptRef = useRef<HTMLTextAreaElement>(null);
   useMountEffect(() => promptRef.current?.focus());
 
@@ -84,6 +108,7 @@ export function PaneLaunchForm({
           suffix={`in ${folderName}`}
         />
       </div>
+      {note && <p className="text-[11px] text-text-muted">{note}</p>}
       <SpawnFormBody
         projectId={projectId}
         form={form}

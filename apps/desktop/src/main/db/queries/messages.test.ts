@@ -38,3 +38,33 @@ describe("listMessages for an agent's thread", () => {
     ]);
   });
 });
+
+describe("in_reply_to", () => {
+  it("stores the id a reply answers and keeps NULL otherwise", () => {
+    const db = setupDb();
+    const first = sendMessage(db, { fromAgentId: "a", toAgentId: "b", type: "text", content: "q" });
+    const reply = sendMessage(db, {
+      fromAgentId: "b",
+      toAgentId: "a",
+      type: "text",
+      content: "r",
+      inReplyTo: first.id,
+    });
+    expect(first.inReplyTo).toBeNull();
+    expect(reply.inReplyTo).toBe(first.id);
+    const row = db.prepare("SELECT in_reply_to FROM messages WHERE id = ?").get(reply.id);
+    expect(row).toMatchObject({ in_reply_to: first.id });
+  });
+
+  it("the migration adds the column to a database that already has rows", () => {
+    const db = new Database(":memory:");
+    runMigrations(db);
+    db.prepare("INSERT INTO messages (id, type, content) VALUES ('old', 'text', 'x')").run();
+    db.exec("ALTER TABLE messages DROP COLUMN in_reply_to");
+    db.prepare("DELETE FROM _migrations WHERE id = 'w3_054_messages_in_reply_to'").run();
+    runMigrations(db);
+    expect(db.prepare("SELECT in_reply_to FROM messages WHERE id = 'old'").get()).toMatchObject({
+      in_reply_to: null,
+    });
+  });
+});

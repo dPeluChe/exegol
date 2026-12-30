@@ -1,9 +1,11 @@
-import { agentStatusSchema } from "@exegol/shared";
+import { agentStatusSchema, LIVE_STATUSES, SESSION_NAME_MAX } from "@exegol/shared";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { saveActiveView } from "../../agents/active-view";
-import { isAgentAwaitingApproval } from "../../agents/agent-messaging";
+import { isAgentAwaitingApproval, needsUser } from "../../agents/agent-message-queue";
 import { folderExists } from "../../agents/auto-resume";
+import { suspendForIdleRestart } from "../../agents/cli-idle-restart-sweep";
+import { deskFacts } from "../../agents/desk-facts";
 import {
   FOLLOW_UP_MAX_CHARS,
   FollowUpError,
@@ -14,7 +16,12 @@ import {
 } from "../../agents/follow-up-queue";
 import { hookCwdOf } from "../../agents/hook-cwd";
 import { setIdleExempt } from "../../agents/idle-exempt";
+import { mainSessions } from "../../agents/main-session";
+import { notePersonInput } from "../../agents/session-activity";
+import { chatTurns, olderChatTurns } from "../../agents/session-chat";
+import { renameAgent } from "../../agents/session-name";
 import { broadcastShellClosed } from "../../agents/spawn-env";
+import { forgetAgentStatusWrites } from "../../agents/status-writes";
 import {
   getAgent,
   getWorktreeByAgentId,
@@ -24,16 +31,17 @@ import {
   setAgentSuspended,
   updateAgentStatus,
 } from "../../db/queries";
+import { archiveAgent, archiveEndedAgents } from "../../db/queries/agent-history";
+import { listCompletedSince, listSuspendedSessions } from "../../db/queries/agent-live";
 import {
-  archiveAgent,
-  archiveEndedAgents,
   deleteShellRow,
   getAgentLastCwd,
   listActiveAgents,
-  setAgentAlias,
   setAgentPrWatch,
 } from "../../db/queries/agents";
+import { clearMainMark, setProjectMainMark } from "../../db/queries/main-session";
 import { getPrWatchStatus, onPrWatchToggled } from "../../integrations/github/pr-watch";
+import { broadcast } from "../../lib/event-bus";
 import { getMcpAgentStates } from "../../mcp/exegol-server";
 import { getPtyHost } from "../../terminal/pty-host";
 import { getRecoveryState } from "../../terminal/reattach-gate";
@@ -67,6 +75,12 @@ export const agentRouter = router({
   /** T156: cross-project non-terminal agents (project name + group color). */
   // At once, even mid-recovery: the sidebar lists sessions while they reconnect (recoveryState)
   listActive: publicProcedure.query(({ ctx }) => listActiveAgents(ctx.db)),
+  listSuspended: publicProcedure.query(({ ctx }) => listSuspendedSessions(ctx.db)),
+
+  deskFacts: publicProcedure.query(({ ctx }) => deskFacts(ctx.db)),
+  doneSince: publicProcedure
+    .input(z.object({ since: z.number().nonnegative() }))
+    .query(({ ctx, input }) => listCompletedSince(ctx.db, input.since)),
   /** Startup reattach progress; `recovery:progress` pushes each change */
   recoveryState: publicProcedure.query(() => getRecoveryState()),
   /** The view on screen: the next startup reattaches its sessions first */
@@ -87,10 +101,23 @@ export const agentRouter = router({
     .input(z.object({ projectId: z.string().optional() }).optional())
     .mutation(({ ctx, input }) => ({ archived: archiveEndedAgents(ctx.db, input?.projectId) })),
   setAlias: publicProcedure
-    .input(z.object({ id: z.string(), alias: z.string().trim().max(40).nullable() }))
+    .input(z.object({ id: z.string(), alias: z.string().trim().max(SESSION_NAME_MAX).nullable() }))
     .mutation(({ ctx, input }) => {
-      setAgentAlias(ctx.db, input.id, input.alias || null);
+      const agent = getAgent(ctx.db, input.id);
+      if (agent) renameAgent(ctx.db, agent, input.alias || null);
       return { success: true };
+    }),
+  /** A session that replaced a terminal takes its name: only once the terminal is no longer
+   *  live, and only while the session still has the name it started with */
+  inheritAlias: publicProcedure
+    .input(z.object({ id: z.string(), fromId: z.string(), expect: z.string().nullable() }))
+    .mutation(({ ctx, input }) => {
+      const from = getAgent(ctx.db, input.fromId);
+      const agent = getAgent(ctx.db, input.id);
+      if (!from?.alias || !agent || (agent.alias ?? null) !== input.expect) return { moved: false };
+      if (LIVE_STATUSES.has(from.status)) return { moved: false };
+      renameAgent(ctx.db, agent, from.alias);
+      return { moved: true };
     }),
   // Returns null (not undefined) for consistency with TanStack Query v5,
   // which treats undefined from queryFn as a protocol error.
@@ -115,17 +142,42 @@ export const agentRouter = router({
       onPrWatchToggled(input.id, input.on);
       return getAgent(ctx.db, input.id);
     }),
+  /** The main session of each project with live sessions: the person's mark, else the first opened */
+  mainSessions: publicProcedure.query(({ ctx }) => mainSessions(ctx.db)),
+  /** Mark a session as its project's main one, or clear its mark (back to the first opened) */
+  setMain: publicProcedure
+    .input(z.object({ id: z.string().max(128), main: z.boolean() }))
+    .mutation(({ ctx, input }) => {
+      const agent = getAgent(ctx.db, input.id);
+      if (!agent || agent.cliType === "shell") {
+        throw new TRPCError({ code: "NOT_FOUND", message: "No such agent session" });
+      }
+      if (input.main) setProjectMainMark(ctx.db, agent.projectId, agent.id);
+      else if (!clearMainMark(ctx.db, agent.id)) return;
+      broadcast("projects:changed");
+    }),
   /** What the PR watch last saw (in memory, never calls gh) */
   prWatchStatus: publicProcedure
     .input(z.object({ id: z.string() }))
     .query(({ input }) => getPrWatchStatus(input.id)),
   /** Stop quietly and keep the session for Resume (marked before the stop, so its exit is quiet too) */
-  suspend: publicProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
-    if (!getAgent(ctx.db, input.id)) return null;
-    setAgentSuspended(ctx.db, input.id, Math.floor(Date.now() / 1000));
-    await ctx.agentManager.stop(ctx.db, input.id);
-    return getAgent(ctx.db, input.id);
-  }),
+  suspend: publicProcedure
+    .input(
+      z.object({
+        id: z.string(),
+        reason: z.enum(["person", "update", "restart"]).default("person"),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (!getAgent(ctx.db, input.id)) return null;
+      setAgentSuspended(ctx.db, input.id, Math.floor(Date.now() / 1000), input.reason);
+      await ctx.agentManager.stop(ctx.db, input.id);
+      return getAgent(ctx.db, input.id);
+    }),
+  /** Suspend for an idle restart only if main still finds it free: false leaves it running */
+  idleRestartSuspend: publicProcedure
+    .input(z.object({ id: z.string().max(128) }))
+    .mutation(({ ctx, input }) => suspendForIdleRestart(ctx.db, input.id)),
   /** Sessions the idle sweep leaves alone: pinned in Watching or with an unread attention item */
   setIdleExempt: publicProcedure
     .input(z.object({ agentIds: z.array(z.string().max(128)).max(500) }))
@@ -137,6 +189,15 @@ export const agentRouter = router({
   screenDialog: publicProcedure
     .input(z.object({ id: z.string() }))
     .query(({ input }) => getPtyHost().screenDialog(input.id)),
+  /** Something on the session waits on the person: a hook-reported approval or a dialog or gate
+   *  on its screen, whatever its notification settings */
+  needsUser: publicProcedure
+    .input(z.object({ id: z.string() }))
+    .query(({ input }) => needsUser(input.id)),
+  /** A prompt with no numbered options on its screen: answered only in its terminal */
+  screenGate: publicProcedure
+    .input(z.object({ id: z.string() }))
+    .query(({ input }) => getPtyHost().screenGate(input.id)),
   /** Press one option, only on an agent waiting on the same question the user saw: two prompts
    *  in a row both offer 1/2/3, and a stale click must not answer the next one */
   answerDialog: publicProcedure
@@ -165,13 +226,23 @@ export const agentRouter = router({
     }),
   /** Which live agents have the Exegol MCP tools connected (pushed on mcp:status after this) */
   mcpStatus: publicProcedure.query(({ ctx }) => ({ agents: getMcpAgentStates(ctx.db) })),
+  /** The session as a chat: `cursor` from the last page, nothing but ids comes from the renderer */
+  chatTurns: publicProcedure
+    .input(z.object({ agentId: z.string(), cursor: z.string().max(64).optional() }))
+    .query(({ ctx, input }) => chatTurns(ctx.db, input.agentId, input.cursor)),
+  chatOlder: publicProcedure
+    .input(z.object({ agentId: z.string(), before: z.string().max(64) }))
+    .query(({ ctx, input }) => olderChatTurns(ctx.db, input.agentId, input.before)),
   /** T200.4: the user's follow-up queue, typed at the agent's turn boundary (in memory) */
   followUps: publicProcedure
     .input(z.object({ id: z.string() }))
     .query(({ input }) => listFollowUps(input.id)),
   queueFollowUp: publicProcedure
     .input(z.object({ id: z.string(), text: z.string().min(1).max(FOLLOW_UP_MAX_CHARS) }))
-    .mutation(({ ctx, input }) => followUpCall(() => queueFollowUp(ctx.db, input.id, input.text))),
+    .mutation(({ ctx, input }) => {
+      notePersonInput(input.id);
+      return followUpCall(() => queueFollowUp(ctx.db, input.id, input.text));
+    }),
   removeFollowUp: publicProcedure
     .input(z.object({ id: z.string(), itemId: z.string().max(100) }))
     .mutation(({ input }) => removeFollowUp(input.id, input.itemId)),
@@ -229,6 +300,8 @@ export const agentRouter = router({
     .mutation(({ ctx, input }) => {
       const agent = getAgent(ctx.db, input.id);
       if (!agent) return null;
+      // The renderer's step wins over a parser step still waiting for its 1 s slot
+      forgetAgentStatusWrites(input.id);
       updateAgentStatus(ctx.db, input.id, input.status, input.currentStep);
       return getAgent(ctx.db, input.id) ?? null;
     }),

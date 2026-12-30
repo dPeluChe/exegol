@@ -61,7 +61,8 @@ export interface MediaHold {
 }
 
 let chain: Promise<unknown> = Promise.resolve();
-let live: Hold | null = null;
+// A reading and a dictation can each hold one
+const live = new Set<Hold>();
 /** Released, resume not started yet: a dictation starting now takes its pause over */
 let waiting: Hold | null = null;
 
@@ -94,7 +95,7 @@ export function holdMedia(
   void paused.then((p) => {
     hold.done = p;
   });
-  live = hold;
+  live.add(hold);
   const arm = (ms: number) => {
     if (hold.timer) clearTimeout(hold.timer);
     hold.timer = setTimeout(() => release(hold, runner), ms);
@@ -115,7 +116,7 @@ function release(hold: Hold, runner: Runner): void {
   if (hold.released) return;
   hold.released = true;
   if (hold.timer) clearTimeout(hold.timer);
-  if (live === hold) live = null;
+  live.delete(hold);
   waiting = hold;
   void hold.paused.then((p) =>
     serial(async () => {
@@ -128,7 +129,7 @@ function release(hold: Hold, runner: Runner): void {
 
 /** Quit: the app will not live to await, so the resume runs in a detached process */
 export function releaseMediaNow(): void {
-  for (const hold of [live, waiting]) {
+  for (const hold of [...live, waiting]) {
     if (!hold) continue;
     hold.released = true;
     if (hold.timer) clearTimeout(hold.timer);
@@ -139,13 +140,13 @@ export function releaseMediaNow(): void {
       }).unref();
     }
   }
-  live = null;
+  live.clear();
   waiting = null;
 }
 
 /** Tests only */
 export function resetMediaHolds(): void {
-  live = null;
+  live.clear();
   waiting = null;
   chain = Promise.resolve();
 }
@@ -187,7 +188,10 @@ sub now_playing {
   my $item = MRNowPlayingRequest->localNowPlayingItem;
   my $info = ok($item) ? $item->nowPlayingInfo : undef;
   if (ok($info)) {
-    $track = md5_hex(join("\\0", map { field($info, $_) } qw(Title Artist Album)));
+    # md5_hex dies on a character over 255 (a title in Japanese, an emoji): hash the bytes
+    my $key = join("\\0", map { field($info, $_) } qw(Title Artist Album));
+    utf8::encode($key);
+    $track = md5_hex($key);
     my $e = $info->objectForKey_("kMRMediaRemoteNowPlayingInfoElapsedTime");
     $at = $e->doubleValue if ok($e);
     my $rate = $info->objectForKey_("kMRMediaRemoteNowPlayingInfoPlaybackRate");
@@ -303,8 +307,12 @@ export function macBackend(runner: Runner, direct: boolean): MediaBackend {
       try {
         const paused = parseMrPause(await runner({ file: PERL, args: ["-e", MR_PAUSE] }));
         if (paused) return paused;
-      } catch {
+      } catch (err) {
         // perl, its bridge or MediaRemote is gone: the direct path may still work
+        const { code, killed } = err as { code?: unknown; killed?: boolean };
+        logger.warn(
+          `[Dictation] Now Playing query failed (${killed ? "timeout" : `exit ${String(code ?? "?")}`})`,
+        );
       }
       if (!direct) return null;
       try {

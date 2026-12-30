@@ -1,10 +1,10 @@
-import { execFile } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { rename, rm } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { isPathInside } from "../security/path-guard";
+import { execFileAsync } from "./exec-file";
 
 // No electron or logger imports: scripts/clean-build.ts uses this too.
-const execFileAsync = promisify(execFile);
 
 /** Deleted in every checkout by the MCP setup, so it never counts as work */
 export const ALWAYS_CHANGED = ".agents/mcp_config.json";
@@ -23,6 +23,26 @@ const REGENERABLE_DIRS = new Set([
   ".cache",
 ]);
 const REGENERABLE_FILE = /(^|\/)(\.DS_Store|[^/]+\.log)$/;
+
+/** What the idle janitor deletes: a fixed list, the dependency and build dirs above minus the
+ *  generic caches (out, .vite, .cache) plus Python's, which a worktree can hold work-free */
+export const JANITOR_DIRS: ReadonlySet<string> = new Set([
+  "node_modules",
+  ".next",
+  "dist",
+  "build",
+  "target",
+  ".turbo",
+  "coverage",
+  "__pycache__",
+  ".venv",
+]);
+
+/** Folder names either list treats as recreatable: never searched for files to copy */
+export const BUILD_DIRS: ReadonlySet<string> = new Set([...REGENERABLE_DIRS, ...JANITOR_DIRS]);
+
+/** `git ... -z` output to its entries */
+export const splitNul = (s: string): string[] => s.split("\0").filter(Boolean);
 
 const IN_PROGRESS = [
   "rebase-merge",
@@ -46,6 +66,22 @@ export function pathKey(p: string, platform: NodeJS.Platform = process.platform)
   } catch {
     return win ? resolve(p).toLowerCase() : resolve(p);
   }
+}
+
+/** The repo of a worktree, from its own `.git` file (`gitdir: <repo>/.git/worktrees/<name>`) */
+export function repoOf(dir: string): string | null {
+  const file = join(dir, ".git");
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+  const m = /^gitdir:\s*(.+?)\/?\s*$/m.exec(readFileSync(file, "utf-8"));
+  const gitdir = m?.[1];
+  if (!gitdir || !/\/\.git\/worktrees\/[^/]+$/.test(gitdir)) return null;
+  return dirname(dirname(dirname(gitdir)));
+}
+
+/** A checkout key that is a registered project, or a repo held inside one */
+export function inRegisteredProject(repo: string, projectKeys: ReadonlySet<string>): boolean {
+  const key = pathKey(repo);
+  return [...projectKeys].some((project) => isPathInside(project, key));
 }
 
 export type GitRunner = (args: string[], cwd: string, timeoutMs?: number) => Promise<string>;
@@ -72,6 +108,7 @@ export const runGit: GitRunner = async (args, cwd, timeoutMs = 10_000) =>
 
 export type WorktreeSafetyReason =
   | "clean and pushed"
+  | "clean, its PR merged"
   | "uncommitted changes"
   | "ignored files that are not build output"
   | "unpushed commits"
@@ -115,7 +152,12 @@ export async function checkoutBlocker(
  * checkout, no submodules, no operation in progress, nothing changed or untracked, ignored files
  * only build output, every commit on a remote. Any git failure keeps it
  */
-export async function worktreeSafety(dir: string, git = runGit): Promise<WorktreeSafety> {
+export async function worktreeSafety(
+  dir: string,
+  git = runGit,
+  /** The head of a merged PR: a HEAD at it landed, even if its branch left the remote */
+  landedHead?: string,
+): Promise<WorktreeSafety> {
   try {
     const blocker = await checkoutBlocker(dir, git);
     if (blocker) return keep(blocker);
@@ -136,6 +178,9 @@ export async function worktreeSafety(dir: string, git = runGit): Promise<Worktre
       } else if (path !== ALWAYS_CHANGED) {
         return keep("uncommitted changes");
       }
+    }
+    if (landedHead && (await git(["rev-parse", "HEAD"], dir)).trim() === landedHead) {
+      return { removable: true, reason: "clean, its PR merged" };
     }
     const unpushed = await git(["rev-list", "--count", "HEAD", "--not", "--remotes"], dir);
     if (Number.parseInt(unpushed.trim(), 10) !== 0) return keep("unpushed commits");
@@ -182,4 +227,30 @@ export async function isLockedOrUnknown(repo: string, dir: string, git = runGit)
 /** Drops only registrations whose directory is gone */
 export async function pruneWorktrees(repo: string, git = runGit): Promise<void> {
   await git(["worktree", "prune"], repo).catch(() => {});
+}
+
+/** A verified worktree moved aside before deletion; a sweep that died mid-delete finishes it */
+export const TRASH_PREFIX = ".exegol-trash-";
+
+/**
+ * Moves the worktree to a trash sibling (same volume: a rename), prunes its registration, and
+ * deletes the trash off the main thread without waiting: a big node_modules took seconds. Only
+ * under `roots`, where the daily sweep finishes a trash a crash left; elsewhere it is deleted
+ * in place and awaited
+ */
+export async function moveAsideAndDelete(
+  repo: string,
+  dir: string,
+  roots: readonly string[],
+  git = runGit,
+): Promise<void> {
+  if (!roots.some((root) => isPathInside(root, dir))) {
+    await rm(dir, { recursive: true, force: true });
+    await pruneWorktrees(repo, git);
+    return;
+  }
+  const trash = join(dirname(dir), `${TRASH_PREFIX}${basename(dir)}-${Date.now()}`);
+  await rename(dir, trash);
+  await pruneWorktrees(repo, git);
+  void rm(trash, { recursive: true, force: true }).catch(() => {});
 }

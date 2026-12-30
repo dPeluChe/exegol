@@ -1,9 +1,9 @@
 import Database from "libsql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ParsedTokenEntry } from "../../tokens/log-parser";
+import type { ParsedTokenEntry } from "../../tokens/log-entry";
 import { runMigrations } from "../migrations";
 import { getBudgetUsage } from "./budgets";
-import { getProjectTokenUsageSummary, importScannedTokenUsage } from "./token-usage";
+import { importScannedTokenUsage } from "./token-usage";
 
 // Midday UTC: "an hour ago" must fall inside the daily budget's UTC day
 const NOW_MS = Date.UTC(2026, 9, 5, 12);
@@ -15,7 +15,10 @@ const entry = (key: string, input: number, output: number, cost = 0.5): ParsedTo
   model: "claude-sonnet-4-6",
   inputTokens: input,
   outputTokens: output,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
   estimatedCostUsd: cost,
+  costSource: "priced",
   toolCallCount: 0,
   timestamp: now - 3600,
 });
@@ -40,23 +43,27 @@ const count = () => (db.prepare("SELECT COUNT(*) AS n FROM token_usage").get() a
 describe("importScannedTokenUsage", () => {
   it("stores rows under the project with no agent and skips them on a rescan", async () => {
     const entries = [entry("claude:m1:r1", 10, 5), entry("claude:m2:r2", 20, 7)];
-    expect(await importScannedTokenUsage(db, "p1", entries)).toEqual({ imported: 2, skipped: 0 });
-    expect(await importScannedTokenUsage(db, "p1", entries)).toEqual({ imported: 0, skipped: 2 });
+    expect(await importScannedTokenUsage(db, entries, () => "p1")).toEqual({
+      imported: 2,
+      skipped: 0,
+    });
+    expect(await importScannedTokenUsage(db, entries, () => "p1")).toEqual({
+      imported: 0,
+      skipped: 2,
+    });
 
-    const summary = getProjectTokenUsageSummary(db, "p1", now - 86400);
-    expect(summary).toMatchObject({ totalInputTokens: 30, totalOutputTokens: 12, totalCostUsd: 1 });
     expect(getBudgetUsage(db, "p1", "daily")).toMatchObject({ tokens: 42, costUsd: 1 });
     const row = db.prepare("SELECT agent_id, project_id, recorded_at FROM token_usage").get();
     expect(row).toMatchObject({ agent_id: null, project_id: "p1", recorded_at: now - 3600 });
   });
 
   it("updates a record whose totals or price changed instead of adding a second row", async () => {
-    await importScannedTokenUsage(db, "p1", [entry("codex:rollout-1.jsonl", 100, 10)]);
+    await importScannedTokenUsage(db, [entry("codex:rollout-1.jsonl", 100, 10)], () => "p1");
     expect(
-      await importScannedTokenUsage(db, "p1", [entry("codex:rollout-1.jsonl", 250, 40)]),
+      await importScannedTokenUsage(db, [entry("codex:rollout-1.jsonl", 250, 40)], () => "p1"),
     ).toEqual({ imported: 1, skipped: 0 });
     expect(
-      await importScannedTokenUsage(db, "p1", [entry("codex:rollout-1.jsonl", 250, 40, 0.9)]),
+      await importScannedTokenUsage(db, [entry("codex:rollout-1.jsonl", 250, 40, 0.9)], () => "p1"),
     ).toEqual({ imported: 1, skipped: 0 });
     const rows = db.prepare(
       "SELECT input_tokens, output_tokens, estimated_cost_usd FROM token_usage",
@@ -66,7 +73,10 @@ describe("importScannedTokenUsage", () => {
 
   it("imports past one chunk", async () => {
     const many = Array.from({ length: 4500 }, (_, i) => entry(`claude:m${i}`, 1, 1));
-    expect(await importScannedTokenUsage(db, "p1", many)).toEqual({ imported: 4500, skipped: 0 });
+    expect(await importScannedTokenUsage(db, many, () => "p1")).toEqual({
+      imported: 4500,
+      skipped: 0,
+    });
     expect(count()).toBe(4500);
   });
 
@@ -74,7 +84,7 @@ describe("importScannedTokenUsage", () => {
     db.prepare(
       `INSERT INTO token_usage (id, agent_id, provider, model) VALUES ('t1', 'a1', 'anthropic', 'm')`,
     ).run();
-    await importScannedTokenUsage(db, "p1", [entry("claude:m1", 1, 1)]);
+    await importScannedTokenUsage(db, [entry("claude:m1", 1, 1)], () => "p1");
     db.prepare("DELETE FROM agents WHERE id = 'a1'").run();
     expect(count()).toBe(1);
     db.prepare("DELETE FROM projects WHERE id = 'p1'").run();
@@ -117,5 +127,35 @@ describe("w3_018_token_usage_scan_key", () => {
     expect(
       db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'trg_agents_delete_token_usage'").get(),
     ).toBeUndefined();
+  });
+});
+
+describe("w3_053_claude_5_prices", () => {
+  it("rebuilds the cost from the old one, the cache write split included", () => {
+    db.exec("DELETE FROM _migrations WHERE id = 'w3_053_claude_5_prices'");
+    const insert = db.prepare(
+      `INSERT INTO token_usage (id, agent_id, provider, model, input_tokens, output_tokens,
+         cache_read_tokens, cache_write_tokens, estimated_cost_usd, cost_source, source)
+       VALUES (?, 'a1', 'anthropic', ?, 10, 20, 1000, 300, ?, ?, ?)`,
+    );
+    // 200 tokens written for 5 min, 100 for 1 h, at Opus 4 prices
+    const old = ((10 + 100 + 450) * 15 + 20 * 75) / 1e6;
+    insert.run("opus", "claude-opus-5-5", old, "priced", "log_scan");
+    insert.run("dated", "claude-opus-4-5-20251101", old, "priced", "log_scan");
+    insert.run("fable", "claude-fable-5-2", 0, "unpriced", "log_scan");
+    insert.run("agent", "claude-opus-5-5", old, "priced", "agent");
+
+    runMigrations(db);
+
+    const cost = (id: string) =>
+      (
+        db.prepare("SELECT estimated_cost_usd AS c FROM token_usage WHERE id = ?").get(id) as {
+          c: number;
+        }
+      ).c;
+    expect(cost("opus")).toBeCloseTo(((10 + 50 + 450) * 4 + 20 * 20) / 1e6, 12);
+    expect(cost("dated")).toBeCloseTo(((10 + 100 + 450) * 5 + 20 * 25) / 1e6, 12);
+    expect(cost("fable")).toBeCloseTo(((10 + 25 + 600) * 8 + 20 * 40) / 1e6, 12);
+    expect(cost("agent")).toBe(old);
   });
 });

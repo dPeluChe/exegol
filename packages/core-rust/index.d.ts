@@ -9,11 +9,12 @@ export declare class AgentOutputStream {
    * Create a new output stream for an agent.
    * `resume_command_pattern`: substring prefix from provider config (e.g. "claude --resume ").
    * Pass empty string when the provider has no resume support.
+   * `scan_only`: skip ANSI strip and line parsing (full-screen TUIs whose scrape is ignored).
    */
-  constructor(cliType: string, resumeCommandPattern: string)
+  constructor(cliType: string, resumeCommandPattern: string, scanOnly?: boolean | undefined | null)
   /**
    * Process a chunk of raw PTY output.
-   * Returns cleaned text + optional status update.
+   * Returns the status, step, signals and reports it found.
    */
   processChunk(rawData: string): ProcessedOutput
   /** Reset the buffer (e.g., on agent restart). */
@@ -93,6 +94,8 @@ export interface FileDiff {
   status: string
   /** Whether this is a binary file. */
   binary: boolean
+  /** Over the per-file byte cap: no hunks, like a binary file. */
+  tooLarge: boolean
   /** Diff hunks for this file. */
   hunks: Array<DiffHunk>
 }
@@ -195,6 +198,13 @@ export interface OplogSnapshotInfo {
 }
 
 /**
+ * Physical footprint in bytes of each pid, -1 where it cannot be read (gone, another user's)
+ * or off macOS. What Activity Monitor's Memory column shows: resident size counts shared
+ * framework pages once per process, so a sum over many processes reads twice the real use
+ */
+export declare function physFootprints(pids: Array<number>): Array<number>
+
+/**
  * An in-memory tree built from the current index + worktree, not yet
  * committed. `commit_turn_snapshot` only writes it to the hidden ref chain
  * if the caller's operation actually succeeded (unmaterialized pattern).
@@ -217,8 +227,6 @@ export declare function prepareTurnSnapshot(repoPath: string): PreparedTurnSnaps
 
 /** Result of processing a chunk of PTY output. */
 export interface ProcessedOutput {
-  /** Cleaned lines (ANSI stripped, CR removed) — for scrollback storage. */
-  cleanText: string
   /** Status update if a meaningful pattern was detected. */
   status?: string
   /** Current step/tool being executed. */
@@ -233,6 +241,8 @@ export interface ProcessedOutput {
   resumeCommand?: string
   /** Deterministic hook/OSC-777 signals detected in this chunk (T123). */
   signals: Array<AgentSignal>
+  /** The CLI's own status reports: OSC 9;4 progress and OSC 7501 program status. */
+  termReports: Array<TermReport>
 }
 
 /** Remove a git worktree. If `force` is true, removes even with uncommitted changes. */
@@ -318,6 +328,17 @@ export interface SearchResult {
  * - Synchronized output: ESC [ ? 2026 h/l
  */
 export declare function stripAnsi(input: string): string
+
+/**
+ * A program's own report of what it is doing, read from its output:
+ * `progress` (OSC 9;4, state "0".."4"), `status` (OSC 7501 root record) or `query` (OSC 7501 ; ?).
+ */
+export interface TermReport {
+  kind: string
+  state: string
+  /** What a blocked program waits for: permission, question or auth. */
+  detail?: string
+}
 
 /** r" Whether a worktree has uncommitted changes, computed off the JS thread. */
 export declare function worktreeHasChangesAsync(worktreePath: string): Promise<boolean>

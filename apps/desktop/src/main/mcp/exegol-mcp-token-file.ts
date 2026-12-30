@@ -11,20 +11,25 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { EXEGOL_HOME } from "../lib/data-dir";
+import { renameSyncWithRetry } from "../lib/rename-retry";
 
-export const MCP_TOKENS_DIR = join(homedir(), ".exegol", "mcp", "tokens");
+export const MCP_TOKENS_DIR = join(EXEGOL_HOME, "mcp", "tokens");
 
 /** Config env key holding the token FILE path */
 export const TOKEN_PATH_ENV = "EXEGOL_MCP_TOKEN_PATH";
 /** Older builds put the raw token inline under this (misleading) name; still read */
 const LEGACY_INLINE_TOKEN_ENV = "EXEGOL_MCP_TOKEN_FILE";
 export const SESSION_TOKEN_ENV = "EXEGOL_MCP_TOKEN";
+/** codex hands its MCP servers a sanitized env: `env_vars` forwards the session's token by name */
+export const CODEX_ENV_VARS = `["${SESSION_TOKEN_ENV}"]`;
+/** The same token under a name with no TOKEN in it: Gemini CLI drops such names from the env it
+ *  gives MCP servers, and then the shim fell back to the folder's shared file */
+export const SESSION_ALIAS_ENV = "EXEGOL_MCP_SESSION";
 
 const MAX_TOKEN_BYTES = 512;
 
@@ -68,7 +73,7 @@ export function writeTokenFile(cwd: string, token: string, dir = MCP_TOKENS_DIR)
     write();
   }
   try {
-    renameSync(tmp, path);
+    renameSyncWithRetry(tmp, path);
   } catch (err) {
     unlinkSync(tmp);
     throw err;
@@ -125,7 +130,13 @@ export function resolveShimToken(
   cwd: string,
   dir = MCP_TOKENS_DIR,
 ): string {
-  return env[SESSION_TOKEN_ENV] || tokenFromEnvBlock(env, dir) || cwdMcpJsonToken(cwd, dir) || "";
+  return (
+    env[SESSION_TOKEN_ENV] ||
+    env[SESSION_ALIAS_ENV] ||
+    tokenFromEnvBlock(env, dir) ||
+    cwdMcpJsonToken(cwd, dir) ||
+    ""
+  );
 }
 
 function cwdMcpJsonToken(cwd: string, dir: string): string | null {

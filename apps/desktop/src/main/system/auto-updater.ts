@@ -3,16 +3,23 @@
 // Silent on network errors, auto-downloads, installs on quit.
 
 import { testBuildOf } from "@exegol/shared";
-import { app, BrowserWindow } from "electron";
-import { autoUpdater } from "electron-updater";
+import { app, BrowserWindow, net } from "electron";
+import type { AppUpdater } from "electron-updater";
 import { prerelease } from "semver";
 import { logger } from "../lib/logger";
+import { trackTask } from "../lib/main-stalls";
 import { EXEGOL_REPO_URL } from "../lib/repo";
+import { getPtyHost } from "../terminal/pty-host";
+import { stopSidecarProcess } from "../terminal/pty-sidecar-discovery";
+import { noteUpdateInstalling, skippedVersion } from "./update-health";
+import { checkSignedUpdate, type OfferedUpdate, UPDATE_PUBLIC_KEY } from "./update-signature";
 import { setUpdateStatus, type UpdateStatus } from "./update-status";
-import { allowQuit } from "./work-guard";
+import { allowQuit, confirmUpdateRestart } from "./work-guard";
 
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
 let checkTimer: ReturnType<typeof setInterval> | null = null;
+// Loaded on first use: the library costs ~100 ms of startup and dev never needs it
+let autoUpdater: AppUpdater | null = null;
 
 /** "0.2.0-canary.20260320" → canary. A local test build (`-test.<sha>`) follows stable with no
  *  downgrade: semver puts it below the next release, so only that one is offered */
@@ -90,20 +97,26 @@ function broadcastUpdateStatus(status: string, info: UpdateStatus["info"] = {}):
 }
 
 /** Initialize the auto-updater. Call once after app is ready. */
-export function initAutoUpdater(): void {
+export async function initAutoUpdater(): Promise<void> {
   // Don't run in dev mode
   if (!app.isPackaged) {
     logger.info("[AutoUpdater] Skipping — app is not packaged (dev mode)");
     return;
   }
+  // From `default` (module.exports): Node's CJS export scan misses the library's lazy getter
+  const updater = (await import("electron-updater")).default.autoUpdater;
+  autoUpdater = updater;
 
   // Configure
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.allowDowngrade = IS_PRERELEASE; // Allow canary → stable downgrade
+  // Downloads only after `admitUpdate`: a skipped version or unsigned metadata stops it there
+  updater.autoDownload = false;
+  // Full installers only: a web installer fetches a package the signed metadata does not bind
+  updater.disableWebInstaller = true;
+  updater.autoInstallOnAppQuit = true;
+  updater.allowDowngrade = IS_PRERELEASE; // Allow canary → stable downgrade
 
   try {
-    autoUpdater.setFeedURL({ provider: "generic", url: UPDATE_FEED_URL });
+    updater.setFeedURL({ provider: "generic", url: UPDATE_FEED_URL });
   } catch (err) {
     logger.warn("[AutoUpdater] Failed to set feed URL:", err);
     return;
@@ -111,22 +124,23 @@ export function initAutoUpdater(): void {
 
   // ── Event handlers ──────────────────────────────────────────────────
 
-  autoUpdater.on("checking-for-update", () => {
+  updater.on("checking-for-update", () => {
     logger.info("[AutoUpdater] Checking for update...");
     broadcastUpdateStatus("checking");
   });
 
-  autoUpdater.on("update-available", (info) => {
+  updater.on("update-available", (info) => {
     logger.info("[AutoUpdater] Update available:", info.version);
     broadcastUpdateStatus("available", { version: info.version });
+    void admitUpdate(info);
   });
 
-  autoUpdater.on("update-not-available", () => {
+  updater.on("update-not-available", () => {
     logger.info("[AutoUpdater] No update available");
     broadcastUpdateStatus("up-to-date");
   });
 
-  autoUpdater.on("download-progress", (progress) => {
+  updater.on("download-progress", (progress) => {
     broadcastUpdateStatus("downloading", {
       percent: Math.round(progress.percent),
       transferred: progress.transferred,
@@ -134,12 +148,13 @@ export function initAutoUpdater(): void {
     });
   });
 
-  autoUpdater.on("update-downloaded", (info) => {
+  updater.on("update-downloaded", (info) => {
     logger.info("[AutoUpdater] Update downloaded:", info.version);
+    noteUpdateInstalling(info.version);
     broadcastUpdateStatus("ready", { version: info.version });
   });
 
-  autoUpdater.on("error", (error) => {
+  updater.on("error", (error) => {
     // First line only: the rest is response headers, GitHub session cookies
     // included, and the log ends up in public bug reports
     const firstLine = error.message.split("\n")[0]?.slice(0, 300) ?? "";
@@ -156,17 +171,65 @@ export function initAutoUpdater(): void {
   // ── Initial check + periodic interval ─────────────────────────────
 
   // Delay initial check by 10s (let app finish startup)
-  setTimeout(() => {
-    autoUpdater.checkForUpdates().catch(() => {});
-  }, 10_000);
-
-  checkTimer = setInterval(() => {
-    autoUpdater.checkForUpdates().catch(() => {});
-  }, UPDATE_CHECK_INTERVAL_MS);
+  setTimeout(check, 10_000);
+  checkTimer = setInterval(() => trackTask("update check", check), UPDATE_CHECK_INTERVAL_MS);
 
   logger.info(
-    `[AutoUpdater] Initialized (channel: ${IS_PRERELEASE ? "canary" : "stable"}, feed: ${UPDATE_FEED_URL})`,
+    `[AutoUpdater] Initialized (channel: ${IS_PRERELEASE ? "canary" : "stable"}, feed: ${UPDATE_FEED_URL}, metadata signature: ${UPDATE_PUBLIC_KEY ? "checked" : "not checked, no key in this build"})`,
   );
+}
+
+// While an offer is checked no new check runs: a second one would replace the offer that
+// downloadUpdate reads (electron-updater keeps one, `updateInfoAndProvider`)
+let admitting = false;
+
+function check(): void {
+  if (admitting || !autoUpdater) return;
+  autoUpdater.checkForUpdates().catch(() => {});
+}
+
+function stillOffered(info: OfferedUpdate): boolean {
+  const held = (autoUpdater as unknown as { updateInfoAndProvider?: { info?: unknown } | null })
+    .updateInfoAndProvider;
+  return held?.info === info;
+}
+
+async function admitUpdate(info: OfferedUpdate): Promise<void> {
+  admitting = true;
+  try {
+    await admit(info);
+  } finally {
+    admitting = false;
+  }
+}
+
+async function admit(info: OfferedUpdate): Promise<void> {
+  if (info.version === skippedVersion()) {
+    logger.info(`[AutoUpdater] ${info.version} skipped: it did not start here before`);
+    broadcastUpdateStatus("idle");
+    return;
+  }
+  if (UPDATE_PUBLIC_KEY) {
+    const check = await checkSignedUpdate(UPDATE_FEED_URL, info, (url) => net.fetch(url));
+    if (!check.ok) {
+      if (check.transient) {
+        logger.info(`[AutoUpdater] ${info.version} not checked yet: ${check.reason}`);
+        broadcastUpdateStatus("idle");
+        return;
+      }
+      logger.warn(`[AutoUpdater] ${info.version} refused: ${check.reason}`);
+      broadcastUpdateStatus("error", {
+        message: "Update refused: not signed by Exegol's release key",
+      });
+      return;
+    }
+    logger.info(`[AutoUpdater] ${info.version} metadata signature verified`);
+  }
+  if (!stillOffered(info)) {
+    logger.info(`[AutoUpdater] ${info.version} no longer the offer; the next check decides`);
+    return;
+  }
+  autoUpdater?.downloadUpdate().catch(() => {});
 }
 
 /** Stop the periodic check timer. Call on app quit. */
@@ -179,11 +242,22 @@ export function stopAutoUpdater(): void {
 
 /** Manually trigger an update check (from UI). */
 export function checkForUpdatesManual(): void {
-  autoUpdater.checkForUpdates().catch(() => {});
+  check();
 }
 
 /** Install a downloaded update now (restarts the app). */
-export function installUpdate(): void {
+export async function installUpdate(): Promise<void> {
+  const updater = autoUpdater;
+  if (!updater) return;
+  if (!(await confirmUpdateRestart())) return;
+  // The sidecar runs from the install folder and the installer cannot replace it while it lives.
+  // The relaunch's recovery offers the sessions for resume, as Restart terminals does
+  if (process.platform === "win32") {
+    getPtyHost().expectRelaunch();
+    await stopSidecarProcess(getPtyHost().getSidecarClient()).catch((err) =>
+      logger.warn("[Updater] Sidecar stop failed before install:", err),
+    );
+  }
   allowQuit();
-  autoUpdater.quitAndInstall(false, true);
+  updater.quitAndInstall(false, true);
 }

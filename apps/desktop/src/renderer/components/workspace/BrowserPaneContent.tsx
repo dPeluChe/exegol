@@ -1,15 +1,15 @@
 import { stepZoom, type ZoomAction } from "@exegol/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Globe, RotateCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePaneProject } from "../../contexts/ProjectScope";
 import { useMountEffect } from "../../hooks/use-mount-effect";
 import { type PortInfo, useSetPreferredPort } from "../../hooks/use-trpc-scheduler";
 import { isPasteTarget } from "../../lib/agent-input";
-import { isHttpUrl, toHttpUrl } from "../../lib/browser-viewports";
+import { isHttpUrl, pageLabel, toHttpUrl } from "../../lib/browser-viewports";
 import { claimPaneFocus } from "../../lib/pane-focus";
 import { trpcMutate } from "../../lib/trpc-client";
-import { useAgentStore } from "../../stores/agents";
+import { useProjectAgents } from "../../stores/agents";
 import { useToastStore } from "../../stores/toasts";
 import type { Pane } from "../../stores/workspace";
 import { useWorkspaceStore } from "../../stores/workspace";
@@ -33,7 +33,7 @@ import { type LoadError, useWebviewControls, useWebviewNavState } from "./use-we
 // ─── Browser Pane ──────────────────────────────────────────────────────────
 
 /** The pane's URL: the saved one wins; until there is one, follow the project's dev server.
- *  `pane.url` follows every page it lands on, so a remount (project switch) reopens it there.
+ *  `pane.url` follows every page it lands on, so a remount (a project no longer kept, a restart) reopens it there.
  *  The webview's `src` is only what the user chose (or what it opened with): it never takes
  *  `pane.url` back, because setting it to the page it is on loads that page again */
 function usePaneUrl(pane: Pane, autoPort: number | undefined) {
@@ -80,7 +80,10 @@ function usePaneUrl(pane: Pane, autoPort: number | undefined) {
     },
     [pane.id],
   );
-  const navigate = useCallback(() => goTo(toHttpUrl(urlInput)), [urlInput, goTo]);
+  const navigate = useCallback(() => {
+    const target = toHttpUrl(urlInput);
+    if (target) goTo(target);
+  }, [urlInput, goTo]);
   const navigateToPort = useCallback((port: number) => goTo(`http://localhost:${port}`), [goTo]);
   return {
     src: src ?? autoUrl,
@@ -166,14 +169,6 @@ function usePaneScreenshot(webviewRef: WebviewRef, paneId: string) {
   return save;
 }
 
-function useRunningProjectAgents(projectId: string | null) {
-  const allAgents = useAgentStore((s) => s.agents);
-  return useMemo(
-    () => Object.values(allAgents).filter((a) => a.projectId === projectId && isPasteTarget(a)),
-    [allAgents, projectId],
-  );
-}
-
 export function BrowserPane({ pane, paneId }: { pane: Pane; paneId: string }) {
   const { projectId, project } = usePaneProject();
   const { pagePorts, helperPorts, preferredPort, autoPort } = useDevServerPorts(
@@ -218,8 +213,7 @@ export function BrowserPane({ pane, paneId }: { pane: Pane; paneId: string }) {
   // The page could not reach this port: its chip turns red until a load succeeds
   const deadPort = loadError ? Number(currentUrl.match(/:(\d+)/)?.[1]) || null : null;
   const [issueMessage, setIssueMessage] = useState("");
-  const runningAgents = useRunningProjectAgents(projectId);
-  const issueTargets = useTabTargets(projectId ?? undefined, paneId);
+  const runningAgents = useProjectAgents(projectId, isPasteTarget);
 
   const qa = useBrowserQa({
     webviewRef,
@@ -229,8 +223,7 @@ export function BrowserPane({ pane, paneId }: { pane: Pane; paneId: string }) {
     goTo,
   });
 
-  const focusedPaneId = useWorkspaceStore((s) => s.focusedPaneId);
-  const isFocused = focusedPaneId === paneId;
+  const isFocused = useWorkspaceStore((s) => s.focusedPaneId === paneId);
   const rootRef = useRef<HTMLDivElement>(null);
   // Opened for the user (Split with Browser): the address bar takes the typing
   useMountEffect(() => {
@@ -242,6 +235,11 @@ export function BrowserPane({ pane, paneId }: { pane: Pane; paneId: string }) {
   useRegisterBrowserPane(webviewRef, paneId, projectId);
   const [asking, setAsking] = useState(false);
   const showAsk = asking && runningAgents.length > 0;
+  const issueTargets = useTabTargets(
+    projectId ?? undefined,
+    paneId,
+    !!qa.capturedElement && !showAsk,
+  );
   // The element picked for the question goes with the bar: no design bubble left behind
   const closeAsk = () => {
     setAsking(false);
@@ -341,6 +339,7 @@ export function BrowserPane({ pane, paneId }: { pane: Pane; paneId: string }) {
             message={issueMessage}
             onMessageChange={setIssueMessage}
             targets={issueTargets}
+            page={{ view: webviewRef, zoom }}
             onClear={() => {
               qa.setCapturedElement(null);
               setIssueMessage("");
@@ -432,7 +431,7 @@ function LoadErrorOverlay({
       <Globe className="h-8 w-8 text-text-muted/60" />
       <div className="space-y-0.5">
         <div className="text-xs font-medium text-text-primary">
-          Can't reach {new URL(currentUrl).host}
+          Can't reach {pageLabel(currentUrl) || "this page"}
         </div>
         <div className="max-w-sm text-[10px] text-text-muted">
           {loadError.desc} ({loadError.code}). Is your dev server running? Try starting it and click

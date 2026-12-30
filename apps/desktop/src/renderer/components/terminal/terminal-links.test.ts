@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   cellAt,
-  covers,
   findFileMatches,
   findUrlMatches,
   linkAction,
@@ -156,16 +155,6 @@ describe("cellAt", () => {
   });
 });
 
-describe("covers", () => {
-  it("spans the match including its :line suffix", () => {
-    const m = { text: "a.ts", index: 4, length: 7 };
-    expect(covers(m, 3)).toBe(false);
-    expect(covers(m, 4)).toBe(true);
-    expect(covers(m, 10)).toBe(true);
-    expect(covers(m, 11)).toBe(false);
-  });
-});
-
 describe("linkBrowserPane", () => {
   const panes = {
     t: { type: "terminal" },
@@ -180,5 +169,50 @@ describe("linkBrowserPane", () => {
   it("skips a floating browser and splits when there is none", () => {
     expect(linkBrowserPane(["t", "f"], panes, { f: {} })).toBeUndefined();
     expect(linkBrowserPane(["t"], panes, {})).toBeUndefined();
+  });
+});
+
+describe("findFileMatches: outside the project and folders", () => {
+  const texts = (row: string) => findFileMatches(row).map((m) => m.text);
+
+  it("takes hidden folders and trailing slashes", () => {
+    expect(texts("in /Users/me/.claude/worktrees/a/b.ts:12")).toEqual([
+      "/Users/me/.claude/worktrees/a/b.ts",
+    ]);
+    expect(texts("folder /private/tmp/scratchpad/music/ (6 files)")).toEqual([
+      "/private/tmp/scratchpad/music/",
+    ]);
+  });
+
+  it("takes an absolute or home path with no extension, without the sentence's dot", () => {
+    expect(texts("saved to ~/.exegol/logs.")).toEqual(["~/.exegol/logs"]);
+    expect(texts("run /usr/local/bin/foo now")).toEqual(["/usr/local/bin/foo"]);
+  });
+
+  it("does not read prose or URLs as folders", () => {
+    expect(texts("and/or n/a, run /help")).toEqual([]);
+    expect(texts("https://example.com/a/b/")).toEqual([]);
+  });
+
+  it("takes Windows drives, backslashes and ~\\ on Windows only", () => {
+    const win = (row: string) => findFileMatches(row, "win32").map((m) => m.text);
+    expect(win("at C:\\repo\\src\\y.ts:12 now")).toEqual(["C:\\repo\\src\\y.ts"]);
+    expect(win("see src\\lib\\y.ts and C:/repo/a.ts")).toEqual(["src\\lib\\y.ts", "C:/repo/a.ts"]);
+    expect(win("in ~\\.exegol\\logs and C:\\Users\\me\\")).toEqual([
+      "~\\.exegol\\logs",
+      "C:\\Users\\me\\",
+    ]);
+    expect(findFileMatches("at C:\\repo\\src\\y.ts", "darwin").map((m) => m.text)).toEqual([]);
+  });
+
+  it("never takes a Windows share", () => {
+    expect(findFileMatches("\\\\server\\share\\a.txt", "win32")).toEqual([]);
+  });
+
+  it("takes accented names on every system", () => {
+    expect(texts("en /Users/josé/año/nota.md y C.md")[0]).toBe("/Users/josé/año/nota.md");
+    expect(findFileMatches("C:\\Users\\José\\nota.md", "win32")[0]?.text).toBe(
+      "C:\\Users\\José\\nota.md",
+    );
   });
 });

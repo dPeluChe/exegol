@@ -1,9 +1,11 @@
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { z } from "zod";
 import { mapWithConcurrency } from "../../lib/concurrency";
-import { FILE_CONCURRENCY, mentionsAnyCwd } from "../pool";
-import { readHead } from "../read-head";
+import { parseJson } from "../../lib/parse-json";
+import { FILE_CONCURRENCY, isAnyCwd, mentionsAnyCwd } from "../pool";
+import { readHead, readTail } from "../read-head";
 import { type LocalHistoryProvider, type LocalSession, normalizeTitle } from "../types";
 
 interface SessionMeta {
@@ -33,7 +35,7 @@ interface SessionMeta {
  */
 const TITLE_SCAN_BYTES = 128 * 1024;
 
-const BOILERPLATE_PREFIXES = [
+export const BOILERPLATE_PREFIXES = [
   "# AGENTS.md instructions",
   "<permissions instructions",
   "The following is the Codex agent history",
@@ -122,13 +124,29 @@ export async function dayDirs(root: string, since: number): Promise<string[]> {
   return days.flat();
 }
 
+export const codexRoot = () => join(homedir(), ".codex", "sessions");
+
+const IndexLine = z.object({ id: z.string(), thread_name: z.string().nullish() });
+
+/** The thread's name in Codex's append-only index (/rename, or a title it gave): the last line wins */
+export async function codexThreadName(sessionId: string): Promise<string | null> {
+  const index = join(homedir(), ".codex", "session_index.jsonl");
+  const tail = await readTail(index, undefined).catch(() => "");
+  let name: string | null = null;
+  for (const raw of tail.split("\n")) {
+    if (!raw.includes(sessionId)) continue;
+    const line = parseJson(raw, IndexLine);
+    if (line?.id === sessionId && line.thread_name) name = normalizeTitle(line.thread_name);
+  }
+  return name;
+}
+
 export const codexHistory: LocalHistoryProvider = {
   id: "codex",
   sharedStore: true,
 
   async list(cwds: string[], since: number): Promise<LocalSession[]> {
-    const root = join(homedir(), ".codex", "sessions");
-    const dirs = await dayDirs(root, since);
+    const dirs = await dayDirs(codexRoot(), since);
 
     const paths = (
       await Promise.all(
@@ -164,7 +182,7 @@ async function readRollout(path: string, cwds: string[]): Promise<LocalSession |
 
     const meta = JSON.parse(firstLine) as SessionMeta;
     const cwd = meta.payload?.cwd;
-    if (!cwd || !cwds.includes(cwd)) return null;
+    if (!cwd || !isAnyCwd(cwd, cwds)) return null;
 
     // codex writes a rollout per internal guardian assessment too, one for every
     // turn it reviews. Those are machinery, not sessions a person ran — listed,
@@ -183,13 +201,7 @@ async function readRollout(path: string, cwds: string[]): Promise<LocalSession |
     const started = meta.payload?.timestamp ?? meta.timestamp;
     return {
       provider: "codex",
-      sessionId:
-        meta.payload?.session_id ??
-        path
-          .split("/")
-          .pop()
-          ?.replace(/\.jsonl$/, "") ??
-        path,
+      sessionId: meta.payload?.session_id ?? basename(path).replace(/\.jsonl$/, ""),
       // codex records no title of its own, but it does record what the person
       // typed — the only thing that tells two rollouts apart.
       title,

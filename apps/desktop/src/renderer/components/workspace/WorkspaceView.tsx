@@ -1,7 +1,10 @@
 import React, { lazy, Suspense } from "react";
 import { useProjectContext } from "../../contexts/ProjectContext";
+import { Shown } from "../../contexts/ProjectScope";
 import { useSettings } from "../../hooks/use-trpc";
+import { PerfRegion } from "../../lib/perf-monitor";
 import { shortcutsWith } from "../../lib/shortcuts";
+import type { WorkspaceSection } from "../../lib/workspace-sections";
 import { useAppStore } from "../../stores/app";
 import { ParallelSpawnModal } from "../agents/ParallelSpawnModal";
 import { SpawnAgentModal } from "../agents/SpawnAgentModal";
@@ -13,7 +16,7 @@ import {
   useShortcutsOverlay,
   useSpawnModalEvents,
 } from "./use-workspace-events";
-import { type WorkspaceSection, WorkspaceTabs } from "./WorkspaceTabs";
+import { WorkspaceTabs } from "./WorkspaceTabs";
 
 // ─── Shortcuts for the help overlay (Cmd+/) ────────────────────────────────
 
@@ -28,11 +31,8 @@ const TasksSection = lazy(() =>
 const PromptsSkillsSection = lazy(() =>
   import("./sections/PromptsSkillsSection").then((m) => ({ default: m.PromptsSkillsSection })),
 );
-const MemorySection = lazy(() =>
-  import("./sections/MemorySection").then((m) => ({ default: m.MemorySection })),
-);
-const KnowledgeSection = lazy(() =>
-  import("./sections/KnowledgeSection").then((m) => ({ default: m.KnowledgeSection })),
+const NotesSection = lazy(() =>
+  import("./sections/NotesSection").then((m) => ({ default: m.NotesSection })),
 );
 const PipelineSection = lazy(() =>
   import("./sections/PipelineSection").then((m) => ({ default: m.PipelineSection })),
@@ -40,8 +40,11 @@ const PipelineSection = lazy(() =>
 const ParallelRunsSection = lazy(() =>
   import("./sections/ParallelRunsSection").then((m) => ({ default: m.ParallelRunsSection })),
 );
-const ResourcesTokensSection = lazy(() =>
-  import("./sections/ResourcesTokensSection").then((m) => ({ default: m.ResourcesTokensSection })),
+const UsageSection = lazy(() =>
+  import("./sections/UsageSection").then((m) => ({ default: m.UsageSection })),
+);
+const ResourcesSection = lazy(() =>
+  import("./sections/ResourcesSection").then((m) => ({ default: m.ResourcesSection })),
 );
 const ScoringSection = lazy(() =>
   import("./sections/ScoringSection").then((m) => ({ default: m.ScoringSection })),
@@ -58,12 +61,12 @@ const LAZY_SECTIONS: Record<Exclude<WorkspaceSection, "agents">, React.Component
   tasks: TasksSection,
   history: HistorySection,
   "prompts-skills": PromptsSkillsSection,
-  memory: MemorySection,
-  knowledge: KnowledgeSection,
+  notes: NotesSection,
   pipelines: PipelineSection,
   "parallel-runs": ParallelRunsSection,
   "qa-tests": QaTestsSection,
-  "resources-tokens": ResourcesTokensSection,
+  usage: UsageSection,
+  "resources-tokens": ResourcesSection,
   scoring: ScoringSection,
 };
 
@@ -74,7 +77,7 @@ function SectionFallback() {
 export function WorkspaceView() {
   const { projectId } = useProjectContext();
   // Home = the fleet dashboard (Antonio 2026-08-11): land on the cross-project
-  // control center; the Agents tab stays mounted underneath for its terminals.
+  // control center; the agent tabs stay mounted underneath for its terminals.
   const onDashboard = useAppStore((s) => s.activeView === "dashboard");
   const activeSection = useAppStore((s) => s.workspaceSection);
   const setActiveSection = useAppStore((s) => s.setWorkspaceSection);
@@ -96,7 +99,9 @@ export function WorkspaceView() {
     <div className="relative flex h-full flex-col bg-bg-primary">
       {/* Tabs stay laid out under the dashboard: hiding them made the panes
           behind it taller, so every dashboard toggle resized every PTY twice */}
-      <WorkspaceTabs activeSection={activeSection} onSectionChange={setActiveSection} />
+      <PerfRegion id="tabs">
+        <WorkspaceTabs activeSection={activeSection} onSectionChange={setActiveSection} />
+      </PerfRegion>
 
       <SectionArea
         projectId={projectId}
@@ -137,7 +142,11 @@ function SectionArea({
       {/* Always mounted; invisible keeps browser panes sized, terminals hide themselves (use-xterm) */}
       {projectId && (
         <div className={isAgents ? "absolute inset-0" : "invisible absolute inset-0"}>
-          <AgentsSection />
+          <PerfRegion id="agents">
+            <Shown shown={isAgents}>
+              <AgentsSection />
+            </Shown>
+          </PerfRegion>
         </div>
       )}
 
@@ -145,7 +154,9 @@ function SectionArea({
           into the next project, and a Save wrote A's brief into B */}
       {!onDashboard && LazySection && (
         <Suspense key={projectId ?? "none"} fallback={<SectionFallback />}>
-          <LazySection />
+          <PerfRegion id={`section:${activeSection}`}>
+            <LazySection />
+          </PerfRegion>
         </Suspense>
       )}
     </div>
@@ -181,7 +192,7 @@ function ShortcutsOverlay({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center">
       <div className="absolute inset-0 bg-black/60" onClick={onClose} role="none" />
-      <div className="relative z-10 w-[400px] rounded-xl border border-border bg-bg-primary p-4 shadow-2xl">
+      <div className="relative z-10 max-h-[85vh] w-[400px] max-w-[calc(100vw-2rem)] overflow-y-auto [overflow-wrap:anywhere] rounded-xl border border-border bg-bg-primary p-4 shadow-2xl">
         <h2 className="mb-3 text-sm font-semibold text-text-primary">Keyboard Shortcuts</h2>
         <div className="grid grid-cols-2 gap-y-1.5 text-[11px]">
           {shortcutsWith(settings?.dictation)

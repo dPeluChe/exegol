@@ -8,7 +8,7 @@ import type Database from "libsql";
 import { getAgentManager } from "../agents/manager";
 import { getProviderRegistry } from "../agents/registry";
 import { coreRust, slugifyBranchName } from "../agents/spawn-env";
-import { createManagedWorktree } from "../agents/worktrees";
+import { createManagedWorktree, prepareNewWorktree } from "../agents/worktrees";
 import {
   createAgent,
   createPipelineRun,
@@ -19,8 +19,6 @@ import {
   recoverStalePipelineRuns,
   updatePipelineRun,
 } from "../db/queries";
-import { runSetupHook } from "../hooks/project-hooks";
-import { buildKnowledgeContext } from "../knowledge/context";
 import { logger } from "../lib/logger";
 import { getPtyHost } from "../terminal/pty-host";
 import { buildStepPrompt, getPreviousOutput, getRetryFeedback } from "./context";
@@ -123,7 +121,7 @@ export class PipelineExecutor {
       }
     }
     if (worktreePath && project) {
-      await runSetupHook(project.path, worktreePath, worktreeBranch).catch(() => {});
+      await prepareNewWorktree(db, projectId, project.path, worktreePath, worktreeBranch).done;
     }
 
     logger.info("[Pipeline] Starting run:", { runId: run.id, template: template.name });
@@ -185,18 +183,12 @@ export class PipelineExecutor {
     const previousOutput = getPreviousOutput(run.stepResults);
     const retryFeedback = getRetryFeedback(run.stepResults);
     const isLastStep = stepIndex === template.steps.length - 1;
-    const project = getProject(db, run.projectId);
-    // Knowledge files are git-tracked: point at the run's worktree copy so the
-    // agent reads the branch's own PROJECT/MEMORY.md, not the main checkout's.
-    const knowledgeRoot = run.worktreePath ?? project?.path;
-    const knowledge = knowledgeRoot ? buildKnowledgeContext(knowledgeRoot) : "";
     const prompt = buildStepPrompt(stepDef, {
       task: run.originalTask,
       diff,
       previousOutput,
       iteration: run.iterationCount,
       isLastStep,
-      knowledge,
       retryFeedback,
     });
 
@@ -251,6 +243,8 @@ export class PipelineExecutor {
     } catch (err) {
       logger.error("[Pipeline] Failed to spawn agent for step:", err);
       handleStepComplete(this.getStepDeps(), db, runId, stepIndex, agent.id, 1, template);
+      // No PTY, so no exit would ever remove an idle monitor's data listener and timer
+      return;
     }
 
     const idleSeconds = provider?.capabilities?.pipelineIdleCloseSeconds ?? 0;

@@ -5,8 +5,8 @@ import { closeActivePane, reopenClosed } from "../lib/close-target";
 import { appChord, chordKey, IS_MAC, windowKey } from "../lib/keymap";
 import { goToShortcut } from "../lib/live-tabs";
 import { cyclePane, focusActivePane, focusDashboard, paneRoot } from "../lib/pane-focus";
+import { openRestartTerminals } from "../lib/restart-terminals";
 import { addTabAndFocus, splitActivePane, terminalForActivePane } from "../lib/split-terminal";
-import { trpcMutate } from "../lib/trpc-client";
 import { jumpToAgent, sortAttentionItems, useAgentStore } from "../stores/agents";
 import { useAppStore } from "../stores/app";
 import { getActivePaneId, getProjectState, useWorkspaceStore } from "../stores/workspace";
@@ -104,6 +104,23 @@ export function useHotkeys() {
         return;
       }
 
+      // Cmd+Shift+I: the active project's inbox
+      if (chord.shift && key === "i") {
+        e.preventDefault();
+        const app = useAppStore.getState();
+        app.setInboxMenuOpen(!app.inboxMenuOpen);
+        return;
+      }
+
+      // Cmd+Shift+A: the Projects view, and from there Add Project
+      if (chord.shift && key === "a") {
+        e.preventDefault();
+        const app = useAppStore.getState();
+        if (app.activeView === "projects") app.setAddProjectOpen(true);
+        else app.openProjects();
+        return;
+      }
+
       // Cmd+Shift+D: Split vertical
       if (chord.shift && key === "d") {
         e.preventDefault();
@@ -136,13 +153,6 @@ export function useHotkeys() {
       if (key === "n") {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("exegol:spawn-agent"));
-        return;
-      }
-
-      // Cmd+.: Stop focused agent
-      if (key === ".") {
-        e.preventDefault();
-        stopActiveAgent();
         return;
       }
 
@@ -240,6 +250,8 @@ export function useHotkeys() {
         useAppStore.getState().openDashboard();
       } else if (action === "report-bug") {
         window.dispatchEvent(new CustomEvent("exegol:report-bug"));
+      } else if (action === "restart-terminals") {
+        openRestartTerminals();
       }
     });
 
@@ -249,17 +261,6 @@ export function useHotkeys() {
       unsubZoom();
     };
   }, [toggleSidebar, setActiveView]);
-}
-
-/** Cmd+.: the session in the active tab's focused pane, never one in a tab not on screen */
-function stopActiveAgent(): void {
-  if (useAppStore.getState().activeView !== "workspace") {
-    useAgentStore.getState().stopFocusedAgent();
-    return;
-  }
-  const paneId = getActivePaneId();
-  const agentId = paneId ? getProjectState().panes[paneId]?.agentId : undefined;
-  if (agentId) trpcMutate("agents.stop", { id: agentId }).catch(() => {});
 }
 
 /** The browser pane on screen with focus, if that is what has it */

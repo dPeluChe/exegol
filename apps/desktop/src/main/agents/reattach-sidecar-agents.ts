@@ -1,6 +1,7 @@
 import type { AgentCliType } from "@exegol/shared";
 import type Database from "libsql";
 import { updateAgentStatus } from "../db/queries";
+import { LOST_ON_RESTART_SQL } from "../db/queries/agent-recovery";
 import { getScrollbackPath } from "../ipc/procedures/scrollback";
 import { mapWithConcurrency } from "../lib/concurrency";
 import { logger } from "../lib/logger";
@@ -15,15 +16,13 @@ import {
   settleReattach,
 } from "../terminal/reattach-gate";
 import { loadActiveView, orderForReattach } from "./active-view";
-import {
-  appendScrollback,
-  createSpawnCallbacks,
-  type SessionMaps,
-} from "./agent-session-callbacks";
+import { createSpawnCallbacks } from "./agent-session-callbacks";
 import { cleanupWorktree, hydrateTrackedWorktree, type WorktreeRecord } from "./agent-worktree-ops";
 import { attachOutputPipeline, detachOutputPipeline } from "./output-pipeline";
 import { readableStep } from "./readable-step";
 import { getProviderRegistry } from "./registry";
+import { appendScrollback } from "./scrollback-buffer";
+import type { SessionMaps } from "./session-maps";
 import {
   type AgentContext,
   broadcastAgentStatus,
@@ -53,8 +52,9 @@ export async function reattachSidecarAgents(
   const stale = db
     .prepare(
       // A terminal whose CLI exited sits idle at its prompt, PTY alive: it is reattached too
-      `SELECT * FROM agents WHERE status IN ('running', 'spawning', 'waiting_input')
-       OR (launched_in_shell = 1 AND status = 'idle')`,
+      `SELECT id, cli_type, project_id, task_description, status, current_step, launched_in_shell,
+              pty_cols, pty_rows, resume_command
+       FROM agents WHERE ${LOST_ON_RESTART_SQL}`,
     )
     .all() as Array<Record<string, unknown>>;
 
@@ -80,16 +80,17 @@ export async function reattachSidecarAgents(
   const ptyHost = getPtyHost();
   const sidecarSet = new Set(sidecarSessionIds);
   const updateResumeCommand = db.prepare("UPDATE agents SET resume_command = ? WHERE id = ?");
+  const projectPaths = new Map(
+    (db.prepare("SELECT id, path FROM projects").all() as { id: string; path: string }[]).map(
+      (p) => [p.id, p.path],
+    ),
+  );
 
   const rows = new Map<string, Record<string, unknown>>();
   for (const row of stale) {
     const agentId = row.id as string;
-    const hasSession = sidecarSet.has(agentId);
-    logger.info(
-      `[Reattach] Inspecting ${agentId} (${row.cli_type}, status=${row.status}, sidecar=${hasSession ? "yes" : "NO"})`,
-    );
     // No session in sidecar: the crash sweep marks it crashed
-    if (hasSession) rows.set(agentId, row);
+    if (sidecarSet.has(agentId)) rows.set(agentId, row);
   }
 
   const started = Date.now();
@@ -202,18 +203,11 @@ export async function reattachSidecarAgents(
         try {
           ensureExegolMcpServerStarted(db);
           const wt = worktrees.get(agentId);
-          const projectPath = (
-            db.prepare("SELECT path FROM projects WHERE id = ?").get(projectId) as
-              | { path?: string }
-              | undefined
-          )?.path;
+          const projectPath = projectPaths.get(projectId);
           const cwd = wt?.worktreePath ?? projectPath;
           // Per-agent file first (no cwd guessing, no sibling collision).
           const token = readPerAgentMcpToken(agentId) ?? (cwd ? readAgentMcpToken(cwd) : null);
-          if (token) {
-            restoreAgentMcpToken(agentId, projectId, token);
-            logger.info(`[Reattach] MCP token re-armed for ${agentId}`);
-          }
+          if (token) restoreAgentMcpToken(agentId, projectId, token);
         } catch (err) {
           logger.warn(`[Reattach] MCP re-arm failed for ${agentId}:`, err);
         }
@@ -244,11 +238,13 @@ export async function reattachSidecarAgents(
       // is almost always sitting at its prompt — blanket "running" left stale
       // spinners on providers without live signals (codex, verify round 3).
       // Real activity self-promotes via the first signal/scrape instantly.
-      updateAgentStatus(db, agentId, "waiting_input");
+      // A typed CLI that had exited stays at its shell prompt: "Relaunch connected" reads idle
+      const status = atShellPrompt ? "idle" : "waiting_input";
+      updateAgentStatus(db, agentId, status);
       broadcastAgentStatus({
         agentId,
         projectId,
-        status: "waiting_input",
+        status,
         currentStep: readableStep((row.current_step as string | null) ?? undefined) ?? null,
         cliType,
         timestamp: Date.now(),

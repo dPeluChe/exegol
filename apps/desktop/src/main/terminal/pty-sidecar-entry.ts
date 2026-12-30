@@ -7,11 +7,14 @@ import { createServer, type Socket } from "node:net";
 import * as pty from "node-pty";
 import { createFrameReader } from "../lib/frame-reader";
 import { isNamedPipe } from "../lib/ipc-endpoint";
+import { createPtyWatch } from "./pty-budget";
 import {
   clearHistory,
   computeMemoryInfo,
+  dropEvicted,
   evictIfOverCap,
   reloadIfEvicted,
+  sweepEvictedFiles,
 } from "./pty-sidecar-eviction";
 import { appendPending, FLUSH_INTERVAL_MS, OutputGate } from "./pty-sidecar-flusher";
 import { createSidecarLease } from "./pty-sidecar-lease";
@@ -36,10 +39,12 @@ import {
   SIDECAR_VERSION,
 } from "./pty-sidecar-protocol";
 import { da1Replies, stripTerminalQueries } from "./pty-sidecar-queries";
+import { stopsOnSignal, TERM_CONFIRM_MS } from "./pty-sidecar-signals";
 import { RingBuffer } from "./ring-buffer";
 import { createSidecarLog, kb, scrubHome, seconds } from "./sidecar-log";
 
 const log = createSidecarLog(SIDECAR_LOG_PATH, "Sidecar");
+const ptyWatch = createPtyWatch(log);
 /** A gate pause shorter than this is ordinary backpressure, not worth a line */
 const GATE_LOG_MS = 1000;
 
@@ -189,6 +194,7 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
         };
         sessions.set(p.id, session);
         log(`session ${p.id} created, pid ${proc.pid}`);
+        ptyWatch.check("spawn");
 
         proc.onData((data: string) => {
           reloadIfEvicted(session);
@@ -216,6 +222,7 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
           broadcast(makeNotification("session.exit", { id: p.id, exitCode, signal }));
           // Keep session in map for snapshot retrieval — cleanup after grace period
           setTimeout(() => {
+            dropEvicted(session);
             sessions.delete(p.id);
             resetIdleTimer();
           }, 60_000);
@@ -243,7 +250,11 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
       case "session.resize": {
         const { id, cols, rows } = req.params as SessionResizeParams;
         const s = sessions.get(id);
-        if (!s?.alive) break;
+        // Answered either way: an unanswered call waits out main's timeout and reads as a stall
+        if (!s?.alive) {
+          client.write(makeResponse(req.id, { ok: false }));
+          break;
+        }
         s.pty.resize(cols, rows);
         client.write(makeResponse(req.id, { ok: true }));
         break;
@@ -252,7 +263,10 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
       case "session.kill": {
         const { id } = req.params as SessionIdParams;
         const s = sessions.get(id);
-        if (!s?.alive) break;
+        if (!s?.alive) {
+          client.write(makeResponse(req.id, { ok: false }));
+          break;
+        }
         s.pty.kill();
         // Escalate to SIGKILL after 2s
         const pid = s.pid;
@@ -279,6 +293,7 @@ function handleRequest(req: JsonRpcRequest, client: Socket): void {
               /* */
             }
           }
+          dropEvicted(s);
           sessions.delete(id);
           output.forget(id);
           log(`session ${id} destroyed`);
@@ -392,6 +407,7 @@ const lease = createSidecarLease(process.env.EXEGOL_SIDECAR_TOKEN ?? "");
 function start(): void {
   mkdirSync(EXEGOL_DIR, { recursive: true });
   log(`start: version ${SIDECAR_VERSION}, pid ${process.pid}`, true);
+  ptyWatch.check("start");
   try {
     if (!isNamedPipe(SIDECAR_SOCK_PATH)) unlinkSync(SIDECAR_SOCK_PATH);
   } catch {
@@ -400,6 +416,8 @@ function start(): void {
 
   server.listen(SIDECAR_SOCK_PATH, () => {
     lease.claim();
+    const swept = sweepEvictedFiles();
+    if (swept > 0) log(`removed ${swept} ring file(s) left by an earlier sidecar`, true);
     resetIdleTimer();
     const leaseCheck = setInterval(() => {
       if (lease.holds()) return;
@@ -458,8 +476,19 @@ function stopAndExit(graceMs: number, reason: string): void {
   }, graceMs);
 }
 
+let lastTermAt: number | null = null;
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-  process.on(signal, () => stopAndExit(2000, signal));
+  process.on(signal, () => {
+    if (shuttingDown) return;
+    const live = [...sessions.values()].filter((s) => s.alive).length;
+    const now = Date.now();
+    if (stopsOnSignal(signal, live, lastTermAt, now)) return stopAndExit(2000, signal);
+    lastTermAt = now;
+    log(
+      `${signal} with ${live} live session(s): kept running; a second within ${TERM_CONFIRM_MS / 1000} s stops it`,
+      true,
+    );
+  });
 }
 
 process.on("uncaughtException", (err) => {

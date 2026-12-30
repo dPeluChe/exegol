@@ -1,8 +1,12 @@
-import { PREFERRED_PORTS_KEY, type ProjectDetect } from "@exegol/shared";
+import os from "node:os";
+import { type LauncherFolder, PREFERRED_PORTS_KEY, type ProjectDetect } from "@exegol/shared";
 import type Database from "libsql";
 import { z } from "zod";
-import { getProject, listAgents } from "../../db/queries";
+import { getProject } from "../../db/queries";
 import { getAppSettings, getJsonSetting, setJsonSetting } from "../../db/queries/settings";
+import { inspectCommand } from "../../security/command-guard";
+import { repoCommandsReview } from "../../security/repo-commands";
+import { readBackgroundWork } from "../../system/background-work";
 import { killDevServer, listDevServers } from "../../system/dev-servers";
 import { getProjectPorts } from "../../system/ports";
 import { detectProject } from "../../system/project-detect";
@@ -12,6 +16,7 @@ import {
   getSidecarMemoryMetrics,
   getSystemMetrics,
 } from "../../system/resources";
+import { readSessionProcesses } from "../../system/session-processes-read";
 import { publicProcedure, router } from "../trpc";
 
 // ─── Preferred Ports (per-project, stored in settings table) ──────────────
@@ -20,11 +25,11 @@ const RUN_PINS_KEY = "project_run_pins";
 
 const EMPTY_DETECT: ProjectDetect = { folders: [], editor: null, fileManager: "" };
 
-function launcherDetect(db: Database.Database, projectId: string, fresh: boolean) {
+async function launcherDetect(db: Database.Database, projectId: string, fresh: boolean) {
   const project = getProject(db, projectId);
-  if (!project) return Promise.resolve(EMPTY_DETECT);
+  if (!project) return EMPTY_DETECT;
   const settings = getAppSettings(db);
-  return detectProject(
+  const detect = await detectProject(
     {
       projectPath: project.path,
       ide: project.ide ?? settings.defaultIde,
@@ -32,6 +37,21 @@ function launcherDetect(db: Database.Database, projectId: string, fresh: boolean
     },
     fresh,
   );
+  return { ...detect, folders: detect.folders.map((f) => withReview(db, f)) };
+}
+
+const ACTIONS_FILE = ".exegol/actions.yaml";
+
+/** Actions come from the same reviewed read, never the 60 s script cache: a set changed and
+ *  approved since that cache would otherwise offer commands nobody saw */
+function withReview(db: Database.Database, folder: LauncherFolder): LauncherFolder {
+  const review = repoCommandsReview(db, folder.path);
+  const scripts = folder.scripts.filter((s) => s.source !== ACTIONS_FILE);
+  if (!review.reviewed) return { ...folder, scripts, unreviewed: review.commands.length };
+  const actions = review.commands
+    .filter((c) => c.file === ACTIONS_FILE && inspectCommand(c.command).ok)
+    .map((c) => ({ name: c.key, command: c.command, source: ACTIONS_FILE }));
+  return { ...folder, scripts: [...scripts, ...actions] };
 }
 
 export const resourcesRouter = router({
@@ -53,21 +73,7 @@ export const resourcesRouter = router({
         projectName: z.string(),
       }),
     )
-    .query(async ({ ctx, input }) => {
-      // Collect PIDs of running agents for this project
-      const manager = ctx.agentManager;
-      const runningIds = new Set(manager.listRunning());
-      const agents = listAgents(ctx.db, input.projectId);
-      const pids: number[] = [];
-
-      for (const agent of agents) {
-        if (agent.pid && runningIds.has(agent.id)) {
-          pids.push(agent.pid);
-        }
-      }
-
-      return getProjectMetrics(input.projectPath, input.projectId, input.projectName, pids);
-    }),
+    .query(({ input }) => getProjectMetrics(input.projectPath, input.projectId, input.projectName)),
 
   ports: publicProcedure.input(z.object({ projectPath: z.string() })).query(async ({ input }) => {
     return getProjectPorts(input.projectPath);
@@ -126,6 +132,17 @@ export const resourcesRouter = router({
       setJsonSetting(ctx.db, RUN_PINS_KEY, all);
       return all[input.projectId];
     }),
+
+  sessionProcesses: publicProcedure.query(({ ctx }) => readSessionProcesses(ctx.db)),
+
+  /** Sessions whose terminal still runs something of theirs at the prompt (a server, a job) */
+  backgroundWork: publicProcedure.query(({ ctx }) => readBackgroundWork(ctx.db)),
+
+  /** One-minute load and core count: auto-resume holds while the machine is this busy (0 on Windows) */
+  machineLoad: publicProcedure.query(() => ({
+    load: os.loadavg()[0] ?? 0,
+    cores: os.cpus().length,
+  })),
 
   /** T143: per-session PTY ring buffer memory usage + PTY count */
   sidecarMemory: publicProcedure.query(async () => getSidecarMemoryMetrics()),

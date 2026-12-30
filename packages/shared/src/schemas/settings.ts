@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INTERRUPTION_LEVELS } from "../types/agent-signals";
 import {
   DEFAULT_DICTATION_SETTINGS,
   DICTATION_AUTO_INSERT_SECONDS,
@@ -12,7 +13,20 @@ import {
   parseChord,
 } from "../types/dictation";
 import { IDE_IDS } from "../types/ide";
-import { DEFAULT_SETTINGS, IDLE_SUSPEND_DAYS, type IdleSuspendDays } from "../types/settings";
+import {
+  CLI_IDLE_RESTART_MINUTES,
+  type CliIdleRestartMinutes,
+  DEFAULT_SETTINGS,
+  DEFAULT_TERMINAL_FONT,
+  IDLE_SUSPEND_HOURS,
+  type IdleSuspendHours,
+  SESSION_CPU_ALERT_PERCENT,
+  SESSION_MEMORY_ALERT_GB,
+  type SessionCpuAlertPercent,
+  type SessionMemoryAlertGb,
+  STUCK_TURN_MAX,
+  STUCK_TURN_MIN,
+} from "../types/settings";
 
 export const ideTypeSchema = z.enum(IDE_IDS);
 
@@ -79,17 +93,46 @@ export const settingsSchema = z.object({
   agentClis: z.array(agentCliConfigSchema).default([]),
   globalHotkey: z.string().default("CommandOrControl+Shift+E"),
   terminalFontSize: z.number().int().min(8).max(32).default(14),
-  terminalFontFamily: z.string().default("Menlo, Monaco, monospace"),
+  terminalFontFamily: z.string().default(DEFAULT_TERMINAL_FONT),
   sendToRunTerminal: z.boolean().default(false),
   sendToSubmitAgent: z.boolean().default(false),
   notificationsEnabled: z.boolean().default(true),
   toastsEnabled: z.boolean().default(true),
   saveWorktreeWork: z.boolean().default(true),
-  idleSuspendDays: z
+  worktreeJanitor: z.boolean().default(true),
+  worktreeWarnGb: z.number().int().min(0).max(1000).default(DEFAULT_SETTINGS.worktreeWarnGb),
+  keepBrowserCache: z.boolean().default(false),
+  idleSuspendHours: z
     .number()
-    .refine((d): d is IdleSuspendDays => (IDLE_SUSPEND_DAYS as readonly number[]).includes(d))
-    .default(DEFAULT_SETTINGS.idleSuspendDays),
+    .refine((h): h is IdleSuspendHours => (IDLE_SUSPEND_HOURS as readonly number[]).includes(h))
+    .default(DEFAULT_SETTINGS.idleSuspendHours),
+  // Legacy, read only by idleSuspendHoursOf: an old row still parses
+  idleSuspendDays: z.number().optional(),
+  cliIdleRestartMinutes: z
+    .number()
+    .refine((m): m is CliIdleRestartMinutes =>
+      (CLI_IDLE_RESTART_MINUTES as readonly number[]).includes(m),
+    )
+    .default(DEFAULT_SETTINGS.cliIdleRestartMinutes),
+  stuckTurnAlertMinutes: z
+    .number()
+    .int()
+    .refine((m) => m === 0 || (m >= STUCK_TURN_MIN && m <= STUCK_TURN_MAX))
+    .default(DEFAULT_SETTINGS.stuckTurnAlertMinutes),
+  sessionMemoryAlertGb: z
+    .number()
+    .refine((g): g is SessionMemoryAlertGb =>
+      (SESSION_MEMORY_ALERT_GB as readonly number[]).includes(g),
+    )
+    .default(DEFAULT_SETTINGS.sessionMemoryAlertGb),
+  sessionCpuAlertPercent: z
+    .number()
+    .refine((p): p is SessionCpuAlertPercent =>
+      (SESSION_CPU_ALERT_PERCENT as readonly number[]).includes(p),
+    )
+    .default(DEFAULT_SETTINGS.sessionCpuAlertPercent),
   mutedNotificationChannels: z.array(z.string()).default([]),
+  projectInterruption: z.record(z.string(), z.enum(INTERRUPTION_LEVELS)).default({}),
   ollamaUrl: z.string().default(DEFAULT_SETTINGS.ollamaUrl),
   ollamaModel: z.string().default(DEFAULT_SETTINGS.ollamaModel),
   mcpVerboseLogging: z.boolean().default(false),
@@ -109,3 +152,14 @@ export const settingsSchema = z.object({
 });
 
 export type SettingsSchema = z.infer<typeof settingsSchema>;
+
+/** What an edit sends: only its keys. Zod 4's `.partial()` fills in every default, so changing one
+ *  setting would reset the rest */
+export const settingsUpdateSchema = z.object(
+  Object.fromEntries(
+    Object.entries(settingsSchema.shape).map(([key, field]) => [
+      key,
+      (field instanceof z.ZodDefault ? field.unwrap() : field).optional(),
+    ]),
+  ),
+) as unknown as z.ZodType<Partial<SettingsSchema>, Partial<SettingsSchema>>;

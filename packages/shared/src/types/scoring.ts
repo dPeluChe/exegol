@@ -9,7 +9,6 @@ export type AgentScoreRow = {
   exitCode: number;
   exitReason: ExitReason;
   turnsUsed: number;
-  tokensSpent: number;
   filesModifiedCount: number;
   overallScore: number;
   scoredAt: number;
@@ -20,7 +19,8 @@ export type ScoringStats = {
   avgScore: number;
   successRate: number;
   avgTurns: number;
-  avgTokens: number;
+  /** Over the scored agents with imported usage; null when none has it */
+  avgTokens: number | null;
   byCliType: Array<{
     cliType: string;
     count: number;
@@ -124,5 +124,7 @@ export type RustFileDiff = {
   oldPath: string | null;
   status: string;
   binary: boolean;
+  /** Over the per-file byte cap: no hunks */
+  tooLarge: boolean;
   hunks: RustDiffHunk[];
 };

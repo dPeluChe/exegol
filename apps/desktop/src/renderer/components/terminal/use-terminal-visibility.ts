@@ -44,16 +44,20 @@ export function useTerminalVisibility(
       return () => clearTimeout(timer);
     }
     // The repaint arrives on terminal:data, in order with live output — this
-    // call only reports. Acquire/release: unmounting while visible must release
-    // too, or the view stays registered and the gate never engages again.
-    // First report of this view: its mount already fetched a snapshot
+    // call only reports. First report of this view: its mount already fetched a snapshot
     const fresh = !reportedVisibleRef.current;
     reportedVisibleRef.current = true;
     window.api.terminal.setVisible(agentId, true, viewId, fresh).catch(() => {});
-    return () => {
-      window.api.terminal.setVisible(agentId, false, viewId).catch(() => {});
-    };
   }, [agentId, isVisible, viewId]);
+
+  // Release on unmount (or a new agent) only: hiding goes through the debounce above, and a
+  // cleanup here per visibility change reported "hidden" at once and voided it
+  useEffect(
+    () => () => {
+      window.api.terminal.setVisible(agentId, false, viewId).catch(() => {});
+    },
+    [agentId, viewId],
+  );
 
   return isVisible;
 }

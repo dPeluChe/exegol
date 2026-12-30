@@ -1,3 +1,4 @@
+import { pathSegments, pathSep } from "@exegol/shared";
 /** Relative time: "now", "5m", "3h", "2d" */
 export function formatTimeAgo(unixSeconds: number | null | undefined): string {
   if (!unixSeconds) return "";
@@ -45,6 +46,21 @@ export function formatDuration(from: number | null, to: number | null): string |
 /** Last few segments: enough to recognise the repo without wrapping. */
 export function tailPath(path: string | undefined, segments = 3): string {
   if (!path) return "…";
-  const parts = path.split("/").filter(Boolean);
-  return parts.length <= segments ? path : `…/${parts.slice(-segments).join("/")}`;
+  const parts = pathSegments(path);
+  const sep = pathSep(path);
+  return parts.length <= segments ? path : `…${sep}${parts.slice(-segments).join(sep)}`;
+}
+
+/** Short age from milliseconds against a ticking `now`: "5s", "3m", "2h" (the sidebar's clock) */
+export function timeAgo(ts: number, now: number): string {
+  const diff = Math.floor((now - ts) / 1000);
+  if (diff < 60) return `${diff}s`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
+  return `${Math.floor(diff / 86400)}d`;
+}
+
+export function elapsed(startedAt: number | null, now: number): string {
+  if (!startedAt) return "";
+  return timeAgo(startedAt * 1000, now);
 }

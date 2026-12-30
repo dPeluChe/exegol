@@ -1,19 +1,20 @@
-import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import * as os from "node:os";
-import { promisify } from "node:util";
 import type { MetricsSnapshot } from "@exegol/shared";
-import { app } from "electron";
+import { app, BrowserWindow } from "electron";
 import { broadcast } from "../lib/event-bus";
-import { getNotificationBus } from "../notifications/bus";
+import { execFileAsync } from "../lib/exec-file";
+import { trackTask } from "../lib/main-stalls";
 import { getPtyHost } from "../terminal/pty-host";
-import { readPidFile } from "../terminal/pty-sidecar-discovery";
-import type { SessionMemoryResult } from "../terminal/pty-sidecar-protocol";
-import { readProcessMetrics } from "./process-metrics";
+import {
+  parsePidFile,
+  type SessionMemoryResult,
+  SIDECAR_PID_PATH,
+} from "../terminal/pty-sidecar-protocol";
+import { getDiskMetrics } from "./disk-usage";
+import { readFootprints, readProcessTable, readProcessUsage } from "./process-table";
+import { childrenByParent } from "./shell-clis";
 import { duBytes } from "./storage";
-
-const execFileAsync = promisify(execFile);
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -55,16 +56,15 @@ interface ProjectMetrics {
   projectPath: string;
   diskUsage: number;
   worktreeCount: number;
-  agentProcesses: {
-    pid: number;
-    cpu: number;
-    memory: number;
-  }[];
 }
 
 // ─── Background Metrics Collector ───────────────────────────────────────────────
 
 const COLLECT_INTERVAL = 10_000; // 10 seconds
+/** The promotion poll reads the full table every 3 s: one this recent is reused, else a light ps */
+const SHARED_PS_AGE_MS = 4_000;
+/** A read there starts PowerShell, a second or two of CPU */
+const WIN_TABLE_AGE_MS = 120_000;
 
 let cachedMetrics: SystemMetrics | null = null;
 let collectorTimer: ReturnType<typeof setInterval> | null = null;
@@ -151,30 +151,73 @@ async function collectMetrics(): Promise<void> {
 
   // Push to renderer
   broadcastMetrics(cachedMetrics);
+}
 
-  // T143: check ring buffer memory against the global cap, warn via NotificationBus
-  try {
-    const mem = await getSidecarMemoryMetrics();
-    if (mem) checkResourceThresholds(mem);
-  } catch {
-    // Sidecar unavailable — skip this cycle's check
+/** Nobody sees metrics while every window is hidden or minimized */
+export function anyWindowVisible(): boolean {
+  return BrowserWindow.getAllWindows().some(
+    (w) => !w.isDestroyed() && w.isVisible() && !w.isMinimized(),
+  );
+}
+
+let paused = false;
+let windowsWatched = false;
+// A slow ps or sidecar answer must not stack a second collection on the next tick
+let collecting: Promise<void> | null = null;
+let ticking = false;
+
+function collectOnce(): Promise<void> {
+  collecting ??= collectMetrics().finally(() => {
+    collecting = null;
+  });
+  return collecting;
+}
+
+async function tick(): Promise<void> {
+  if (anyWindowVisible()) {
+    paused = false;
+    await collectOnce();
+    return;
   }
+  paused = true;
+}
+
+/** A window shown again gets fresh numbers now, not at the next tick */
+function resumeIfPaused(): void {
+  if (!paused || !collectorTimer || !anyWindowVisible()) return;
+  paused = false;
+  collectOnce().catch(() => {});
+}
+
+function watchWindow(w: BrowserWindow): void {
+  w.on("show", resumeIfPaused);
+  w.on("restore", resumeIfPaused);
 }
 
 /**
  * Start the background metrics collector.
- * Collects every 10 seconds in a non-blocking way.
+ * Collects every 10 seconds in a non-blocking way; paused while no window is visible.
  */
 export function startMetricsCollector(): void {
   if (collectorTimer) return;
 
   // First collection immediately
-  collectMetrics().catch(() => {});
+  collectOnce().catch(() => {});
 
-  // Then every COLLECT_INTERVAL
   collectorTimer = setInterval(() => {
-    collectMetrics().catch(() => {});
+    if (ticking) return;
+    ticking = true;
+    trackTask("resource metrics", tick)
+      .catch(() => {})
+      .finally(() => {
+        ticking = false;
+      });
   }, COLLECT_INTERVAL);
+  if (windowsWatched) return;
+  windowsWatched = true;
+  for (const w of BrowserWindow.getAllWindows()) watchWindow(w);
+  app.on("browser-window-created", (_e, w) => watchWindow(w));
+  app.on("browser-window-focus", resumeIfPaused);
 }
 
 /**
@@ -296,41 +339,36 @@ async function getMemoryMetrics(): Promise<SystemMetrics["memory"]> {
 async function getProcessUsage(cores: number): Promise<ProcessUsage> {
   let exegolCpu = 0;
   let exegolMemory = 0;
-  for (const m of app.getAppMetrics()) {
+  const metrics = app.getAppMetrics();
+  const own = readFootprints(metrics.map((m) => m.pid));
+  metrics.forEach((m, i) => {
     exegolCpu += m.cpu.percentCPUUsage;
-    exegolMemory += m.memory.workingSetSize * 1024;
-  }
-  const sidecarPid = readPidFile()?.pid ?? 0;
-  // No ps on Windows: Exegol's own Electron processes only
-  const { stdout } =
+    const bytes = own[i] ?? -1;
+    exegolMemory += bytes >= 0 ? bytes : m.memory.workingSetSize * 1024;
+  });
+  const raw = await readFile(SIDECAR_PID_PATH, "utf-8").catch(() => null);
+  const sidecarPid = parsePidFile(raw)?.pid ?? 0;
+  const rows =
     process.platform === "win32"
-      ? { stdout: "" }
-      : await execFileAsync("ps", ["-A", "-o", "pid=,ppid=,rss=,%cpu="], {
-          timeout: 5_000,
-        });
-  const rows = stdout
-    .trim()
-    .split("\n")
-    .map((l) => l.trim().split(/\s+/).map(Number))
-    .filter((r) => r.length === 4) as [number, number, number, number][];
-  const children = new Map<number, [number, number, number, number][]>();
-  for (const r of rows) children.set(r[1], [...(children.get(r[1]) ?? []), r]);
+      ? await readProcessTable({ maxAgeMs: WIN_TABLE_AGE_MS }).catch(() => [])
+      : (readProcessTable.recent(SHARED_PS_AGE_MS) ?? (await readProcessUsage()));
+  const children = childrenByParent(rows);
 
   let agentsCpu = 0;
   let agentsMemory = 0;
   let agentProcesses = 0;
-  const sidecar = rows.find((r) => r[0] === sidecarPid);
+  const sidecar = rows.find((r) => r.pid === sidecarPid);
   if (sidecar) {
-    exegolCpu += sidecar[3];
-    exegolMemory += sidecar[2] * 1024;
+    exegolCpu += sidecar.cpu ?? 0;
+    exegolMemory += (sidecar.rss ?? 0) * 1024;
     let level = children.get(sidecarPid) ?? [];
     while (level.length > 0) {
       for (const r of level) {
-        agentsCpu += r[3];
-        agentsMemory += r[2] * 1024;
+        agentsCpu += r.cpu ?? 0;
+        agentsMemory += (r.rss ?? 0) * 1024;
         agentProcesses++;
       }
-      level = level.flatMap((r) => children.get(r[0]) ?? []);
+      level = level.flatMap((r) => children.get(r.pid) ?? []);
     }
   }
   const share = (pct: number) => Math.round((pct / Math.max(1, cores)) * 10) / 10;
@@ -341,32 +379,6 @@ async function getProcessUsage(cores: number): Promise<ProcessUsage> {
     agentsMemory,
     agentProcesses,
   };
-}
-
-/** Where the user's data lives. macOS: `/` is the sealed system snapshot (a few %), data is on the
- *  Data volume. Linux: home can be its own partition, so measure that */
-const DATA_VOLUME = existsSync("/System/Volumes/Data")
-  ? "/System/Volumes/Data"
-  : process.platform === "linux"
-    ? os.homedir()
-    : "/";
-
-async function getDiskMetrics() {
-  try {
-    const { stdout } = await execFileAsync("df", ["-k", DATA_VOLUME], { timeout: 5_000 });
-    const line = stdout.trim().split("\n")[1];
-    if (!line) return { total: 0, used: 0, free: 0, usagePercent: 0 };
-    const parts = line.split(/\s+/);
-    const total = parseInt(parts[1] ?? "0", 10) * 1024;
-    const used = parseInt(parts[2] ?? "0", 10) * 1024;
-    const free = parseInt(parts[3] ?? "0", 10) * 1024;
-    // APFS volumes share one container: "used" of one volume undercounts; total - free does not
-    const taken = total - free;
-    const usagePercent = total > 0 ? Math.round((taken / total) * 1000) / 10 : 0;
-    return { total, used: Math.max(used, taken), free, usagePercent };
-  } catch {
-    return { total: 0, used: 0, free: 0, usagePercent: 0 };
-  }
 }
 
 // ─── Project Metrics ────────────────────────────────────────────────────────────
@@ -404,121 +416,22 @@ async function getWorktreeCount(dirPath: string): Promise<number> {
   }
 }
 
-/**
- * Find direct child PIDs for a single parent PID.
- * node-pty spawns `$SHELL -ilc "claude ..."` — the stored PID is the shell,
- * not the real CLI tool.
- */
-async function getChildPids(parentPid: number): Promise<number[]> {
-  try {
-    const { stdout } = await execFileAsync("pgrep", ["-P", String(parentPid)], {
-      timeout: 2_000,
-    });
-    return stdout
-      .trim()
-      .split("\n")
-      .map((s) => parseInt(s.trim(), 10))
-      .filter((n) => n > 0);
-  } catch {
-    // pgrep exits non-zero if no children found
-    return [];
-  }
-}
-
-async function getAgentProcessMetrics(
-  pids: number[],
-): Promise<{ pid: number; cpu: number; memory: number }[]> {
-  // No pgrep or ps on Windows (readProcessMetrics is empty there)
-  if (pids.length === 0 || process.platform === "win32") return [];
-
-  try {
-    // For each agent shell PID, find its child processes (the real CLI tool)
-    const pidToChildren = new Map<number, number[]>();
-    const allPids = new Set(pids);
-
-    await Promise.all(
-      pids.map(async (parentPid) => {
-        const children = await getChildPids(parentPid);
-        pidToChildren.set(parentPid, children);
-        for (const c of children) allPids.add(c);
-      }),
-    );
-
-    const metricsMap = await readProcessMetrics(Array.from(allPids));
-
-    // Aggregate: for each agent PID, sum shell + its specific children
-    const results: { pid: number; cpu: number; memory: number }[] = [];
-    for (const parentPid of pids) {
-      let totalCpu = 0;
-      let totalMem = 0;
-
-      const self = metricsMap.get(parentPid);
-      if (self) {
-        totalCpu += self.cpu;
-        totalMem += self.memory;
-      }
-
-      for (const childPid of pidToChildren.get(parentPid) ?? []) {
-        const child = metricsMap.get(childPid);
-        if (child) {
-          totalCpu += child.cpu;
-          totalMem += child.memory;
-        }
-      }
-
-      results.push({ pid: parentPid, cpu: totalCpu, memory: totalMem });
-    }
-    return results;
-  } catch {
-    return [];
-  }
-}
-
 // ─── Sidecar Ring Buffer Memory (T143) ─────────────────────────────────────
-
-/** Resource-warning thresholds — fraction of the global ring buffer cap. */
-const WARN_THRESHOLD = 0.8;
-const ALERT_THRESHOLD = 1.0;
-let lastWarnedLevel: "none" | "warn" | "alert" = "none";
+// Reaching the global cap is the eviction's design point (sidecar.log records the trims), not a warning
 
 /** Per-session ring buffer memory usage from the sidecar (PTY count included via array length). */
 export async function getSidecarMemoryMetrics(): Promise<SessionMemoryResult | null> {
   return getPtyHost().getSidecarMemoryInfo();
 }
 
-const LEVEL_ORDER = { none: 0, warn: 1, alert: 2 } as const;
-
-function checkResourceThresholds(mem: SessionMemoryResult): void {
-  const ratio = mem.globalCapBytes > 0 ? mem.totalCapacityBytes / mem.globalCapBytes : 0;
-  const level = ratio >= ALERT_THRESHOLD ? "alert" : ratio >= WARN_THRESHOLD ? "warn" : "none";
-  // Notify only on ESCALATION: alert→warn means usage is improving — pinging
-  // the user with "high memory usage" while things get better is noise.
-  const escalated = LEVEL_ORDER[level] > LEVEL_ORDER[lastWarnedLevel];
-  lastWarnedLevel = level;
-  if (!escalated) return;
-  getNotificationBus().emit({
-    type: "resource:warning",
-    title: level === "alert" ? "Terminal memory limit reached" : "High terminal memory usage",
-    body: `${mem.sessions.length} PTY sessions using ${formatMB(mem.totalCapacityBytes)} of the ${formatMB(mem.globalCapBytes)} budget.`,
-    at: Date.now(),
-    meta: { totalCapacityBytes: mem.totalCapacityBytes, globalCapBytes: mem.globalCapBytes },
-  });
-}
-
-function formatMB(bytes: number): string {
-  return `${Math.round(bytes / (1024 * 1024))}MB`;
-}
-
 export async function getProjectMetrics(
   projectPath: string,
   projectId: string,
   projectName: string,
-  agentPids: number[] = [],
 ): Promise<ProjectMetrics> {
-  const [diskUsage, worktreeCount, agentProcesses] = await Promise.all([
+  const [diskUsage, worktreeCount] = await Promise.all([
     getDirectorySize(projectPath),
     getWorktreeCount(projectPath),
-    getAgentProcessMetrics(agentPids),
   ]);
 
   return {
@@ -527,6 +440,5 @@ export async function getProjectMetrics(
     projectPath,
     diskUsage,
     worktreeCount,
-    agentProcesses,
   };
 }

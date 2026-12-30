@@ -1,6 +1,6 @@
 import type { Project, ProjectCreate } from "@exegol/shared";
 import type Database from "libsql";
-import { mapProjectRow, nanoid } from "./helpers";
+import { mapProjectRow, nanoid, parseHostsColumn } from "./helpers";
 
 export function listProjects(db: Database.Database): Project[] {
   const rows = db
@@ -12,6 +12,14 @@ export function listProjects(db: Database.Database): Project[] {
 export function getProject(db: Database.Database, id: string): Project | null {
   const row = db.prepare("SELECT * FROM projects WHERE id = ?").get(id);
   return row ? mapProjectRow(row as Record<string, unknown>) : null;
+}
+
+/** Called per subresource while an agent drives a pane: only the one column */
+export function getProjectBrowserHosts(db: Database.Database, id: string): string[] {
+  const row = db.prepare("SELECT browser_hosts FROM projects WHERE id = ?").get(id) as
+    | { browser_hosts: string | null }
+    | undefined;
+  return parseHostsColumn(row?.browser_hosts);
 }
 
 export function createProject(db: Database.Database, data: ProjectCreate): Project {
@@ -43,6 +51,26 @@ export function renameProject(db: Database.Database, id: string, name: string): 
 
 export function setProjectBrowserHosts(db: Database.Database, id: string, hosts: string[]): void {
   db.prepare("UPDATE projects SET browser_hosts = ? WHERE id = ?").run(JSON.stringify(hosts), id);
+}
+
+const jsonOrNull = (list: string[] | null) => (list === null ? null : JSON.stringify(list));
+
+/** null goes back to the default patterns */
+export function setProjectWorktreeCopy(
+  db: Database.Database,
+  id: string,
+  patterns: string[] | null,
+): void {
+  db.prepare("UPDATE projects SET worktree_copy = ? WHERE id = ?").run(jsonOrNull(patterns), id);
+}
+
+/** null loads every server the person configured */
+export function setProjectMcpServers(
+  db: Database.Database,
+  id: string,
+  servers: string[] | null,
+): void {
+  db.prepare("UPDATE projects SET mcp_servers = ? WHERE id = ?").run(jsonOrNull(servers), id);
 }
 
 export function setProjectBrowserEval(db: Database.Database, id: string, on: boolean): void {

@@ -1,3 +1,7 @@
+# Builds run beside the agents: leave them cores
+[build]
+jobs = 4
+
 [target.x86_64-apple-darwin]
 rustflags = ["-C", "link-arg=-undefined", "-C", "link-arg=dynamic_lookup"]
 

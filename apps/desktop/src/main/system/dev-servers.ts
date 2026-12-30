@@ -1,22 +1,12 @@
-import { execFile } from "node:child_process";
 import { userInfo } from "node:os";
-import { promisify } from "node:util";
 import type { DevServer } from "@exegol/shared";
 import type Database from "libsql";
-import { listLiveAgentPids } from "../db/queries/agents";
+import { listLiveSessionProcesses } from "../db/queries/agent-live";
+import { execFileAsync } from "../lib/exec-file";
 import { logger } from "../lib/logger";
+import { parseEtime } from "../lib/ps-etime";
 import { isProcessAlive } from "../terminal/pty-sidecar-discovery";
 import { getProcessCwds, isInside, listTcpListeners } from "./ports";
-
-const execFileAsync = promisify(execFile);
-
-/** `ps` etime: [[dd-]hh:]mm:ss */
-export function parseEtime(etime: string): number | null {
-  const m = etime.trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/);
-  if (!m) return null;
-  const [, d, h, min, s] = m;
-  return Number(d ?? 0) * 86400 + Number(h ?? 0) * 3600 + Number(min) * 60 + Number(s);
-}
 
 /** Deepest project folder that holds `cwd` */
 export function matchProject<T extends { path: string }>(
@@ -109,7 +99,7 @@ export async function listDevServers(db: Database.Database): Promise<DevServer[]
     name: string;
     path: string;
   }[];
-  const agents = listLiveAgentPids(db);
+  const agents = listLiveSessionProcesses(db);
   const agentByPid = new Map(agents.map((a) => [a.pid, a]));
   const cwds = await getProcessCwds(pids);
 
@@ -132,8 +122,8 @@ export async function listDevServers(db: Database.Database): Promise<DevServer[]
         agent: agent
           ? {
               id: agent.id,
-              projectId: agent.project_id,
-              cliType: agent.cli_type,
+              projectId: agent.projectId,
+              cliType: agent.cliType,
               alias: agent.alias,
             }
           : null,
@@ -143,6 +133,23 @@ export async function listDevServers(db: Database.Database): Promise<DevServer[]
     .sort(
       (a, b) => Number(!!b.project) - Number(!!a.project) || (a.ports[0] ?? 0) - (b.ports[0] ?? 0),
     );
+}
+
+/** Each live agent's lowest listening port: `listDevServers`' agent match, with none of its
+ *  per-process reads */
+export async function listAgentPorts(db: Database.Database): Promise<Map<string, number>> {
+  const ports = new Map<string, number>();
+  const listeners = await listTcpListeners(String(userInfo().uid));
+  if (listeners.length === 0) return ports;
+  const agentOf = new Map(listLiveSessionProcesses(db).map((a) => [a.pid, a.id]));
+  const pids = new Set(agentOf.keys());
+  const { parentOf } = await readProcTable();
+  for (const { pid, port } of [...listeners].sort((a, b) => a.port - b.port)) {
+    const ancestor = findAncestorIn(pid, parentOf, pids);
+    const agentId = ancestor ? agentOf.get(ancestor) : undefined;
+    if (agentId && !ports.has(agentId)) ports.set(agentId, port);
+  }
+  return ports;
 }
 
 async function startTime(pid: number): Promise<string | null> {
@@ -175,7 +182,7 @@ export async function killDevServer(
   const ownChain = new Set<number>();
   for (let p: number | undefined = process.pid; p && p > 1; p = parentOf.get(p)) ownChain.add(p);
   if (ownChain.has(pid)) throw new Error("That process runs Exegol itself");
-  if (listLiveAgentPids(db).some((a) => a.pid === pid)) {
+  if (listLiveSessionProcesses(db).some((a) => a.pid === pid)) {
     throw new Error("That is an agent's own process: stop the agent instead");
   }
 

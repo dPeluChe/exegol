@@ -47,6 +47,8 @@ export const projectRowSchema = z.object({
   browser_hosts: optStr,
   browser_eval: optNum,
   ide: optStr,
+  worktree_copy: optStr,
+  mcp_servers: optStr,
 });
 
 export const projectGroupRowSchema = z.object({
@@ -64,6 +66,7 @@ export const agentRowSchema = z.object({
   id: z.string(),
   project_id: z.string(),
   alias: optStr,
+  cli_name: optStr,
   worktree_id: optStr,
   branch_name: optStr,
   cli_type: z.enum(AGENT_CLI_TYPES),
@@ -80,6 +83,7 @@ export const agentRowSchema = z.object({
   muted: optNum,
   pr_watch: optNum,
   suspended_at: optNum,
+  suspend_reason: z.string().nullable().optional(),
   launched_in_shell: optNum,
   cli_version: optStr,
   model: optStr,
@@ -93,6 +97,7 @@ export const worktreeRowSchema = z.object({
   project_id: z.string(),
   agent_id: optStr,
   path: z.string(),
+  repo_path: optStr,
   branch_name: z.string(),
   auto_cleanup: sqlBool,
   disk_usage_bytes: z.number(),
@@ -137,18 +142,6 @@ export const scheduledRunRowSchema = z.object({
   ended_at: optNum,
 });
 
-export const tokenUsageRowSchema = z.object({
-  id: z.string(),
-  agent_id: z.string().nullable(),
-  provider: z.string(),
-  model: z.string(),
-  input_tokens: z.number(),
-  output_tokens: z.number(),
-  estimated_cost_usd: z.number(),
-  tool_call_count: z.number(),
-  recorded_at: z.number(),
-});
-
 export const activityRowSchema = z.object({
   id: z.string(),
   project_id: z.string(),
@@ -156,16 +149,6 @@ export const activityRowSchema = z.object({
   type: z.string(),
   title: z.string(),
   detail: optStr,
-  created_at: z.number(),
-});
-
-export const memoryRowSchema = z.object({
-  id: z.string(),
-  project_id: z.string(),
-  agent_id: optStr,
-  content: z.string(),
-  source: z.string(),
-  relevance_score: z.number().catch(0),
   created_at: z.number(),
 });
 

@@ -4,7 +4,6 @@ vi.mock("electron", () => ({
   app: { getVersion: () => "0.5.0", isPackaged: false },
   BrowserWindow: { getAllWindows: () => [] },
 }));
-vi.mock("electron-updater", () => ({ autoUpdater: { on: vi.fn() } }));
 
 import { silencedReason, updateChannel } from "./auto-updater";
 

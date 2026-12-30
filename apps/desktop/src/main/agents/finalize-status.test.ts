@@ -43,6 +43,10 @@ describe("finalizeAgentStatus", () => {
     expect(status(db, agent.id)).toBe("stopped");
   });
 
+  it("records a CLI quit with Ctrl+C (exit 130) as stopped", () => {
+    expect(finalizeAgentStatus(db, agent, 130)).toBe("stopped");
+  });
+
   it("still reads a non-zero exit without a Stop as failed", () => {
     expect(finalizeAgentStatus(db, agent, 1)).toBe("failed");
   });

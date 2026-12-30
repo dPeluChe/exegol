@@ -1,25 +1,26 @@
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
-import { rename, rm } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { lstatSync, readdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import type Database from "libsql";
 import { announceSave, type SaveTarget, saveWorktreeWork } from "../agents/worktree-save";
 import { removingWorktrees } from "../agents/worktrees";
 import { removeWorktree as dbRemoveWorktree } from "../db/queries";
-import { countLiveAgentsInWorktree } from "../db/queries/agents";
+import { countLiveAgentsInWorktree } from "../db/queries/agent-live";
 import { getAppSettings } from "../db/queries/settings";
 import {
   type GitRunner,
+  inRegisteredProject,
   isLockedOrUnknown,
+  moveAsideAndDelete,
   pathKey,
   pruneWorktrees,
+  repoOf,
   runGit,
+  TRASH_PREFIX,
   worktreeSafety,
 } from "../lib/worktree-safety";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** A verified worktree moved aside before deletion; a sweep that died mid-delete finishes it */
-const TRASH_PREFIX = ".exegol-trash-";
-
 export interface WorktreeSweepResult {
   removed: number;
   droppedRows: number;
@@ -42,7 +43,7 @@ interface Row {
 const isDir = (path: string) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
 
 /** Worktrees an active pipeline or a race still needs, by path or by agent */
-function inUse(db: Database.Database): { paths: Set<string>; agents: Set<string> } {
+export function inUse(db: Database.Database): { paths: Set<string>; agents: Set<string> } {
   const paths = new Set(
     (
       db
@@ -71,41 +72,54 @@ function inUse(db: Database.Database): { paths: Set<string>; agents: Set<string>
   return { paths, agents };
 }
 
-/** The repo of a worktree, from its own `.git` file (`gitdir: <repo>/.git/worktrees/<name>`) */
-function repoOf(dir: string): string | null {
-  const file = join(dir, ".git");
-  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return null;
-  const m = /^gitdir:\s*(.+?)\/?\s*$/m.exec(readFileSync(file, "utf-8"));
-  const gitdir = m?.[1];
-  if (!gitdir || !/\/\.git\/worktrees\/[^/]+$/.test(gitdir)) return null;
-  return dirname(dirname(dirname(gitdir)));
+/** Registered projects' checkouts, as path keys */
+export function projectRepoKeys(db: Database.Database): Set<string> {
+  const rows = db.prepare("SELECT path FROM projects").all() as { path: string }[];
+  return new Set(rows.map((p) => pathKey(p.path)));
+}
+
+/** Every `<root>/<project>/<name>` directory: where Exegol puts its worktrees */
+export function worktreeDirs(roots: readonly string[]): { path: string; name: string }[] {
+  const out: { path: string; name: string }[] = [];
+  for (const root of roots) {
+    if (!isDir(root)) continue;
+    for (const project of readdirSync(root)) {
+      const projectDir = join(root, project);
+      if (!isDir(projectDir)) continue;
+      for (const name of readdirSync(projectDir)) {
+        const path = join(projectDir, name);
+        if (isDir(path)) out.push({ path, name });
+      }
+    }
+  }
+  return out;
 }
 
 /**
- * Registered project, not locked, safe by worktreeSafety. Then it is taken out of spawn's reach
- * (removingWorktrees), re-checked, moved to a trash sibling on the same volume, its registration
- * pruned, and the trash deleted off the main thread. The branch stays
+ * Registered project, saved first when asked. Then it is taken out of spawn's reach
+ * (removingWorktrees) and, right before the move, checked: still free, not locked, safe by
+ * worktreeSafety. Moved to a trash sibling, registration pruned, trash deleted off the main
+ * thread; the branch stays. Not atomic: a write between the last check and the rename is lost
  */
-async function removeIfSafe(
+export async function removeIfSafe(
   path: string,
+  roots: readonly string[],
   repos: Set<string>,
   stillFree: () => boolean,
   git: GitRunner,
   save: Omit<SaveTarget, "dir"> | null,
+  landedHead?: string,
 ): Promise<boolean> {
   const repo = repoOf(path);
-  if (!repo || !repos.has(pathKey(repo))) return false;
-  if (await isLockedOrUnknown(repo, path, git)) return false;
-  // Dirty or unpushed work goes to its branch's remote first, then the rule is checked again
+  if (!repo || !inRegisteredProject(repo, repos)) return false;
+  // Dirty or unpushed work goes to its branch's remote first, then the rule decides
   if (save && stillFree()) announceSave(await saveWorktreeWork({ dir: path, ...save }, git), save);
-  if (!(await worktreeSafety(path, git)).removable) return false;
   removingWorktrees.add(path);
   try {
+    if (!stillFree() || (await isLockedOrUnknown(repo, path, git))) return false;
+    if (!(await worktreeSafety(path, git, landedHead)).removable) return false;
     if (!stillFree()) return false;
-    const trash = join(dirname(path), `${TRASH_PREFIX}${basename(path)}-${Date.now()}`);
-    await rename(path, trash);
-    await pruneWorktrees(repo, git);
-    await rm(trash, { recursive: true, force: true });
+    await moveAsideAndDelete(repo, path, roots, git);
     return true;
   } catch {
     return !isDir(path);
@@ -131,7 +145,7 @@ export async function sweepOrphanWorktrees(
   const busy = inUse(db);
   const rows = db
     .prepare(
-      `SELECT w.id, w.path, w.branch_name, w.created_at, p.path AS repo,
+      `SELECT w.id, w.path, w.branch_name, w.created_at, COALESCE(w.repo_path, p.path) AS repo,
               MAX(a.alias) AS alias,
               COUNT(a.id) AS agents, COUNT(a.archived_at) AS archived,
               MAX(a.archived_at) AS last_archived,
@@ -141,11 +155,7 @@ export async function sweepOrphanWorktrees(
        GROUP BY w.id`,
     )
     .all(...busy.agents) as (Row & { racing: number })[];
-  const projectRepos = new Set(
-    (db.prepare("SELECT path FROM projects").all() as { path: string }[]).map((p) =>
-      pathKey(p.path),
-    ),
-  );
+  const projectRepos = projectRepoKeys(db);
 
   for (const row of rows) {
     if (countLiveAgentsInWorktree(db, row.id) > 0 || row.racing > 0) continue;
@@ -164,7 +174,7 @@ export async function sweepOrphanWorktrees(
     const save = saveWork
       ? { expectedBranch: row.branch_name, alias: row.alias || row.branch_name }
       : null;
-    if (await removeIfSafe(row.path, projectRepos, free, git, save)) {
+    if (await removeIfSafe(row.path, roots, projectRepos, free, git, save)) {
       dbRemoveWorktree(db, row.id);
       result.removed++;
     } else {
@@ -173,28 +183,19 @@ export async function sweepOrphanWorktrees(
   }
 
   const known = new Set(rows.map((r) => pathKey(r.path)));
-  for (const root of roots) {
-    if (!isDir(root)) continue;
-    for (const project of readdirSync(root)) {
-      const projectDir = join(root, project);
-      if (!isDir(projectDir)) continue;
-      for (const name of readdirSync(projectDir)) {
-        const path = join(projectDir, name);
-        if (!isDir(path)) continue;
-        if (name.startsWith(TRASH_PREFIX)) {
-          await rm(path, { recursive: true, force: true }).catch(() => {});
-          continue;
-        }
-        if (known.has(pathKey(path)) || busy.paths.has(pathKey(path))) continue;
-        const gitFile = lstatSync(join(path, ".git"), { throwIfNoEntry: false });
-        // A day old at least: a spawn creates the directory a moment before its row
-        if (gitFile && now - gitFile.mtimeMs < DAY_MS) continue;
-        const free = () => !db.prepare("SELECT 1 FROM worktrees WHERE path = ?").get(path);
-        const save = saveWork ? { expectedBranch: null, alias: name } : null;
-        if (await removeIfSafe(path, projectRepos, free, git, save)) result.removed++;
-        else result.kept++;
-      }
+  for (const { path, name } of worktreeDirs(roots)) {
+    if (name.startsWith(TRASH_PREFIX)) {
+      await rm(path, { recursive: true, force: true }).catch(() => {});
+      continue;
     }
+    if (known.has(pathKey(path)) || busy.paths.has(pathKey(path))) continue;
+    const gitFile = lstatSync(join(path, ".git"), { throwIfNoEntry: false });
+    // A day old at least: a spawn creates the directory a moment before its row
+    if (gitFile && now - gitFile.mtimeMs < DAY_MS) continue;
+    const free = () => !db.prepare("SELECT 1 FROM worktrees WHERE path = ?").get(path);
+    const save = saveWork ? { expectedBranch: null, alias: name } : null;
+    if (await removeIfSafe(path, roots, projectRepos, free, git, save)) result.removed++;
+    else result.kept++;
   }
   return result;
 }

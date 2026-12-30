@@ -6,8 +6,10 @@ import {
   FolderTree,
   GitBranch,
   Globe,
+  LayoutDashboard,
   type LucideIcon,
   Play,
+  ShieldAlert,
   Smartphone,
   Star,
   Terminal,
@@ -21,6 +23,7 @@ import {
   orderedCommands,
   pinKey,
 } from "../../lib/launcher";
+import { useRepoReviewStore } from "../../stores/repo-review";
 import { Kbd } from "../common/Kbd";
 import { useRunPins } from "./use-launcher-actions";
 
@@ -41,6 +44,7 @@ const ACTION_META: Record<LauncherAction, { icon: LucideIcon; label: string }> =
   files: { icon: FolderTree, label: "Files" },
   git: { icon: GitBranch, label: "Git" },
   browser: { icon: Globe, label: "Browser" },
+  views: { icon: LayoutDashboard, label: "Views" },
   finder: { icon: FolderOpen, label: "Finder" },
   editor: { icon: Code2, label: "Editor" },
   simulator: { icon: Smartphone, label: "Simulator" },
@@ -52,7 +56,7 @@ const ROW = "flex max-w-full flex-wrap justify-center gap-1 pane-narrow:w-full";
 const FILL = "pane-narrow:min-w-0 pane-narrow:flex-[1_1_5.5rem] pane-narrow:justify-center";
 
 /**
- * T197/T204: what the pane can become in the launcher's folder (keys T, F, G, B, O, E, and S
+ * T197/T204: what the pane can become in the launcher's folder (keys T, F, G, B, V, O, E, and S
  * for the Simulator on a Mac with Xcode), then the folder's commands, pinned first and the rest
  * behind "+N", the first nine on Option+1..9
  */
@@ -127,6 +131,19 @@ export function FolderActions({
           );
         })}
       </div>
+      {folder.unreviewed ? (
+        <button
+          type="button"
+          onClick={() => useRepoReviewStore.getState().openReview(folder.path)}
+          className={cn(CHIP, size, FILL, "border-warning/50 bg-bg-secondary text-warning")}
+          title="Its hooks and actions stay off until you review them"
+        >
+          <ShieldAlert className="h-3 w-3 shrink-0" />
+          <span className="truncate">
+            Review {folder.unreviewed} repo command{folder.unreviewed === 1 ? "" : "s"}
+          </span>
+        </button>
+      ) : null}
       {folder.scripts.length > 0 && (
         <div className={ROW}>
           {shown.map((s, i) => {

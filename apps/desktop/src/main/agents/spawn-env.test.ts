@@ -11,19 +11,6 @@ describe("slugifyBranchName", () => {
     expect(slugifyBranchName("Fix login bug")).toBe("exegol/fix-login-bug");
   });
 
-  it("should prefix with exegol/", () => {
-    const result = slugifyBranchName("some task");
-    expect(result).toMatch(/^exegol\//);
-  });
-
-  it("should convert to lowercase", () => {
-    expect(slugifyBranchName("FIX THE BUG")).toBe("exegol/fix-the-bug");
-  });
-
-  it("should replace spaces with hyphens", () => {
-    expect(slugifyBranchName("add new feature")).toBe("exegol/add-new-feature");
-  });
-
   it("should collapse multiple hyphens", () => {
     expect(slugifyBranchName("fix  --  bug")).toBe("exegol/fix-bug");
   });
@@ -41,10 +28,6 @@ describe("slugifyBranchName", () => {
 
   it("should not end with a hyphen", () => {
     expect(slugifyBranchName("task ")).not.toMatch(/-$/);
-  });
-
-  it("should handle single word", () => {
-    expect(slugifyBranchName("refactor")).toBe("exegol/refactor");
   });
 
   it("should handle already-clean input", () => {
@@ -169,6 +152,12 @@ describe("buildClaudeCodeHooksFile", () => {
     expect(fileEvent(hooks.SessionStart?.[0])).toBe("session_ready");
     expect(fileEvent(hooks.PostToolUse?.[0])).toBe("tool_use");
     expect(fileEvent(hooks.UserPromptSubmit?.[0])).toBe("prompt_submit");
+    // Its stdout would join the prompt: the OSC turn start has no stdout fallback
+    const promptOsc = (
+      hooks.UserPromptSubmit?.[0]?.hooks as { command?: string }[] | undefined
+    )?.[0];
+    expect(promptOsc?.command).toContain(";turn_started\\007");
+    expect(promptOsc?.command).not.toContain("|| printf");
     expect(JSON.stringify(hooks)).not.toContain("EXEGOL_HOOKS_FILE");
   });
 

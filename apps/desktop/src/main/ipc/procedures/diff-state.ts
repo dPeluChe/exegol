@@ -1,7 +1,8 @@
 import { currentBranch, detectGhCli, isDefaultBranch } from "../../integrations/github/gh";
+import { ghPace, runGh } from "../../integrations/github/gh-gateway";
 import { execFileAsync } from "../../lib/exec-file";
 import { AsyncLruCache } from "../../lib/lru-cache";
-import { readGitStatus } from "./git-status";
+import { forgetGitStatus, readGitStatus } from "./git-status";
 
 interface GitState {
   branch: string;
@@ -23,23 +24,49 @@ interface GitState {
 }
 
 const NO_PR: GitState["pr"] = { state: "none" };
-/** `gh pr view` goes to the network: the git polls share one read per minute. A commit or push
- *  changes the key (branch, ahead, upstream) and reads it again at once; a network failure is
- *  not kept */
-const prCache = new AsyncLruCache<string, GitState["pr"]>(16, 60_000);
+/** `gh pr view` goes to the network: the git polls share one read per minute per folder, a failure
+ *  (null: offline, no GitHub remote) included, else every 15 s poll asked again. A commit or push
+ *  changes the key (branch, ahead, upstream) and reads it again at once */
+const prCache = new AsyncLruCache<string, GitState["pr"] | null>(64, 60_000);
+
+/** While GitHub polls are paused the git pane keeps its last answer; with none it asks once */
+function readPrPaced(key: string, cwd: string): Promise<GitState["pr"]> {
+  // Only an answer outlives its minute while paused, never a failure
+  const kept = ghPace() === "paused" ? prCache.peek(key)?.value : undefined;
+  if (kept) return Promise.resolve(kept);
+  return prCache
+    .getOrCompute(key, () => readPrState(cwd).catch(() => null))
+    .then(
+      (pr) => pr ?? NO_PR,
+      () => NO_PR,
+    );
+}
 
 /** After Exegol creates or merges a PR: the next read asks GitHub */
 export function forgetPrState(cwd: string): void {
   prCache.invalidateWhere((k) => k.startsWith(`${cwd}|`));
 }
 
+/** SmartGitAction, the status bar widget and a second Git pane on one folder share a read for 2 s */
+const stateReads = new AsyncLruCache<string, GitState>(16, 2_000);
+
+/** After a git write through Exegol (via `invalidateProjectDiff`): status and state run git again */
+export function forgetGitState(): void {
+  stateReads.invalidateWhere(() => true);
+  forgetGitStatus();
+}
+
+export function buildGitState(cwd: string, defaultBranch = "main"): Promise<GitState> {
+  return stateReads.getOrCompute(`${cwd}|${defaultBranch}`, () => readGitState(cwd, defaultBranch));
+}
+
 async function readPrState(cwd: string): Promise<GitState["pr"]> {
   try {
-    const { stdout } = await execFileAsync(
-      "gh",
-      ["pr", "view", "--json", "state,url,mergeable,mergeStateStatus"],
-      { cwd, timeout: 5000 },
-    );
+    const stdout = await runGh(["pr", "view", "--json", "state,url,mergeable,mergeStateStatus"], {
+      cwd,
+      timeout: 5000,
+      use: "poll",
+    });
     const parsed = JSON.parse(stdout) as {
       state: string;
       url: string;
@@ -61,7 +88,7 @@ async function readPrState(cwd: string): Promise<GitState["pr"]> {
   }
 }
 
-export async function buildGitState(cwd: string, defaultBranch = "main"): Promise<GitState> {
+async function readGitState(cwd: string, defaultBranch: string): Promise<GitState> {
   const branch = (await currentBranch(cwd)) ?? "unknown";
 
   // Upstream + ahead/behind
@@ -107,9 +134,7 @@ export async function buildGitState(cwd: string, defaultBranch = "main"): Promis
   const ghInstalled = await detectGhCli();
   const pr =
     ghInstalled && branch !== "unknown" && !isDefaultBranch(branch, defaultBranch)
-      ? await prCache
-          .getOrCompute(`${cwd}|${branch}:${ahead}:${hasUpstream}`, () => readPrState(cwd))
-          .catch(() => NO_PR)
+      ? await readPrPaced(`${cwd}|${branch}:${ahead}:${hasUpstream}`, cwd)
       : NO_PR;
 
   return {

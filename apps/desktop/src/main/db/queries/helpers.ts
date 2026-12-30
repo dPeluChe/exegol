@@ -8,7 +8,7 @@ import type {
   Prompt,
   ScheduledRun,
   ScheduledTask,
-  TokenUsage,
+  SuspendReason,
   Worktree,
 } from "@exegol/shared";
 import {
@@ -16,12 +16,12 @@ import {
   diffCommentRowSchema,
   parseBrowserHosts,
   parseRow,
+  parseWorktreeCopy,
   projectGroupRowSchema,
   projectRowSchema,
   promptRowSchema,
   scheduledRunRowSchema,
   scheduledTaskRowSchema,
-  tokenUsageRowSchema,
   worktreeRowSchema,
 } from "@exegol/shared";
 import { z } from "zod";
@@ -54,14 +54,17 @@ export function mapPromptRow(row: Record<string, unknown>): Prompt {
   };
 }
 
-function parseHostsColumn(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parseBrowserHosts(parsed.map(String)) : [];
-  } catch {
-    return [];
-  }
+function parseStringArrayColumn(raw: string | null | undefined): string[] | null {
+  return raw == null ? null : parseJson(raw, z.array(z.string()));
+}
+
+function parseWorktreeCopyColumn(raw: string | null): string[] | null {
+  const list = parseStringArrayColumn(raw);
+  return list && parseWorktreeCopy(list);
+}
+
+export function parseHostsColumn(raw: string | null | undefined): string[] {
+  return parseBrowserHosts(parseStringArrayColumn(raw) ?? []);
 }
 
 export function mapProjectRow(row: Record<string, unknown>): Project {
@@ -82,6 +85,8 @@ export function mapProjectRow(row: Record<string, unknown>): Project {
     browserHosts: parseHostsColumn(r.browser_hosts),
     browserEval: r.browser_eval === 1,
     ide: r.ide ?? null,
+    worktreeCopy: parseWorktreeCopyColumn(r.worktree_copy),
+    mcpServers: parseStringArrayColumn(r.mcp_servers),
   };
 }
 
@@ -105,6 +110,7 @@ export function mapAgentRow(row: Record<string, unknown>): Agent {
     id: r.id,
     projectId: r.project_id,
     alias: r.alias ?? null,
+    cliName: r.cli_name ?? null,
     worktreeId: r.worktree_id,
     branchName: r.branch_name,
     cliType: r.cli_type as Agent["cliType"],
@@ -122,6 +128,7 @@ export function mapAgentRow(row: Record<string, unknown>): Agent {
     muted: r.muted === 1,
     prWatch: (r.pr_watch ?? 0) > 0,
     suspendedAt: r.suspended_at ?? null,
+    suspendReason: (r.suspend_reason as SuspendReason | null | undefined) ?? null,
     launchedInShell: r.launched_in_shell === 1,
     cliVersion: r.cli_version ?? null,
     model: r.model ?? null,
@@ -138,6 +145,7 @@ export function mapWorktreeRow(row: Record<string, unknown>): Worktree {
     projectId: r.project_id,
     agentId: r.agent_id,
     path: r.path,
+    repoPath: r.repo_path,
     branchName: r.branch_name,
     autoCleanup: r.auto_cleanup,
     diskUsageBytes: r.disk_usage_bytes,
@@ -175,21 +183,6 @@ export function mapScheduledRunRow(row: Record<string, unknown>): ScheduledRun {
     queuedAt: r.queued_at,
     startedAt: r.started_at,
     endedAt: r.ended_at,
-  };
-}
-
-export function mapTokenUsageRow(row: Record<string, unknown>): TokenUsage {
-  const r = parseRow(tokenUsageRowSchema, row, "tokenUsage");
-  return {
-    id: r.id,
-    agentId: r.agent_id,
-    provider: r.provider,
-    model: r.model,
-    inputTokens: r.input_tokens,
-    outputTokens: r.output_tokens,
-    estimatedCostUsd: r.estimated_cost_usd,
-    toolCallCount: r.tool_call_count,
-    recordedAt: r.recorded_at,
   };
 }
 

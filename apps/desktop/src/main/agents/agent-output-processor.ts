@@ -1,6 +1,8 @@
 import type { AgentCliType } from "@exegol/shared";
 import { logger } from "../lib/logger";
+import type { TermReport } from "./osc-status-scanner";
 import { readableStep } from "./readable-step";
+import { SKIP_PARSING } from "./skip-parsing";
 import { coreRust } from "./spawn-env";
 import { AgentStatusParser } from "./status-parser";
 
@@ -13,6 +15,8 @@ export type ProcessResult = {
   resumeCommand?: string;
   /** Deterministic hook/OSC-777 signals detected in this chunk (T123). */
   signals?: { agentId: string; event: string }[];
+  /** The CLI's own OSC 9;4 / 7501 status reports */
+  termReports?: TermReport[];
 };
 
 export type OutputProcessor = { process(data: string): ProcessResult };
@@ -46,10 +50,11 @@ export function createOutputProcessor(
   cliType: AgentCliType,
   resumePattern?: string,
 ): OutputProcessor {
+  const scanOnly = SKIP_PARSING.has(cliType);
   if (useRustProcessor) {
     try {
       // biome-ignore lint/style/noNonNullAssertion: guarded by useRustProcessor check above
-      const stream = new coreRust!.AgentOutputStream(cliType, resumePattern ?? "");
+      const stream = new coreRust!.AgentOutputStream(cliType, resumePattern ?? "", scanOnly);
       return {
         process(data: string) {
           const r = stream.processChunk(data);
@@ -59,6 +64,14 @@ export function createOutputProcessor(
             resumeCommand: r.resumeCommand ?? undefined,
             signals: r.signals?.length
               ? r.signals.map((s) => ({ agentId: s.agentId, event: s.event }))
+              : undefined,
+            // An older native build has no termReports
+            termReports: r.termReports?.length
+              ? r.termReports.map((t) => ({
+                  kind: t.kind as TermReport["kind"],
+                  state: t.state,
+                  detail: t.detail ?? null,
+                }))
               : undefined,
           };
         },
@@ -77,6 +90,7 @@ export function createOutputProcessor(
         sessionId: u?.sessionId,
         resumeCommand: u?.resumeCommand,
         signals: u?.signals,
+        termReports: u?.termReports,
       };
     },
   };

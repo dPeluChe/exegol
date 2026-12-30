@@ -1,8 +1,11 @@
+import { isUnderPath, LIVE_STATUSES, samePath } from "@exegol/shared";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { coreRust } from "../../agents/spawn-env";
 import { latestTurn, turnDiff, undoLatestTurn } from "../../agents/turn-snapshots";
+import { removingWorktrees } from "../../agents/worktrees";
 import { createOplogEntry, getAgent, listAgentOplog, listProjectOplog } from "../../db/queries";
+import { listLiveAgentFolderRows } from "../../db/queries/agent-live";
 import { runNative } from "../../lib/concurrency";
 import { logger } from "../../lib/logger";
 import { publicProcedure, router } from "../trpc";
@@ -94,6 +97,8 @@ export const oplogRouter = router({
       // Perform the revert
       const newSha = rust.revertToSnapshot(project.path, refBefore);
 
+      invalidateProjectDiff(projectId);
+
       // Record the revert in oplog
       const revertEntry = createOplogEntry(ctx.db, {
         agentId: entry.agent_id as string,
@@ -155,6 +160,7 @@ export const oplogRouter = router({
       }
 
       const newSha = coreRust.restoreOplogSnapshot(project.path, input.sha);
+      invalidateProjectDiff(input.projectId);
       logger.info("[Oplog] Restored turn snapshot:", {
         sha: input.sha.slice(0, 8),
         newCommit: newSha.slice(0, 8),
@@ -183,9 +189,25 @@ export const oplogRouter = router({
   /** Undo turn: put back the newest turn's files that nobody edited since */
   undoTurn: publicProcedure
     .input(z.object({ agentId: z.string(), turnIndex: z.number().int() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
+      const agent = getAgent(ctx.db, input.agentId);
+      const ended = !agent || !LIVE_STATUSES.has(agent.status);
+      const overlaps = (a: string, b: string) =>
+        samePath(a, b) || isUnderPath(a, b) || isUnderPath(b, a);
+      const blocked = (root: string) => {
+        if ([...removingWorktrees].some((p) => overlaps(p, root))) {
+          return "Its worktree is being saved or removed; try again in a moment";
+        }
+        // A closed session's checkout may now be another live session's: never undo under it
+        const other =
+          ended &&
+          listLiveAgentFolderRows(ctx.db).some(
+            (r) => r.id !== input.agentId && !!r.cwd && overlaps(r.cwd, root),
+          );
+        return other ? "Another open session works in this folder; nothing was changed" : null;
+      };
       try {
-        const result = await undoLatestTurn(input.agentId, input.turnIndex);
+        const result = await undoLatestTurn(input.agentId, input.turnIndex, { ended, blocked });
         invalidateProjectDiff(result.projectId);
         return result;
       } catch (err) {

@@ -352,7 +352,7 @@ pub fn get_worktree_diff(worktree_path: String) -> Result<String, Error> {
     .recurse_untracked_dirs(true)
     .show_untracked_content(true)
     // Polled every 5s: a file over 1 MB prints as "Binary files differ" instead of its content
-    .max_size(1024 * 1024);
+    .max_size(MAX_DIFF_FILE_BYTES as i64);
 
   let diff = repo
     .diff_index_to_workdir(None, Some(&mut diff_opts))

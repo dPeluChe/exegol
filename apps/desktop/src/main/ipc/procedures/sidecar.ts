@@ -1,5 +1,6 @@
 import { app } from "electron";
 import { logger } from "../../lib/logger";
+import { readRestartImpact } from "../../system/restart-impact-read";
 import { allowQuit } from "../../system/work-guard";
 import { getPtyHost } from "../../terminal/pty-host";
 import { reconnectSidecar, stopSidecarProcess } from "../../terminal/pty-sidecar-discovery";
@@ -23,6 +24,9 @@ export const sidecarRouter = router({
       return { ok: false };
     }
   }),
+
+  /** Read-only: what Restart terminals would end, for its confirm dialog */
+  restartImpact: publicProcedure.query(({ ctx }) => readRestartImpact(ctx.db)),
 
   /** Last resort: end the sidecar and relaunch. Startup recovery then marks every session
    *  crashed (history kept) and offers them for resume, as after a reboot */

@@ -15,6 +15,7 @@ import {
   pwOf,
   switchProject,
 } from "./workspace/helpers";
+import { createPaneLayoutSlice } from "./workspace/pane-layout-slice";
 import { migrateWorkspaceState, onWorkspaceRehydrate } from "./workspace/recovery";
 import { createTabsPanesSlice } from "./workspace/tabs-panes-slice";
 import type { Pane, ProjectWorkspace, WorkspaceStore, WorkspaceTab } from "./workspace/types";
@@ -68,6 +69,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
       ...createTabsPanesSlice(...args),
       ...createCustomLayoutsSlice(...args),
       ...createFloatingPanesSlice(...args),
+      ...createPaneLayoutSlice(...args),
     }),
     {
       name: "exegol-workspace",
@@ -120,6 +122,15 @@ export function getActivePaneId(): string | null {
 /** Selector form of getActivePaneId */
 export function selectActivePaneId(s: WorkspaceStore): string | null {
   return activePaneId(getPw(s), s.focusedPaneId);
+}
+
+/** The agent in the focused pane of the project shown, if any */
+export function selectFocusedAgentId(
+  s: WorkspaceStore,
+  projectId: string | null,
+): string | undefined {
+  const paneId = selectActivePaneId(s);
+  return projectId && paneId ? s.projectWorkspaces[projectId]?.panes[paneId]?.agentId : undefined;
 }
 
 export { collectPaneIds, findFirstPaneId, layoutHasPane };

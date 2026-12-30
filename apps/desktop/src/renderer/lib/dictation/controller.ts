@@ -9,54 +9,24 @@ import {
 } from "@exegol/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { DICTATION_STATUS_KEY, fetchDictationStatus } from "../../hooks/use-trpc-dictation";
-import { findAgentPane, useAgentStore } from "../../stores/agents";
-import { useAppStore } from "../../stores/app";
 import { recordedMs, useDictationStore } from "../../stores/dictation";
 import { useToastStore } from "../../stores/toasts";
-import { getActivePaneId, useWorkspaceStore } from "../../stores/workspace";
-import { pasteToAgent, submitToAgent } from "../agent-input";
-import { agentAsksQuestion } from "../agent-question";
-import { focusedField } from "../focused-field";
-import { paneRoot } from "../pane-focus";
 import { trpcInvoke, trpcMutate } from "../trpc-client";
 import { autoInsertState, countdownMs, resumedVad } from "./auto-insert";
-import { type Capture, startCapture } from "./capture";
-import { insertIntoEditorIn } from "./editors";
+import { startCapture } from "./capture";
+import type { Run } from "./dictation-run";
+import { finalTarget, snapshot } from "./focus-snapshot";
 import { isFlat, peakOf, resolveInput } from "./inputs";
-import {
-  confirmTarget,
-  type DictationTarget,
-  type FocusSnapshot,
-  keptOnCancel,
-  resolveTarget,
-  sanitizeDictation,
-  takesDictation,
-} from "./target";
-import { rms, updateVad, VAD_START, type VadState } from "./vad";
+import { copyInstead, heardNothing, insertDictation } from "./insert-dictation";
+import { keptOnCancel, sanitizeDictation } from "./target";
+import { rms, updateVad, VAD_START } from "./vad";
 
 /** A press held at least this long is hold-to-talk (release stops); shorter toggles */
 const HOLD_MS = 350;
-
-interface Run {
-  settings: DictationSettings;
-  target: DictationTarget;
-  /** The app's own text field that had the focus, when that is the target */
-  field: HTMLElement | null;
-  capture: Capture | null;
-  sessionId: string | null;
-  /** Chunks captured before the session id came back */
-  early: Float32Array[];
-  vad: VadState;
-  /** Loudest sample sent: a dictation that stays flat heard nothing from the mic */
-  peak: number;
-  cancelled: boolean;
-  /** Paused: chunks are dropped here, before IPC, and the VAD does not count them */
-  paused: boolean;
-  /** Stopped while the mic was opening: stops once it listens, for this reason */
-  stopWhenReady: DictationStopReason | null;
-  /** A click on the countdown: this dictation no longer inserts on its own */
-  autoInsertOff: boolean;
-}
+/** A stop comes before the last word ends: it listens until quiet, up to the cap */
+const TAIL_TICK_MS = 50;
+const TAIL_QUIET_MS = 150;
+const TAIL_MAX_MS = 600;
 
 let run: Run | null = null;
 let pressedAt = 0;
@@ -74,45 +44,6 @@ export const currentAnalyser = (): AnalyserNode | null =>
 
 const store = () => useDictationStore.getState();
 const toast = useToastStore.getState;
-
-/** Dashboard: the watched session whose mirror has the focus, and its pane in its project */
-function focusedMirror(): FocusSnapshot["mirror"] {
-  const card = document.activeElement?.closest<HTMLElement>("[data-mirror-agent-id]");
-  const agentId = card?.dataset.mirrorAgentId;
-  const agent = agentId ? useAgentStore.getState().agents[agentId] : undefined;
-  if (!agentId || !agent) return undefined;
-  return {
-    agentId,
-    projectId: agent.projectId,
-    paneId: findAgentPane(agentId, agent.projectId)?.paneId ?? null,
-    live: takesDictation(agent),
-  };
-}
-
-function snapshot(): { target: DictationTarget; field: HTMLElement | null; anchor: string | null } {
-  const projectId = useAppStore.getState().activeProjectId;
-  const { focusedPaneId, projectWorkspaces } = useWorkspaceStore.getState();
-  // Only a pane of the tab on screen: resolveTarget sends anything else to the clipboard
-  const activePane = getActivePaneId();
-  const pane =
-    projectId && activePane ? projectWorkspaces[projectId]?.panes[activePane] : undefined;
-  const agent = pane?.agentId ? useAgentStore.getState().agents[pane.agentId] : undefined;
-  const field = focusedField();
-  const snap: FocusSnapshot = {
-    activeView: useAppStore.getState().activeView,
-    projectId,
-    focusedPaneId,
-    pane,
-    sessionLive: !!agent && takesDictation(agent),
-    editableField: !!field,
-    mirror: focusedMirror(),
-  };
-  const target = resolveTarget(snap);
-  // A field inside a pane (the browser's address bar): the overlay still centers on the pane
-  const fieldPane = field?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId ?? null;
-  const anchor = "paneId" in target && snap.activeView === "workspace" ? target.paneId : fieldPane;
-  return { target, field, anchor };
-}
 
 function finishRun(): void {
   if (!run) return;
@@ -213,16 +144,6 @@ async function inputLost(r: Run): Promise<void> {
   }
 }
 
-/** The mic gave no signal or the model found no words: say which input, not just nothing */
-function heardNothing(inputName: string | null): void {
-  toast().addToast({
-    type: "warning",
-    title: `Heard nothing from ${inputName || "the microphone"}`,
-    body: "Check the input in Settings > Dictation",
-    action: { label: "Open Settings", run: () => void window.api.settings.open("dictation") },
-  });
-}
-
 async function loadStatus(): Promise<DictationStatus> {
   const status = await fetchDictationStatus();
   queryClient?.setQueryData(DICTATION_STATUS_KEY, status);
@@ -245,7 +166,11 @@ async function readSettings(): Promise<DictationSettings> {
 }
 
 export async function startDictation(): Promise<void> {
-  if (run || store().phase === "transcribing") return;
+  if (run || store().phase === "transcribing") {
+    const stage = `phase=${store().phase} run=${!!run}`;
+    window.api.reportError?.("dictation", `start ignored: ${stage}`, "");
+    return;
+  }
   const { target, field, anchor } = snapshot();
   store().set({
     phase: "starting",
@@ -286,7 +211,10 @@ export async function startDictation(): Promise<void> {
     const [settings, status] = await Promise.all([readSettings(), loadStatus()]);
     if (gone()) return;
     current.settings = settings;
-    if (!status.engineAvailable) return reset();
+    if (!status.engineAvailable) {
+      window.api.reportError?.("dictation", "start ignored: no speech engine", "");
+      return reset();
+    }
     if (!current.settings.enabled) throw new Error("Dictation is off in Settings > Dictation");
     if (!status.model.ready) return endWith({ phase: "no-model" });
     trpcMutate("dictation.warm", { projectId: target.projectId }).catch(() => {});
@@ -345,6 +273,14 @@ export async function startDictation(): Promise<void> {
   }
 }
 
+/** Listens for the end of the last word. A cancel meanwhile leaves `run` changed */
+async function tailQuiet(r: Run): Promise<void> {
+  for (let waited = 0; waited < TAIL_MAX_MS && run === r; waited += TAIL_TICK_MS) {
+    if (r.paused || !r.vad.heard || r.vad.silenceMs >= TAIL_QUIET_MS) return;
+    await new Promise((done) => setTimeout(done, TAIL_TICK_MS));
+  }
+}
+
 /** Stops listening, transcribes, and inserts where the focus was when it started */
 export async function stopDictation(by: DictationStopReason): Promise<void> {
   const r = run;
@@ -355,9 +291,11 @@ export async function stopDictation(by: DictationStopReason): Promise<void> {
     return;
   }
   const sessionId = r.sessionId;
-  const durationMs = recordedMs(store());
   // Transcribing from here: a second Enter or chord meanwhile is swallowed, one insert only
   store().set({ phase: "transcribing", autoInsertCountdown: null });
+  await tailQuiet(r);
+  if (run !== r) return;
+  const durationMs = recordedMs(store());
   // The last words are still in the worklet or in flight: they reach main before the stop does
   await r.capture?.drain();
   if (run !== r) return;
@@ -410,72 +348,6 @@ export function cancelDictation(source: DictationCancelSource): void {
   reset();
 }
 
-/** The start target if the focus never left it and it can still take text */
-function finalTarget(r: Run): DictationTarget {
-  const target = confirmTarget(r.target, snapshot().target);
-  if (target.kind === "field" && (!r.field?.isConnected || document.activeElement !== r.field)) {
-    return { kind: "clipboard", projectId: target.projectId, why: "The field lost the focus" };
-  }
-  return target;
-}
-
-async function copyInstead(text: string, title: string, body: string): Promise<void> {
-  await navigator.clipboard.writeText(text).catch(() => {});
-  toast().addToast({ type: "info", title, body });
-}
-
-/** Why the text must not be typed into the agent: it ended, or a dictation would answer its
- *  question. Null when it can take it */
-async function terminalRefusal(agentId: string): Promise<string | null> {
-  const agent = useAgentStore.getState().agents[agentId];
-  if (!agent || !takesDictation(agent)) return "The agent is not running";
-  return (await agentAsksQuestion(agentId)) ? "The agent is waiting on a question" : null;
-}
-
-export async function insertDictation(
-  text: string,
-  target: DictationTarget,
-  pressEnter: boolean,
-  field: HTMLElement | null,
-): Promise<void> {
-  if (target.kind === "terminal") {
-    const refusal = await terminalRefusal(target.agentId);
-    if (refusal) {
-      return copyInstead(text, "Dictation copied, not typed", `${refusal}: paste it yourself`);
-    }
-    if (pressEnter) submitToAgent(target.agentId, text, true);
-    else pasteToAgent(target.agentId, text, true);
-    return;
-  }
-  if (target.kind === "browser") {
-    const ok = await window.api.dictation
-      .insertInBrowser({ paneId: target.paneId, projectId: target.projectId, text })
-      .catch(() => false);
-    if (ok) return;
-    return copyInstead(
-      text,
-      "Dictation copied",
-      "The page changed, is outside the project's hosts, or no editable field has the focus",
-    );
-  }
-  if (target.kind === "editor") {
-    const root = paneRoot(target.paneId);
-    if (root && insertIntoEditorIn(root, text)) return;
-  }
-  if (target.kind === "field" && field) {
-    field.focus();
-    if (document.execCommand("insertText", false, text)) return;
-  }
-  const why = target.kind === "clipboard" ? target.why : undefined;
-  return copyInstead(
-    text,
-    "Dictation copied",
-    why
-      ? `${why}: paste it where you need it`
-      : "No focused pane could take it: paste it where you need it",
-  );
-}
-
 /** Main's focus relay. Leaving Exegol never cancels: the user may narrate another app and come
  *  back to insert. A held chord's release is lost out there, so the press stops being a hold:
  *  the recording goes on until the next chord press, Enter on the target, or the overlay */
@@ -507,7 +379,10 @@ export function chordDown(): void {
     void stopDictation("chord");
     return;
   }
-  if (phase === "transcribing") return;
+  if (phase === "transcribing") {
+    window.api.reportError?.("dictation", "start ignored: phase=transcribing", "");
+    return;
+  }
   pressedAt = Date.now();
   holdCandidate = true;
   void startDictation();

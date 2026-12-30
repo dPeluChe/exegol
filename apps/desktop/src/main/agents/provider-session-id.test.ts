@@ -6,6 +6,7 @@ vi.mock("./registry", () => ({
       ({
         codex: { capabilities: { resumeCommandPattern: "codex resume " } },
         opencode: { capabilities: { resumeCommandPattern: "opencode -s " } },
+        agy: { capabilities: { resumeCommandPattern: "agy --conversation" } },
       })[id],
   }),
 }));
@@ -22,6 +23,12 @@ describe("providerSessionId", () => {
   it("strips the provider's declared resume prefix", () => {
     expect(providerSessionId("codex", null, "codex resume 019f8b75")).toBe("019f8b75");
     expect(providerSessionId("opencode", null, "opencode -s ses_abc")).toBe("ses_abc");
+  });
+
+  it("reads agy's id printed with = or a space", () => {
+    expect(providerSessionId("agy", null, "agy --conversation=0f30bc6d")).toBe("0f30bc6d");
+    expect(providerSessionId("agy", null, "agy --conversation 0f30bc6d")).toBe("0f30bc6d");
+    expect(providerSessionId("agy", null, "agy --conversation-list")).toBeNull();
   });
 
   it("takes the first token when the command carries extra flags", () => {

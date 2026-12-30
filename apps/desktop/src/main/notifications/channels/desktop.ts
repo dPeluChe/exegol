@@ -1,16 +1,18 @@
-import type { NotificationEvent } from "@exegol/shared";
-import { DEFAULT_SETTINGS, muteChannelForEvent } from "@exegol/shared";
+import type { InterruptionLevel, NotificationEvent } from "@exegol/shared";
+import { DEFAULT_SETTINGS, interruptionAllows, muteChannelForEvent } from "@exegol/shared";
 import { Notification } from "electron";
 import type Database from "libsql";
 import { getAppSettings } from "../../db/queries/settings";
 import { logger } from "../../lib/logger";
 import type { NotificationChannel } from "../bus";
+import { showKept } from "../keep-shown";
 
 // ─── Settings cache (avoid a DB hit on every event) ──────────────────────
 
 interface CachedPrefs {
   enabled: boolean;
   mutedChannels: string[];
+  interruption: Record<string, InterruptionLevel>;
 }
 
 let dbRef: Database.Database | null = null;
@@ -39,6 +41,7 @@ function getPrefs(): CachedPrefs {
     mutedChannels: Array.isArray(settings.mutedNotificationChannels)
       ? settings.mutedNotificationChannels
       : [],
+    interruption: settings.projectInterruption,
   };
   cacheTimestamp = now;
   return cachedPrefs;
@@ -60,6 +63,8 @@ export const desktopChannel: NotificationChannel = {
       // T155.7: per-channel kill switch
       const muteChannel = muteChannelForEvent(event.type);
       if (muteChannel && prefs.mutedChannels.includes(muteChannel)) return;
+      const level = event.projectId ? prefs.interruption[event.projectId] : undefined;
+      if (level && !interruptionAllows(level, event.type)) return;
       // Suppress-empty pattern (openclaw `shouldSkipHeartbeatOnlyDelivery`):
       // never show a blank notification.
       if (!event.title?.trim() && !event.body?.trim()) return;
@@ -79,7 +84,7 @@ export const desktopChannel: NotificationChannel = {
         });
       });
 
-      notification.show();
+      showKept(notification);
     } catch (err) {
       logger.warn("[NotificationBus] desktop channel failed to deliver:", err);
     }

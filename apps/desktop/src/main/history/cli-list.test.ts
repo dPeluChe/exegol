@@ -3,13 +3,18 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 // node as a portable echo: Windows has no /bin/echo
-vi.mock("../agents/spawn-env", () => ({
-  findOnPath: (command: string) => (command === "echo" ? process.execPath : null),
-}));
+vi.mock("../agents/shell-path", async () => {
+  const { execFileAsync } = await import("../lib/exec-file");
+  return {
+    shellPathReady: () => Promise.resolve(),
+    findOnPath: (command: string) => (command === "echo" ? process.execPath : null),
+    execCli: execFileAsync,
+  };
+});
 const echo = (text: string) => ["-e", "console.log(process.argv.at(-1))", text];
 
 import { cliListing, eachCwd, forgetCliListing } from "./cli-list";
-import { hasLocalSession } from "./index";
+import { lastLocalSession } from "./index";
 import { StoreUnavailable } from "./types";
 
 const ids = z.array(z.object({ id: z.string() }));
@@ -51,13 +56,13 @@ describe("eachCwd", () => {
   });
 });
 
-describe("hasLocalSession", () => {
-  // null keeps "Continue last" offered with a caveat; false would hide it for nothing
-  it("is unknown (null) when the CLI's listing cannot run", async () => {
-    expect(await hasLocalSession("devin", dir)).toBeNull();
+describe("lastLocalSession", () => {
+  // undefined keeps "Continue last" offered with a caveat; false would hide it for nothing
+  it("is unknown when the CLI's listing cannot run", async () => {
+    expect(await lastLocalSession("devin", dir)).toBeUndefined();
   });
 
-  it("is unknown (null) for a CLI with no adapter", async () => {
-    expect(await hasLocalSession("amp", dir)).toBeNull();
+  it("is unknown for a CLI with no adapter", async () => {
+    expect(await lastLocalSession("amp", dir)).toBeUndefined();
   });
 });

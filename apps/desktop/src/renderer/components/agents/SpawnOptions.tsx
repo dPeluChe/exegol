@@ -163,7 +163,8 @@ export function SkillPicker({
   const [showSkills, setShowSkills] = useState(false);
   const { data: project } = useProject(projectId);
   const { data: skills = [] } = useSkills(projectId, project?.path ?? null);
-  const availableSkills = skills.filter((s) => s.available);
+  // Switched off in Prompts & Skills: the spawn would leave it out
+  const availableSkills = skills.filter((s) => s.available && s.enabled);
 
   if (availableSkills.length === 0) return null;
   return (
@@ -194,6 +195,13 @@ export function SkillPicker({
     </div>
   );
 }
+
+export const LABEL_CLASS = "text-[10px] uppercase tracking-wide text-text-muted";
+
+/** A small dropdown with its label, in a row of actions */
+export const PICKER_LABEL_CLASS = "flex min-w-0 items-center gap-1 text-[10px] text-text-muted";
+export const PICKER_CLASS =
+  "min-w-0 max-w-56 truncate rounded border border-border bg-bg-tertiary px-1.5 py-0.5 text-[11px] text-text-primary outline-none focus:border-accent/50 disabled:opacity-50";
 
 export const INPUT_CLASS =
   "w-full rounded-lg border border-border bg-bg-secondary px-2.5 py-1.5 text-[11px] text-text-primary outline-none placeholder:text-text-muted focus:border-accent/50";

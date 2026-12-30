@@ -1,10 +1,10 @@
 import { readdir, readFile, stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { z } from "zod";
 import { mapWithConcurrency } from "../../lib/concurrency";
+import { xdgDataDir } from "../../lib/xdg-data";
 import { cliListing, realpathOr } from "../cli-list";
-import { FILE_CONCURRENCY, mentionsAnyCwd } from "../pool";
+import { FILE_CONCURRENCY, isAnyCwd, mentionsAnyCwd } from "../pool";
 import {
   type LocalHistoryProvider,
   type LocalSession,
@@ -110,7 +110,7 @@ export const opencodeHistory: LocalHistoryProvider = {
 };
 
 async function listFromStore(cwds: string[], since: number): Promise<LocalSession[]> {
-  const root = join(homedir(), ".local", "share", "opencode", "storage", "session");
+  const root = join(xdgDataDir(), "opencode", "storage", "session");
 
   let projectDirs: string[];
   try {
@@ -148,7 +148,7 @@ async function readSession(
     if (!mentionsAnyCwd(raw, cwds)) return null;
 
     const parsed = JSON.parse(raw) as OpencodeSession;
-    if (!parsed.directory || !cwds.includes(parsed.directory)) return null;
+    if (!isAnyCwd(parsed.directory, cwds)) return null;
 
     // `time` is in milliseconds; mtime covers stores that omit it.
     const updated = parsed.time?.updated
@@ -158,13 +158,7 @@ async function readSession(
 
     return {
       provider: "opencode",
-      sessionId:
-        parsed.id ??
-        path
-          .split("/")
-          .pop()
-          ?.replace(/\.json$/, "") ??
-        path,
+      sessionId: parsed.id ?? basename(path).replace(/\.json$/, ""),
       title: normalizeTitle(parsed.title),
       cwd: parsed.directory,
       branch: null,

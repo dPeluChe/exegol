@@ -4,6 +4,8 @@ import type {
   StorageCategory,
   StorageReport,
   StorageRoot,
+  VoiceModelListItem,
+  WorktreeCleanupRow,
 } from "@exegol/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { trpcInvoke, trpcMutate } from "../lib/trpc-client";
@@ -11,6 +13,7 @@ import { toastError } from "../stores/toasts";
 import { useMountEffect } from "./use-mount-effect";
 
 const MODELS_KEY = ["models", "list"];
+const VOICES_KEY = ["models", "voices"];
 const STORAGE_KEY = ["storage", "report"];
 
 /** The catalog with each model's status, kept live by `models:progress` while mounted */
@@ -29,6 +32,22 @@ export function useModels() {
   return useQuery({
     queryKey: MODELS_KEY,
     queryFn: () => trpcInvoke<ModelListItem[]>("models.list"),
+  });
+}
+
+/** Text-to-speech models, kept live by `models:progress` while mounted */
+export function useVoiceModels() {
+  const queryClient = useQueryClient();
+  useMountEffect(() =>
+    window.api?.onModelProgress?.((event) => {
+      queryClient.setQueryData<VoiceModelListItem[]>(VOICES_KEY, (list) =>
+        list?.map((m) => (m.id === event.id ? { ...m, status: event.status } : m)),
+      );
+    }),
+  );
+  return useQuery({
+    queryKey: VOICES_KEY,
+    queryFn: () => trpcInvoke<VoiceModelListItem[]>("models.voices"),
   });
 }
 
@@ -58,6 +77,7 @@ export function useModelAction() {
     onSuccess: (_data, { action }) => {
       if (action !== "download" && action !== "cancel") {
         void queryClient.invalidateQueries({ queryKey: MODELS_KEY });
+        void queryClient.invalidateQueries({ queryKey: VOICES_KEY });
       }
       if (action === "delete") void queryClient.invalidateQueries({ queryKey: STORAGE_KEY });
     },
@@ -107,5 +127,28 @@ export function useWorktreeSizes() {
     queryKey: ["storage", "worktreeSizes"],
     queryFn: () => trpcInvoke<Record<string, number | null>>("storage.worktreeSizes"),
     staleTime: 30_000,
+  });
+}
+
+/** Closed sessions' worktrees with size and verdict; du and git per row, so only on demand */
+export function useWorktreeCleanup(enabled: boolean) {
+  return useQuery({
+    queryKey: ["storage", "worktreeCleanup"],
+    queryFn: () => trpcInvoke<WorktreeCleanupRow[]>("storage.worktreeCleanup"),
+    enabled,
+    staleTime: 0,
+  });
+}
+
+export function useCleanWorktrees() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) =>
+      trpcMutate<{ removed: number; kept: number }>("storage.cleanWorktrees", { ids }),
+    onError: toastError("Could not clean the worktrees"),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["storage"] });
+      void queryClient.invalidateQueries({ queryKey: ["allWorktrees"] });
+    },
   });
 }

@@ -20,6 +20,10 @@ export type Project = {
   ide?: string | null;
   /** browser_eval allowed for its agents (off by default) */
   browserEval?: boolean;
+  /** Local files copied into its new agent worktrees (gitignore patterns); null = the default */
+  worktreeCopy?: string[] | null;
+  /** Its Claude Code sessions load only Exegol and these of the person's MCP servers; null = all */
+  mcpServers?: string[] | null;
 };
 
 export type ProjectCreate = Omit<
@@ -37,6 +41,9 @@ export type LauncherFolder = {
   git: boolean;
   kinds: FolderKind[];
   scripts: { name: string; command: string; source: string; framework?: string }[];
+  /** Commands the folder's own Exegol files define that the person has not reviewed: its
+   *  hooks do not run and its actions are left out until then */
+  unreviewed?: number;
 };
 
 /** Everything the launcher shows for a project, from one detection module */
@@ -58,3 +65,11 @@ export type FolderInspection =
   | { kind: "noGit" }
   | { kind: "subfolder"; toplevel: string }
   | { kind: "repo" };
+
+/** What a project folder holds: a git repo at its root, repos inside (a workspace) or none */
+export interface ProjectShape {
+  kind: "repo" | "workspace" | "folder";
+  repoCount: number;
+  /** Folders of the inner repos, relative to the project, first 40 */
+  repos: string[];
+}

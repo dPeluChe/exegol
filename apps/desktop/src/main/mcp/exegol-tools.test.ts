@@ -1,18 +1,13 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "libsql";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "../db/migrations";
-import { ensureProjectBrief } from "../knowledge/brief";
-import { refreshDigest } from "../knowledge/staleness";
+import { isCommanderTool } from "./commander-tool-defs";
 import type { ExegolToolContext } from "./exegol-protocol";
-import {
-  callExegolTool,
-  EXEGOL_TOOL_DEFS,
-  ExegolToolError,
-  getToolDefsForAccessMode,
-} from "./exegol-tools";
+import { EXEGOL_TOOL_DEFS, getToolDefsForAccessMode } from "./exegol-tool-defs";
+import { callExegolTool, ExegolToolError } from "./exegol-tools";
 
 function makeContext(overrides: Partial<ExegolToolContext> = {}): ExegolToolContext {
   return { agentId: "agent-1", accessMode: "write", projectId: "proj-1", ...overrides };
@@ -40,108 +35,88 @@ describe("exegol-tools", () => {
   });
 
   describe("getToolDefsForAccessMode", () => {
-    it("returns all tools for write access", () => {
-      expect(getToolDefsForAccessMode("write")).toEqual(EXEGOL_TOOL_DEFS);
+    it("returns all tools but the Commander's for write access", () => {
+      expect(getToolDefsForAccessMode("write")).toEqual(
+        EXEGOL_TOOL_DEFS.filter((t) => !isCommanderTool(t.name)),
+      );
     });
 
-    it("hides memory_save for read/plan access", () => {
+    it("loads only agent_send up front in Claude Code: every session carries what is marked", () => {
+      expect(EXEGOL_TOOL_DEFS.filter((t) => t._meta).map((t) => t.name)).toEqual(["agent_send"]);
+    });
+
+    it("hides the browser's write tools for read/plan access, keeps notes and inbox", () => {
       const readTools = getToolDefsForAccessMode("read").map((t) => t.name);
-      expect(readTools).toContain("memory_search");
-      expect(readTools).toContain("knowledge_get");
-      expect(readTools).not.toContain("memory_save");
+      expect(readTools).toContain("note_write");
+      expect(readTools).toContain("inbox_post");
+      expect(readTools).not.toContain("browser_click");
 
       const planTools = getToolDefsForAccessMode("plan").map((t) => t.name);
-      expect(planTools).not.toContain("memory_save");
+      expect(planTools).not.toContain("browser_click");
     });
   });
 
   describe("callExegolTool", () => {
+    it("names what a call is missing when none of its arguments arrived", async () => {
+      for (const empty of [{}, undefined, "", [], { arguments: {} }, { server_name: "exegol" }]) {
+        await expect(callExegolTool(db, "agent_send", empty, makeContext())).rejects.toThrow(
+          /agent_send received none of the arguments it needs: target, message\..*connection works/,
+        );
+      }
+      await expect(callExegolTool(db, "agent_send", "{target", makeContext())).rejects.toThrow(
+        /not a JSON object/,
+      );
+    });
+
+    it("reads arguments sent as JSON text or one level too deep", async () => {
+      const sent = { target: "nobody-here", message: "hi" };
+      for (const given of [JSON.stringify(sent), { arguments: sent }]) {
+        await expect(callExegolTool(db, "agent_send", given, makeContext())).rejects.toThrow(
+          /nobody-here/,
+        );
+      }
+    });
+
     it("rejects unknown tools", async () => {
       await expect(callExegolTool(db, "not_a_tool", {}, makeContext())).rejects.toThrow(
         ExegolToolError,
       );
     });
 
-    it("memory_save creates a fact attributed to the calling agent", async () => {
-      const result = (await callExegolTool(
-        db,
-        "memory_save",
-        { fact: "Uses pnpm for package management", category: "convention" },
-        makeContext(),
-      )) as { id: string };
-
-      expect(result.id).toBeTruthy();
-      const row = db
-        .prepare("SELECT source_agent_id FROM memories WHERE id = ?")
-        .get(result.id) as {
-        source_agent_id: string;
-      };
-      expect(row.source_agent_id).toBe("agent-1");
-    });
-
-    it("memory_save rejects read-mode agents", async () => {
-      await expect(
-        callExegolTool(
-          db,
-          "memory_save",
-          { fact: "Should not be saved", category: "convention" },
-          makeContext({ accessMode: "read" }),
-        ),
-      ).rejects.toThrow(/write access/);
-    });
-
-    it("memory_search finds a previously saved fact", async () => {
-      await callExegolTool(
-        db,
-        "memory_save",
-        { fact: "Prefer bun over npm for this repo", category: "preference" },
-        makeContext(),
+    it("agents_list shows who can read messages, in your project unless asked", async () => {
+      db.prepare(
+        "INSERT INTO projects (id, name, path) VALUES ('proj-2', 'Other', '/tmp/o')",
+      ).run();
+      const insert = db.prepare(
+        "INSERT INTO agents (id, project_id, cli_type, status, task_description) VALUES (?, ?, ?, 'running', 't')",
       );
+      insert.run("mate", "proj-1", "codex");
+      insert.run("term", "proj-1", "shell");
+      insert.run("far", "proj-2", "claude-code");
+      db.prepare("UPDATE agents SET status = 'running' WHERE id = 'agent-1'").run();
+      const ids = (r: unknown) => (r as { agents: { id: string }[] }).agents.map((a) => a.id);
 
-      const result = (await callExegolTool(
-        db,
-        "memory_search",
-        { query: "bun" },
-        makeContext({ accessMode: "read" }),
-      )) as { facts: Array<{ content: string }> };
+      const own = await callExegolTool(db, "agents_list", {}, makeContext());
+      expect(ids(own)).toEqual(["mate"]);
+      expect(own).toMatchObject({ self: { id: "agent-1" }, inOtherProjects: 1 });
 
-      expect(result.facts.some((f) => f.content.includes("bun"))).toBe(true);
+      const all = await callExegolTool(db, "agents_list", { all_projects: true }, makeContext());
+      expect(ids(all).sort()).toEqual(["far", "mate"]);
+
+      const one = await callExegolTool(db, "agents_list", { project: "other" }, makeContext());
+      expect(ids(one)).toEqual(["far"]);
+      await expect(
+        callExegolTool(db, "agents_list", { project: "Nope" }, makeContext()),
+      ).rejects.toThrow("With live agents:");
     });
 
-    it("knowledge_get is read-only: uninitialized project returns nulls, writes nothing", async () => {
-      const result = (await callExegolTool(
-        db,
-        "knowledge_get",
-        {},
-        makeContext({ accessMode: "read" }),
-      )) as { brief: string | null; digest: string | null };
-      expect(result.brief).toBeNull();
-      expect(result.digest).toBeNull();
-      // The read must not have created the knowledge dir in the repo.
-      expect(existsSync(join(projectPath, ".exegol", "knowledge"))).toBe(false);
-    });
-
-    it("knowledge_get returns the brief and digest once initialized", async () => {
-      ensureProjectBrief(projectPath);
-      refreshDigest(projectPath);
-      const result = (await callExegolTool(db, "knowledge_get", {}, makeContext())) as {
-        brief: string;
-        digest: string;
-      };
-      expect(result.brief).toContain("What it does");
-      expect(result.digest).toContain("Codebase Digest");
-    });
-
-    it("knowledge_get respects the section filter", async () => {
-      ensureProjectBrief(projectPath);
-      const result = (await callExegolTool(
-        db,
-        "knowledge_get",
-        { section: "brief" },
-        makeContext({ accessMode: "read" }),
-      )) as { brief?: string; digest?: string };
-      expect(result.brief).toBeTruthy();
-      expect(result.digest).toBeUndefined();
+    it("agent_link refuses a plain terminal", async () => {
+      db.prepare(
+        "INSERT INTO agents (id, project_id, cli_type, status, task_description) VALUES ('term', 'proj-1', 'shell', 'running', 't')",
+      ).run();
+      await expect(
+        callExegolTool(db, "agent_link", { target: "term" }, makeContext()),
+      ).rejects.toThrow("plain terminal");
     });
   });
 

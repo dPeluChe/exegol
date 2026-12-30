@@ -107,6 +107,14 @@ describe("resolveShimToken", () => {
       EXEGOL_MCP_TOKEN_FILE: "legacy",
     };
     expect(resolveShimToken(all, repo, tokens)).toBe("session");
+    // Gemini drops names with TOKEN in them: the alias still names the session's own
+    expect(
+      resolveShimToken(
+        { ...all, EXEGOL_MCP_TOKEN: undefined, EXEGOL_MCP_SESSION: "alias" },
+        repo,
+        tokens,
+      ),
+    ).toBe("alias");
     expect(resolveShimToken({ ...all, EXEGOL_MCP_TOKEN: undefined }, repo, tokens)).toBe(
       "dir-token",
     );

@@ -2,12 +2,14 @@
 
 mod git;
 mod location;
+mod proc_memory;
 mod processing;
 mod search;
 mod tasks;
 
 pub use git::*;
 pub use location::*;
+pub use proc_memory::*;
 pub use processing::*;
 pub use search::*;
 pub use tasks::*;

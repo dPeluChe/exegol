@@ -1,5 +1,6 @@
 import { exec } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -15,12 +16,16 @@ import { safeStorage } from "electron";
 import type Database from "libsql";
 import { cliSetupFor } from "../agents/cli-catalog";
 import { getProviderRegistry } from "../agents/registry";
-import { _getFullPath, coreRust } from "../agents/spawn-env";
+import { _getFullPath, commandOnPath, shellPathReady } from "../agents/shell-path";
+import { coreRust } from "../agents/spawn-env";
+import { isWaylandSession } from "../bootstrap/global-hotkey";
 import { getAppSettings } from "../db/queries/settings";
 import { checkOllamaStatus } from "../indexer/ollama-client";
+import { EXEGOL_HOME } from "../lib/data-dir";
 import { isNamedPipe } from "../lib/ipc-endpoint";
 import { MCP_SOCK_PATH } from "../mcp/exegol-protocol";
 import { getApiKey } from "../security/keystore";
+import { claudeRetentionCheck } from "./claude-retention";
 import { cliInstalls } from "./cli-versions";
 
 const execAsync = promisify(exec);
@@ -38,12 +43,7 @@ export type { DoctorCategory, DoctorCheck, DoctorReport, DoctorStatus } from "@e
 
 // ─── Individual checks ──────────────────────────────────────────────────────
 
-function checkCommandAvailable(command: string): Promise<boolean> {
-  const cmd = process.platform === "win32" ? `where "${command}"` : `which "${command}"`;
-  return new Promise((resolve) =>
-    exec(cmd, { env: shellEnv(), timeout: 3_000 }, (err) => resolve(!err)),
-  );
-}
+const checkCommandAvailable = async (command: string): Promise<boolean> => commandOnPath(command);
 
 async function checkGitVersion(): Promise<string | null> {
   try {
@@ -55,7 +55,7 @@ async function checkGitVersion(): Promise<string | null> {
 }
 
 function checkPtySidecar(): DoctorCheck {
-  const pidFilePath = join(homedir(), ".exegol", "pty-sidecar.pid");
+  const pidFilePath = join(EXEGOL_HOME, "pty-sidecar.pid");
   try {
     if (!existsSync(pidFilePath)) {
       return {
@@ -106,7 +106,9 @@ function checkMcpSocket(): Promise<DoctorCheck> {
       resolve({ id: "exegol-mcp", label: "Exegol MCP server", status, detail, category: "system" });
     };
     sock.setTimeout(500);
-    sock.on("connect", () => done("ok", "Listening — agents can reach memory/knowledge tools"));
+    sock.on("connect", () =>
+      done("ok", "Listening — agents can reach the inbox, notes and browser tools"),
+    );
     sock.on("timeout", () => done("warn", "Socket file present but not answering"));
     sock.on("error", () =>
       pipe
@@ -159,7 +161,7 @@ async function runCliDetection(): Promise<DoctorCheck[]> {
 
 /** Worktrees on disk whose agent is gone/terminal and untouched for N days. */
 function checkStaleWorktrees(db: Database.Database): DoctorCheck {
-  const root = join(homedir(), ".exegol", "worktrees");
+  const root = join(EXEGOL_HOME, "worktrees");
   const STALE_DAYS = 7;
   try {
     if (!existsSync(root)) {
@@ -219,12 +221,13 @@ function checkStaleWorktrees(db: Database.Database): DoctorCheck {
 // ─── Main entry ─────────────────────────────────────────────────────────────
 
 export async function runDoctorChecks(db: Database.Database): Promise<DoctorReport> {
+  const ready = shellPathReady();
   const s = getAppSettings(db);
   const ollamaConfig = { url: s.ollamaUrl, model: s.ollamaModel };
   const [cliChecks, gitVersion, ghAvailable, ollama, mcpCheck] = await Promise.all([
-    runCliDetection(),
-    checkGitVersion(),
-    checkCommandAvailable("gh"),
+    ready.then(runCliDetection),
+    ready.then(checkGitVersion),
+    ready.then(() => checkCommandAvailable("gh")),
     checkOllamaStatus(ollamaConfig),
     checkMcpSocket(),
   ]);
@@ -267,9 +270,9 @@ export async function runDoctorChecks(db: Database.Database): Promise<DoctorRepo
     status: ollama.available ? (ollama.modelInstalled ? "ok" : "warn") : "warn",
     detail: ollama.available
       ? ollama.modelInstalled
-        ? `Reachable at ${ollamaConfig.url} — model '${ollamaConfig.model}' ready, hybrid memory search enabled`
+        ? `Reachable at ${ollamaConfig.url} — model '${ollamaConfig.model}' ready`
         : `Reachable, but model '${ollamaConfig.model}' is missing — run: ollama pull ${ollamaConfig.model}`
-      : "Not running — memory search falls back to keyword-only",
+      : "Not running (optional: nothing in Exegol needs it today, see T226)",
     actionUrl: ollama.available ? undefined : "https://ollama.com",
     category: "system",
   });
@@ -291,6 +294,27 @@ export async function runDoctorChecks(db: Database.Database): Promise<DoctorRepo
         : "OS keychain encryption UNAVAILABLE — API keys are stored in plaintext in the local database",
     category: "config",
   });
+
+  if (process.platform === "win32") {
+    checks.push({
+      id: "windows-limits",
+      label: "Windows limits",
+      status: "warn",
+      detail:
+        "Not available yet: the browser port chips and dev server list, a terminal's child programs in idle auto-suspend, and per-session CPU",
+      category: "system",
+    });
+  }
+  if (process.platform === "linux" && isWaylandSession(process.env)) {
+    checks.push({
+      id: "wayland-limits",
+      label: "Wayland session",
+      status: "warn",
+      detail:
+        "Floating panes may not stay on top, and the global hotkey depends on your desktop's GlobalShortcuts portal, which can refuse it",
+      category: "system",
+    });
+  }
 
   // Minimal Linux installs lack these: lsof reads ports and dev servers, playerctl pauses media
   if (process.platform === "linux") {
@@ -320,6 +344,11 @@ export async function runDoctorChecks(db: Database.Database): Promise<DoctorRepo
   }
 
   checks.push(checkStaleWorktrees(db));
+
+  if (commandOnPath("claude")) {
+    const settings = join(homedir(), ".claude", "settings.json");
+    checks.push(claudeRetentionCheck(await readFile(settings, "utf8").catch(() => null)));
+  }
 
   const anthropicKey = getApiKey(db, "anthropic") ?? process.env.ANTHROPIC_API_KEY;
   const openaiKey = getApiKey(db, "openai") ?? process.env.OPENAI_API_KEY;

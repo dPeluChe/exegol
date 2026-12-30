@@ -15,6 +15,10 @@ interface AgentStatusEvent {
   turnEnded?: number;
   /** T123: true when the agent is waiting on the user (drives T141 attention inbox). */
   needsAttention?: boolean;
+  /** At its prompt without having finished a turn: no question to answer */
+  idleOnly?: boolean;
+  /** From the CLI's own signal (hook or terminal report): it says itself when it asks */
+  reported?: boolean;
   /** A terminal's session became an agent: its new name, and that it runs over a shell */
   alias?: string | null;
   launchedInShell?: boolean;
@@ -62,7 +66,7 @@ interface Window {
       setVisible: (id: string, visible: boolean, viewId: string, fresh?: boolean) => Promise<void>;
       redraw: (id: string) => void;
       clear: (id: string) => void;
-      gpuRepainted?: (views: number) => void;
+      gpuRepainted?: (report: import("@exegol/shared").GpuRepaintReport) => void;
       gpuStats?: (stats: { views: number; webgl: number; capped: boolean }) => void;
       getSize: (id: string) => Promise<{ cols: number; rows: number } | null>;
       onResized: (id: string, callback: (cols: number, rows: number) => void) => () => void;
@@ -82,7 +86,8 @@ interface Window {
           | "reload"
           | "focus-location"
           | "open-dashboard"
-          | "report-bug",
+          | "report-bug"
+          | "restart-terminals",
       ) => void,
     ) => () => void;
     onPaneSwitcherKey: (
@@ -104,15 +109,84 @@ interface Window {
     onPrWatch: (
       callback: (event: { agentId: string; projectId: string; reason?: string }) => void,
     ) => () => void;
+    /** What a turn is doing, from the hook's tool name; never its input */
+    onAgentActivity: (
+      callback: (event: {
+        agentId: string;
+        activity: import("@exegol/shared").DeskActivity | null;
+      }) => void,
+    ) => () => void;
+    onMessageHeld: (callback: (event: { agentId: string; reason: string }) => void) => () => void;
+    onAgentRenamed: (
+      callback: (event: { agentId: string; cliName: string; alias: string | null }) => void,
+    ) => () => void;
+    onChatUpdated: (callback: (event: { agentId: string }) => void) => () => void;
+    onInboxChanged: (callback: () => void) => () => void;
+    onNotesChanged: (callback: () => void) => () => void;
+    onViewsChanged: (
+      callback: (event: {
+        projectId: string;
+        run: number;
+        view?: import("@exegol/shared").ViewEntry;
+        state?: import("@exegol/shared").ViewsState;
+      }) => void,
+    ) => () => void;
+    onProjectsChanged: (callback: () => void) => () => void;
+    onRepoCommandsReview: (callback: (event: { folder: string }) => void) => () => void;
+    onCommanderAlert: (
+      callback: (event: { message: string; sound: boolean }) => void,
+    ) => () => void;
+    onCommanderOpen: (callback: () => void) => () => void;
+    onGenUiNeedsYou: (
+      callback: (event: {
+        agentId: string;
+        projectId: string;
+        paneId: string;
+        open: boolean;
+      }) => void,
+    ) => () => void;
+    onGenUiFocusSession: (
+      callback: (event: { agentId: string; projectId: string }) => void,
+    ) => () => void;
+    genUi: {
+      get: () => Promise<import("@exegol/shared").GenUiView[]>;
+      waiting: () => Promise<string[]>;
+      answer: (
+        id: string,
+        answer: import("@exegol/shared").GenUiAnswer,
+      ) => Promise<{ ok?: true; error?: string }>;
+      focusSession: (id: string) => void;
+      fit: (height: number) => void;
+      onChanged: (callback: () => void) => () => void;
+    };
+    onCommanderUnread: (
+      callback: (event: import("@exegol/shared").CommanderUnread) => void,
+    ) => () => void;
+    onCommanderRestart: (callback: (event: { agentId: string }) => void) => () => void;
+    onCliIdleRestart: (callback: (event: { agentId: string }) => void) => () => void;
+    onStuckTurn: (
+      callback: (event: { agentId: string; projectId: string; reason: string }) => void,
+    ) => () => void;
+    onResourceAlert: (
+      callback: (event: { agentId: string; projectId: string; reason: string }) => void,
+    ) => () => void;
     onCliSelfUpdated: (
       callback: (event: import("./stores/cli-self-updates").CliSelfUpdate) => void,
     ) => () => void;
     onIdleSuspended: (
       callback: (event: import("./hooks/use-idle-suspend").IdleSuspendEvent) => void,
     ) => () => void;
+    onWorktreesHeavy: (
+      callback: (event: import("@exegol/shared").WorktreesHeavyEvent) => void,
+    ) => () => void;
     onSessionsLost: (callback: () => void) => () => void;
     onResumeMissed: (
-      callback: (event: { agentId: string; projectId: string; cliType: string }) => void,
+      callback: (event: {
+        agentId: string;
+        projectId: string;
+        cliType: string;
+        byId: boolean;
+      }) => void,
     ) => () => void;
     /** Exegol gained or lost the focus (another app took it; not a webview or our own windows) */
     onWindowFocus: (callback: (focused: boolean) => void) => () => void;
@@ -163,9 +237,19 @@ interface Window {
     onSidecarHealth: (
       callback: (event: import("@exegol/shared").SidecarHealth) => void,
     ) => () => void;
+    onUsageUpdated: (callback: () => void) => () => void;
     onModelProgress: (
       callback: (event: import("@exegol/shared").ModelProgressEvent) => void,
     ) => () => void;
+    speech: {
+      speak: (
+        input: import("@exegol/shared").SpeakRequest,
+      ) => Promise<import("@exegol/shared").SpeakResult>;
+      stop: (id?: string) => Promise<void>;
+      reading: (on: boolean) => Promise<void>;
+      onAudio: (callback: (event: import("@exegol/shared").SpeechAudioEvent) => void) => () => void;
+      onEnd: (callback: (event: import("@exegol/shared").SpeechEndEvent) => void) => () => void;
+    };
     /** T200.4: an agent's follow-up queue changed */
     onFollowUps: (
       callback: (event: import("@exegol/shared").FollowUpsChangedEvent) => void,
@@ -174,7 +258,11 @@ interface Window {
     /** Toggle the app's own DevTools (TitleBar button) */
     toggleDevTools?: () => void;
     reportError?: (source: string, message: string, stack: string) => void;
+    perfReport: (report: import("@exegol/shared").PerfReport | "start" | "stop") => void;
     onDeepLinkOpenPath?: (callback: (data: { path: string }) => void) => () => void;
+    onDeepLinkCapture?: (
+      callback: (data: import("@exegol/shared").CaptureLink) => void,
+    ) => () => void;
     updater: {
       check: () => Promise<void>;
       install: () => Promise<void>;
@@ -205,9 +293,16 @@ interface Window {
           projectId: string;
           agentId: string;
           url: string;
+          fresh?: boolean;
         }) => void,
       ) => () => void;
-      openResult: (result: { requestId: string; paneId?: string; error?: string }) => Promise<void>;
+      openResult: (result: {
+        requestId: string;
+        paneId?: string;
+        reused?: boolean;
+        error?: string;
+      }) => Promise<void>;
+      onCloseRequest: (callback: (paneId: string) => void) => () => void;
       onPageDialog: (
         callback: (dialog: {
           id: string;
@@ -241,7 +336,7 @@ interface Window {
     floating: {
       open: (config: {
         paneId: string;
-        type: "terminal" | "browser";
+        type: "terminal" | "browser" | "chat";
         title: string;
         agentId?: string;
         url?: string;

@@ -4,7 +4,8 @@ import {
   forgetTerminalViewers,
   forgetViewer,
   hasVisibleViewer,
-  noteOutputDropped,
+  outputTargets,
+  revealNeedsRepaint,
   setTerminalViewerVisible,
 } from "./pty-visibility";
 
@@ -39,6 +40,28 @@ describe("terminal visibility gate", () => {
     expect(hasVisibleViewer("a")).toBe(false);
   });
 
+  it("sends to each window showing the agent once; every window when nobody reported", () => {
+    expect(outputTargets("a")).toBeNull();
+    setTerminalViewerVisible("a", PANE, true, "pane");
+    setTerminalViewerVisible("a", PANE, true, "mirror");
+    setTerminalViewerVisible("a", FLOATING, true, "view");
+    expect([...(outputTargets("a") ?? [])].sort()).toEqual([PANE, FLOATING]);
+    setTerminalViewerVisible("a", PANE, false, "pane");
+    setTerminalViewerVisible("a", PANE, false, "mirror");
+    setTerminalViewerVisible("a", FLOATING, false, "view");
+    expect(outputTargets("a")).toEqual([]);
+  });
+
+  it("repaints only the window that missed output, once per gap", () => {
+    // A floating view stays on screen while the Dashboard mirror in the main window is hidden
+    setTerminalViewerVisible("a", PANE, false, "mirror");
+    setTerminalViewerVisible("a", FLOATING, true, "view");
+    expect(outputTargets("a")).toEqual([FLOATING]);
+    expect(consumeMissedOutput("a", FLOATING)).toBe(false);
+    expect(consumeMissedOutput("a", PANE)).toBe(true);
+    expect(consumeMissedOutput("a", PANE)).toBe(false);
+  });
+
   it("tracks two views in the same window separately (pane + Overview mirror)", () => {
     setTerminalViewerVisible("a", PANE, true, "pane");
     setTerminalViewerVisible("a", PANE, true, "mirror");
@@ -66,17 +89,19 @@ describe("terminal visibility gate", () => {
     expect(hasVisibleViewer("b")).toBe(false);
   });
 
-  it("reports missed output exactly once, so a repaint happens per gap", () => {
-    noteOutputDropped("a");
-    expect(consumeMissedOutput("a")).toBe(true);
-    expect(consumeMissedOutput("a")).toBe(false);
+  it("leaves the window's mark to the hidden view when a fresh one mounts first", () => {
+    setTerminalViewerVisible("a", PANE, false, "mirror");
+    outputTargets("a");
+    setTerminalViewerVisible("a", PANE, true, "new");
+    expect(revealNeedsRepaint("a", PANE, true, true)).toBe(false);
+    expect(revealNeedsRepaint("a", PANE, true, undefined)).toBe(true);
   });
 
   it("forgets an agent entirely, so a closed pane leaves no phantom hidden view", () => {
     setTerminalViewerVisible("a", PANE, false, "view");
-    noteOutputDropped("a");
+    outputTargets("a");
     forgetTerminalViewers("a");
     expect(hasVisibleViewer("a")).toBe(true);
-    expect(consumeMissedOutput("a")).toBe(false);
+    expect(consumeMissedOutput("a", PANE)).toBe(false);
   });
 });

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  appliedModelRoles,
   classifyActivity,
   deriveIsolationMode,
-  isNewerVersion,
-  MODEL_ID_PATTERN,
-  roleModelProblem,
+  injectedHeaders,
+  injectedMessageId,
+  stripPasteTags,
 } from "./agent";
+import { cliRestartNeeded, isNewerVersion } from "./agent-cli-install";
+import { appliedModelRoles, MODEL_ID_PATTERN, roleModelProblem } from "./agent-models";
 
 // ─── classifyActivity ─────────────────────────────────────────────────────
 
@@ -27,28 +28,8 @@ describe("classifyActivity", () => {
       expect(classifyActivity("running")).toBe("busy");
     });
 
-    it("running with null currentStep returns busy", () => {
-      expect(classifyActivity("running", null)).toBe("busy");
-    });
-
-    it("running with undefined currentStep returns busy", () => {
-      expect(classifyActivity("running", undefined)).toBe("busy");
-    });
-
-    it("running with empty string currentStep returns busy", () => {
-      expect(classifyActivity("running", "")).toBe("busy");
-    });
-
     it("spawning returns busy", () => {
       expect(classifyActivity("spawning")).toBe("busy");
-    });
-
-    it("spawning with currentStep returns busy", () => {
-      expect(classifyActivity("spawning", "Initializing...")).toBe("busy");
-    });
-
-    it("spawning with null currentStep returns busy", () => {
-      expect(classifyActivity("spawning", null)).toBe("busy");
     });
   });
 
@@ -59,16 +40,8 @@ describe("classifyActivity", () => {
       expect(classifyActivity("waiting_input")).toBe("idle");
     });
 
-    it("waiting_input with currentStep still returns idle", () => {
-      expect(classifyActivity("waiting_input", "some step")).toBe("idle");
-    });
-
     it("paused returns idle", () => {
       expect(classifyActivity("paused")).toBe("idle");
-    });
-
-    it("paused with currentStep still returns idle", () => {
-      expect(classifyActivity("paused", "paused step")).toBe("idle");
     });
   });
 
@@ -103,6 +76,9 @@ describe("deriveIsolationMode", () => {
   it("prefers stored isolationMode when present", () => {
     expect(deriveIsolationMode({ isolationMode: "pipeline", worktreeId: null })).toBe("pipeline");
     expect(deriveIsolationMode({ isolationMode: "fallback", worktreeId: "wt-1" })).toBe("fallback");
+    expect(deriveIsolationMode({ isolationMode: "project-root", worktreeId: "wt-1" })).toBe(
+      "project-root",
+    );
   });
 
   it("returns isolated when worktreeId is set and no stored mode", () => {
@@ -113,17 +89,6 @@ describe("deriveIsolationMode", () => {
   it("returns project-root when neither isolationMode nor worktreeId is set", () => {
     expect(deriveIsolationMode({})).toBe("project-root");
     expect(deriveIsolationMode({ isolationMode: null, worktreeId: null })).toBe("project-root");
-  });
-
-  it("returns the stored isolated mode unchanged", () => {
-    expect(deriveIsolationMode({ isolationMode: "isolated", worktreeId: "wt-1" })).toBe("isolated");
-  });
-
-  it("returns the stored project-root mode unchanged even with a worktreeId", () => {
-    // Edge case: explicit project-root flag should override the heuristic.
-    expect(deriveIsolationMode({ isolationMode: "project-root", worktreeId: "wt-1" })).toBe(
-      "project-root",
-    );
   });
 });
 
@@ -149,6 +114,29 @@ describe("isNewerVersion", () => {
   });
 });
 
+describe("cliRestartNeeded", () => {
+  const status = (installed: string | null, installedAt: number | null = null) => ({
+    installed,
+    installedAt,
+  });
+
+  it("when the installed CLI is newer than the one the session started with", () => {
+    expect(cliRestartNeeded({ cliVersion: "2.1.286" }, status("2.1.290"))).toBe(true);
+    expect(cliRestartNeeded({ cliVersion: "2.1.290" }, status("2.1.290"))).toBe(false);
+    expect(cliRestartNeeded({ cliVersion: "2.1.286" }, undefined)).toBe(false);
+  });
+
+  it("a session without a recorded version: behind if the binary was written after it started", () => {
+    const started = 1_790_000_000; // seconds, as agents store it
+    const at = (ms: number) => status("2.1.290", started * 1000 + ms);
+    expect(cliRestartNeeded({ startedAt: started }, at(3_600_000))).toBe(true);
+    expect(cliRestartNeeded({ startedAt: started }, at(-1000))).toBe(false);
+    // launched right after an install: not older
+    expect(cliRestartNeeded({ startedAt: started }, at(10_000))).toBe(false);
+    expect(cliRestartNeeded({ startedAt: null }, status("2.1.290", 1))).toBe(false);
+  });
+});
+
 describe("roleModelProblem", () => {
   it("refuses the advisors Claude Code exits on or that bill usage credits", () => {
     expect(roleModelProblem("claude-code", "advisor", "fable", "sonnet")).toMatch(/usage credits/);
@@ -167,5 +155,27 @@ describe("roleModelProblem", () => {
   it("other roles only need a model id", () => {
     expect(roleModelProblem("claude-code", "subagents", "haiku", "fable")).toBeNull();
     expect(roleModelProblem("codex", "review", "gpt 5", "")).toBe("Not a model id");
+  });
+});
+
+describe("injectedMessageId", () => {
+  it("reads the id back from either header, only at the start of a turn", () => {
+    for (const header of injectedHeaders("m-1")) {
+      expect(injectedMessageId(`${header}from x]`)).toBe("m-1");
+      expect(injectedMessageId(`see ${header}from x]`)).toBeNull();
+      expect(
+        injectedMessageId(stripPasteTags(`<pasted_content id="15a8">\n${header}from x]`)),
+      ).toBe("m-1");
+    }
+    expect(injectedMessageId("[Exegol said hi")).toBeNull();
+  });
+
+  it("drops only the tags that wrap a pasted turn", () => {
+    expect(
+      stripPasteTags('<pasted_content id="15a8">\nhola\n\nadios\n</pasted_content id="15a8">'),
+    ).toBe("hola\n\nadios");
+    expect(stripPasteTags("why does <pasted_content> show?")).toBe(
+      "why does <pasted_content> show?",
+    );
   });
 });

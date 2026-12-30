@@ -18,24 +18,18 @@ vi.mock("../terminal/pty-host", () => ({
   getPtyHost: () => ({
     isAlive: (id: string) => ptyMock.alive.has(id),
     write: (id: string, data: string) => ptyMock.writes.push({ id, data }),
+    holdsEnter: () => false,
   }),
 }));
 
+import { noteDraftInput, setAgentAwaitingApproval } from "./agent-message-queue";
+import { noteAgentOutput, stopSweep } from "./agent-message-sweep";
 import {
   clearAgentMessageQueue,
   deliverPendingAgentMessages,
-  noteAgentOutput,
   sendAgentMessage,
-  setAgentAwaitingApproval,
-  stopSweep,
 } from "./agent-messaging";
-import {
-  dropFollowUps,
-  listFollowUps,
-  queueFollowUp,
-  removeFollowUp,
-  steerFollowUp,
-} from "./follow-up-queue";
+import { listFollowUps, queueFollowUp, removeFollowUp, steerFollowUp } from "./follow-up-queue";
 
 let db: Database.Database;
 
@@ -123,6 +117,43 @@ describe("follow-up queue", () => {
     expect(ptyMock.writes).toHaveLength(0);
   });
 
+  it("waits for a draft to be sent, and goes at the next boundary", () => {
+    insertAgent("a1", "waiting_input");
+    noteDraftInput("a1", "half a thou");
+    expect(queueFollowUp(db, "a1", "go on").delivered).toBe(false);
+    deliverPendingAgentMessages(db, "a1");
+    expect(ptyMock.writes).toHaveLength(0);
+
+    noteDraftInput("a1", "\r");
+    deliverPendingAgentMessages(db, "a1");
+    expect(typed()).toContain("go on");
+  });
+
+  it("stops waiting on a draft nobody touched for 10 minutes", () => {
+    insertAgent("a1", "waiting_input");
+    noteDraftInput("a1", "gone for lunch");
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(queueFollowUp(db, "a1", "go on").delivered).toBe(true);
+  });
+
+  it("keeps the 10 minutes running through keys that add no text", () => {
+    insertAgent("a1", "waiting_input");
+    noteDraftInput("a1", "gone for lunch");
+    vi.advanceTimersByTime(9 * 60_000);
+    noteDraftInput("a1", "\x1b[I");
+    noteDraftInput("a1", "\x1b[A");
+    vi.advanceTimersByTime(60_000);
+    expect(queueFollowUp(db, "a1", "go on").delivered).toBe(true);
+  });
+
+  it("takes a key that answers a dialog as no draft", () => {
+    insertAgent("a1", "waiting_input");
+    setAgentAwaitingApproval("a1", true);
+    noteDraftInput("a1", "1");
+    setAgentAwaitingApproval("a1", false);
+    expect(queueFollowUp(db, "a1", "go on").delivered).toBe(true);
+  });
+
   it("refuses shells, ended sessions and a CLI back at its shell prompt", () => {
     insertAgent("s1", "running", "shell");
     insertAgent("a1", "completed");
@@ -166,14 +197,11 @@ describe("follow-up queue", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM messages").get()).toMatchObject({ n: 0 });
   });
 
-  it("leaves agent_send messages alone: remove and drop touch only follow-ups", () => {
+  it("removeFollowUp leaves agent_send messages alone", () => {
     insertAgent("a1", "running");
     insertAgent("a2", "running");
     const msg = sendAgentMessage(db, { fromAgentId: "a1", toAgentId: "a2", text: "hello" });
-    queueFollowUp(db, "a2", "mine");
     expect(removeFollowUp("a2", msg.messageId)).toBe(false);
-    dropFollowUps("a2");
-    expect(listFollowUps("a2")).toEqual([]);
     deliverPendingAgentMessages(db, "a2");
     expect(typed()).toContain("hello");
   });

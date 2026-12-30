@@ -1,39 +1,41 @@
 /**
  * T157 — cross-provider inter-agent messaging.
  *
- * This module owns the QUEUE: validation, rate limits, dedup, and the decision
- * of when a message may enter a target's terminal (only at a turn boundary,
- * never mid-generation, never over a permission dialog). Framing and the PTY
- * write live in agent-message-injection.ts; delivery bookkeeping in
- * agent-message-state.ts; T162 links in agent-links.ts.
+ * This module owns admission and routing: validation, rate limits, dedup, and
+ * the decision of when a message may enter a target's terminal (only at a turn
+ * boundary, never mid-generation, never over a permission dialog). Queue state
+ * lives in agent-message-queue.ts, the quiescence sweep in agent-message-sweep.ts,
+ * framing and the PTY write in agent-message-injection.ts, delivery bookkeeping
+ * in agent-message-state.ts, T162 links in agent-links.ts.
  */
 
 import { randomUUID } from "node:crypto";
-import {
-  type Agent,
-  type FollowUpItem,
-  type FollowUpsChangedEvent,
-  LIVE_STATUSES,
-} from "@exegol/shared";
+import { type Agent, acceptsFollowUps, LIVE_STATUSES, otherCliName } from "@exegol/shared";
 import type Database from "libsql";
 import { getDb } from "../db/client";
 // Direct module imports (not the queries barrel): the barrel pulls
 // parallel-runs → spawn-env, which imports this module — cycle at init time.
 import { findLiveAgentsByAlias, getAgent } from "../db/queries/agents";
-import {
-  findMessageByClientKey,
-  markMessagesUndeliverable,
-  sendMessage,
-} from "../db/queries/messages";
+import { sendMessage } from "../db/queries/messages";
 import { getProject } from "../db/queries/projects";
-import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
+import { sanitizeAgentMessage as sanitize } from "../lib/untrusted-text";
+import { forgetAgentInjectionState, injectNow } from "./agent-message-injection";
 import {
-  forgetAgentInjectionState,
-  injectNow,
-  isEchoingInjection,
-  sanitizeAgentMessage as sanitize,
-} from "./agent-message-injection";
+  countQueued,
+  drainQueue,
+  forgetQueueState,
+  type HoldReason,
+  hasQueuedMessages,
+  holdReason,
+  holdsDelivery,
+  markUndeliverable,
+  notifyFollowUps,
+  queuedFor,
+  shiftQueued,
+  storeQueue,
+  takeQueued,
+} from "./agent-message-queue";
 import {
   findRecentSend,
   forgetAgentMessageState,
@@ -45,6 +47,10 @@ import {
   rememberSend,
   setOutcome,
 } from "./agent-message-state";
+import { ensureSweep, forgetSweepState, stopSweep } from "./agent-message-sweep";
+import { priorRequest } from "./message-request";
+import { AgentMessagingError } from "./messaging-error";
+import { chainHopsOf } from "./session-activity";
 
 export {
   clearAgentLinks,
@@ -52,7 +58,6 @@ export {
   noteAgentHasLink,
   seedAgentLinkCache,
 } from "./agent-links";
-// Re-exported so every existing import site keeps working after the split.
 export { checkAgentMessages, isEchoingInjection } from "./agent-message-injection";
 
 const MAX_QUEUE_PER_TARGET = 10;
@@ -66,16 +71,7 @@ const MAX_SENDS_PER_MINUTE = 12;
 const MAX_TOTAL_QUEUED = 40;
 const sendTimestamps = new Map<string, number[]>();
 
-export class AgentMessagingError extends Error {
-  constructor(
-    message: string,
-    public code: number,
-  ) {
-    super(message);
-  }
-}
-
-const queues = new Map<string, PendingMessage[]>();
+export { AgentMessagingError };
 
 /**
  * T172: withdraw a message that has not been delivered yet. Only the sender may
@@ -109,7 +105,7 @@ function duplicateResult(
   db: Database.Database,
   messageId: string,
   fromAgentId: string,
-): { messageId: string; delivered: boolean; duplicate: true } {
+): SendResult {
   const { state } = getMessageDeliveryState(db, messageId, fromAgentId);
   return {
     messageId,
@@ -127,7 +123,7 @@ export function getMessageDeliveryState(
   db: Database.Database,
   messageId: string,
   askerAgentId: string,
-): { state: MessageDeliveryState | "unknown"; queuePosition?: number } {
+): { state: MessageDeliveryState | "unknown"; queuePosition?: number; heldBy?: HoldReason } {
   const entry = getMessageEntry(db, messageId);
   // Scoped to the asker's own conversations: a message id is not a capability
   // to inspect traffic between two other agents. (The sender/receiver ids go
@@ -146,32 +142,15 @@ export function getMessageDeliveryState(
 function deriveState(
   entry: { toAgentId: string; outcome?: MessageDeliveryState },
   messageId: string,
-): { state: MessageDeliveryState; queuePosition?: number } {
-  const idx = (queues.get(entry.toAgentId) ?? []).findIndex((p) => p.messageId === messageId);
-  if (idx !== -1) return { state: "queued", queuePosition: idx + 1 };
+): { state: MessageDeliveryState; queuePosition?: number; heldBy?: HoldReason } {
+  const idx = queuedFor(entry.toAgentId).findIndex((p) => p.messageId === messageId);
+  if (idx !== -1) {
+    const heldBy = holdReason(entry.toAgentId);
+    return { state: "queued", queuePosition: idx + 1, ...(heldBy ? { heldBy } : {}) };
+  }
   return { state: entry.outcome ?? "delivered" };
 }
 
-// Agents blocked on a permission dialog are `waiting_input` in the DB exactly
-// like idle ones — but injecting there ends with Enter, which confirms the
-// highlighted option. Track the transient attention flag so a sender can never
-// approve another agent's pending action.
-const agentsAwaitingApproval = new Set<string>();
-
-export function setAgentAwaitingApproval(agentId: string, awaiting: boolean): void {
-  if (awaiting) agentsAwaitingApproval.add(agentId);
-  else agentsAwaitingApproval.delete(agentId);
-}
-
-export function isAgentAwaitingApproval(agentId: string): boolean {
-  return agentsAwaitingApproval.has(agentId);
-}
-
-/**
- * Validate, persist and route a message. Returns delivery state so the sender
- * (MCP tool / UI) can tell the difference between "landed" and "queued for the
- * target's next turn boundary".
- */
 /** T160: resolve an agent_send target — exact id first, then unique
  *  case-insensitive alias among LIVE agents. Ambiguity is an error, not a guess. */
 export function resolveTargetAgent(
@@ -205,48 +184,40 @@ export function sendAgentMessage(
     text: string;
     expectsReply?: boolean;
     /** System-originated (links): skip the LLM anti-spam dedup — recurrence is
-     *  governed by the turn-transition edge, not the 30s window (simplify A6). */
+     *  governed by the turn-transition edge, not the repeat window (simplify A6). */
     system?: boolean;
-    /** T165: caller-supplied idempotency key — a retry after an ambiguous
-     *  timeout returns the ORIGINAL result instead of sending twice. */
+    /** request_id: a retry with the same content returns the ORIGINAL result, other content is an error */
     clientKey?: string;
     /** T165: message this one answers (threading). */
     inReplyTo?: string;
   },
-): { messageId: string; delivered: boolean; duplicate?: boolean } {
-  const { fromAgentId } = input;
+): SendResult {
+  const { fromAgentId, clientKey } = input;
   const text = messageText(input.text);
+  const now = Date.now();
+  pruneExpiring(now);
+  const target = resolveTargetAgent(db, input.toAgentId);
+  const toAgentId = target.id;
 
-  // Before ANY validation or rate accounting: a retry of a call that already
-  // succeeded must be a no-op that reports the original outcome.
-  pruneExpiring(Date.now());
-  // The key is scoped to the sender by the unique index, so a new agent that
-  // reuses an id can never inherit another's keys.
-  if (input.clientKey) {
-    const prior = findMessageByClientKey(db, fromAgentId, input.clientKey);
+  // Before reachability and rate accounting: a retry of a call that already succeeded is a no-op
+  // that reports the original outcome. The key is scoped to the sender by the unique index
+  if (clientKey) {
+    const prior = priorRequest(db, { fromAgentId, clientKey, toAgentId, text }, now);
     if (prior) return duplicateResult(db, prior, fromAgentId);
   }
 
-  const target = resolveTargetAgent(db, input.toAgentId);
-  const toAgentId = target.id;
   if (toAgentId === fromAgentId) {
     throw new AgentMessagingError("cannot send a message to yourself", -32602);
   }
   assertReachable(target);
 
-  const now = Date.now();
   const dedupKey = `${fromAgentId}→${toAgentId}:${text}`;
   if (!input.system) {
-    // Identical text within the window is treated as the same message, not as
-    // an error: throwing "duplicate throttled" at a sender retrying an
-    // ambiguous timeout left it exactly where it started — unable to tell
-    // whether the original landed. Same answer as an explicit message_id.
+    // Identical text in the window is the same message: same answer as an explicit request_id
     const prior = findRecentSend(dedupKey, now);
     if (prior) return duplicateResult(db, prior, fromAgentId);
   }
 
-  // Per-sender rate limit: one chatty agent can't flood a room, and a cycle
-  // burns out instead of running forever.
   const recent = (sendTimestamps.get(fromAgentId) ?? []).filter((t) => now - t < 60_000);
   if (recent.length >= MAX_SENDS_PER_MINUTE) {
     throw new AgentMessagingError(
@@ -258,9 +229,7 @@ export function sendAgentMessage(
   sendTimestamps.set(fromAgentId, recent);
 
   // Fleet-wide backpressure: many agents each holding a near-full queue.
-  let totalQueued = 0;
-  for (const q of queues.values()) totalQueued += agentMessageCount(q);
-  if (totalQueued >= MAX_TOTAL_QUEUED) {
+  if (countQueued(agentMessageCount) >= MAX_TOTAL_QUEUED) {
     throw new AgentMessagingError("too many messages in flight across the fleet", -32017);
   }
 
@@ -278,18 +247,22 @@ export function sendAgentMessage(
     {
       fromAgentId,
       fromLabel,
+      fromCliName: sender ? otherCliName(sender) : null,
       replyTarget: sender?.alias ?? fromAgentId,
       text,
       expectsReply: input.expectsReply ?? true,
       senderProject: senderProject ? { name: senderProject.name, path: senderProject.path } : null,
       crossProject: !!sender && sender.projectId !== target.projectId,
       inReplyTo: input.inReplyTo ?? null,
+      hops: input.system ? [] : [...chainHopsOf(fromAgentId, now), now],
     },
-    { type: "text", clientKey: input.clientKey ?? null },
+    { type: "text", clientKey: clientKey ?? null },
   );
   if (!input.system) rememberSend(dedupKey, result.messageId, now);
   return result;
 }
+
+type SendResult = { messageId: string; delivered: boolean; duplicate?: boolean };
 
 function messageText(raw: string): string {
   const text = sanitize(raw).trim();
@@ -300,9 +273,18 @@ function messageText(raw: string): string {
   return text;
 }
 
-function assertReachable(target: Pick<Agent, "status">): void {
+/** Live, and an agent: a plain terminal would run a pasted message as a command */
+export function assertReachable(
+  target: Pick<Agent, "cliType" | "status" | "launchedInShell">,
+): void {
   if (!LIVE_STATUSES.has(target.status)) {
     throw new AgentMessagingError(`target agent is ${target.status} — not reachable`, -32011);
+  }
+  if (!acceptsFollowUps(target)) {
+    throw new AgentMessagingError(
+      "target is a plain terminal, not an agent: it cannot read messages. Call agents_list.",
+      -32011,
+    );
   }
 }
 
@@ -316,13 +298,13 @@ const agentMessageCount = (queue: readonly PendingMessage[]) =>
  */
 export function enqueue(
   db: Database.Database,
-  target: Pick<Agent, "id" | "status">,
-  message: Omit<PendingMessage, "messageId" | "toAgentId">,
+  target: Pick<Agent, "id" | "cliType" | "status" | "launchedInShell">,
+  message: Omit<PendingMessage, "messageId" | "toAgentId" | "toCliType">,
   row: { type: "text" | "status"; clientKey?: string | null } | null,
   first = false,
 ): { messageId: string; delivered: boolean } {
   assertReachable(target);
-  const queue = queues.get(target.id) ?? [];
+  const queue = [...queuedFor(target.id)];
   if (row && agentMessageCount(queue) >= MAX_QUEUE_PER_TARGET) {
     throw new AgentMessagingError("target's message queue is full", -32013);
   }
@@ -334,15 +316,22 @@ export function enqueue(
         content: message.text,
         clientKey: row.clientKey ?? null,
         deliveryState: "queued",
+        inReplyTo: message.inReplyTo,
       }).id
     : `fu_${randomUUID()}`;
-  const pending: PendingMessage = { ...message, messageId, toAgentId: target.id };
+  const pending: PendingMessage = {
+    ...message,
+    messageId,
+    toAgentId: target.id,
+    toCliType: target.cliType,
+    queuedAt: Date.now(),
+  };
   return { messageId, delivered: route(db, target.status, pending, queue, first) };
 }
 
 /**
  * Target at its prompt → inject immediately; otherwise queue for the boundary.
- * NEVER inject while it's on a permission dialog (see agentsAwaitingApproval).
+ * NEVER inject over a permission dialog, a question or a draft (see holdsDelivery).
  * User follow-ups go ahead of agent messages, and wait their turn behind earlier ones.
  */
 function route(
@@ -353,10 +342,11 @@ function route(
   first: boolean,
 ): boolean {
   const { toAgentId } = pending;
+  const held = holdReason(toAgentId, pending);
   const atIdlePrompt =
     (targetStatus === "waiting_input" || targetStatus === "idle") &&
-    !agentsAwaitingApproval.has(toAgentId) &&
-    !(pending.onDelivered && !first && queue.some((p) => p.onDelivered));
+    !(pending.onDelivered && !first && queue.some((p) => p.onDelivered)) &&
+    !held;
   if (atIdlePrompt && injectNow(pending)) {
     if (!pending.onDelivered) setOutcome(db, pending.messageId, "delivered");
     return true;
@@ -367,10 +357,10 @@ function route(
     const firstAgentMessage = queue.findIndex((p) => !p.onDelivered);
     queue.splice(firstAgentMessage === -1 ? queue.length : firstAgentMessage, 0, pending);
   }
-  queues.set(toAgentId, queue);
-  ensureSweep();
+  storeQueue(toAgentId, queue);
+  ensureSweep(deliverQueued);
   logger.info(
-    `[AgentMsg] Queued ${pending.messageId} ${pending.fromAgentId} → ${toAgentId} (target ${targetStatus}, ${queue.length} pending)`,
+    `[AgentMsg] Queued ${pending.messageId} ${pending.fromAgentId} → ${toAgentId} (target ${targetStatus}${held ? `, held by ${held}` : ""}, ${queue.length} pending)`,
   );
   return false;
 }
@@ -420,17 +410,14 @@ export function sendSystemMessage(
 export function deliverPendingAgentMessages(db: Database.Database, agentId: string): void {
   // This IS the boundary: anything injected before it has now been read.
   markConsumed(db, agentId);
-  const queue = queues.get(agentId);
-  // Not redundant with the shift below: it narrows `queue` for the rest of the
-  // function, which reads its length after draining one message.
-  if (!queue?.length) return;
-  const next = queue.shift();
+  // A boundary can land on a dialog or a draft: the sweep tries again once it is gone
+  if (holdsDelivery(agentId)) return;
+  const next = shiftQueued(agentId);
   if (!next) return;
   if (!injectNow(next)) {
     // PTY gone — drop the queue; the messages stay persisted in the DB.
-    const dropped = [next, ...queue];
+    const dropped = [next, ...drainQueue(agentId)];
     markUndeliverable(db, dropped);
-    queues.delete(agentId);
     if (dropped.some((p) => p.onDelivered)) notifyFollowUps(agentId);
     logger.warn(
       `[AgentMsg] Target ${agentId} PTY gone — ${dropped.length} message(s) undeliverable`,
@@ -438,179 +425,48 @@ export function deliverPendingAgentMessages(db: Database.Database, agentId: stri
     return;
   }
   if (!next.onDelivered) setOutcome(db, next.messageId, "delivered");
-  if (queue.length === 0) queues.delete(agentId);
 }
 
-// ─── Quiescence fallback ────────────────────────────────────────────────────
-//
-// Delivery waits for a turn boundary, but only providers with hooks (claude,
-// codex) reliably emit one — opencode's TUI produces nothing the scraper
-// recognizes, so a queued message sat there forever (live 2026-08-12). A PTY
-// that has been silent for a few seconds is at its prompt: that's a boundary
-// too, just observed instead of announced.
-const QUIET_MS = 4_000;
-// Long enough that a real boundary signal virtually always wins the race, short
-// enough that a stalled queue is noticed within one coffee sip.
-const BOUNDARY_STALL_MS = 60_000;
-const SWEEP_MS = 2_000;
-const lastOutputAt = new Map<string, number>();
-let sweepTimer: ReturnType<typeof setInterval> | null = null;
-
-/** Called from the PTY data callback — cheap, one Map write per chunk. */
-export function noteAgentOutput(agentId: string): void {
-  lastOutputAt.set(agentId, Date.now());
-}
-
-// Agents whose provider announces turn boundaries deterministically (T123
-// hooks / OSC). For them the quiescence fallback is not a safety net but a
-// RACE: codex thinking for >4s with no output looked idle, so a message landed
-// mid-generation — exactly what boundary delivery exists to prevent.
-//
-// It only DELAYS the fallback, never cancels it (see BOUNDARY_STALL_MS): a
-// safety net you can switch off permanently is not a safety net, and there are
-// real paths where the announced boundary never arrives — a permission prompt
-// ends a turn too, and the following `finished` produces no idle transition.
-const boundarySignalling = new Set<string>();
-
-export function noteAgentBoundarySignal(agentId: string): void {
-  boundarySignalling.add(agentId);
-}
-
-/** Also the shutdown hook: nothing should keep a 2s interval alive past teardown. */
-export function stopSweep(): void {
-  if (!sweepTimer) return;
-  clearInterval(sweepTimer);
-  sweepTimer = null;
-}
-
-function sweepQuietAgents(): void {
-  if (queues.size === 0) {
-    stopSweep();
-    return;
-  }
-  for (const agentId of [...queues.keys()]) {
-    const quietFor = msSinceAgentOutput(agentId);
-    // Providers that announce boundaries get a long grace instead of an
-    // exemption: normally their signal arrives first, but if it never does the
-    // queue must not stall forever.
-    const announces = boundarySignalling.has(agentId);
-    if (quietFor < (announces ? BOUNDARY_STALL_MS : QUIET_MS)) continue;
-    if (isEchoingInjection(agentId)) continue;
-    if (agentsAwaitingApproval.has(agentId)) continue;
-    if (announces) {
-      logger.warn(
-        `[AgentMsg] ${agentId} announces turn boundaries but none arrived in ${BOUNDARY_STALL_MS / 1000}s — delivering anyway`,
-      );
-    } else {
-      logger.info(`[AgentMsg] Delivering to ${agentId} on quiescence (no boundary signal)`);
-    }
-    deliverPendingAgentMessages(getDb(), agentId);
-  }
-}
-
-// The one ambient db in this module: a 2s timer owns no caller to thread it from.
-/** The queue died; the row is where the sender can still learn that (follow-ups have no row). */
-function markUndeliverable(db: Database.Database, pending: PendingMessage[]): void {
-  markMessagesUndeliverable(
-    db,
-    pending.filter((p) => !p.onDelivered).map((p) => p.messageId),
-  );
-}
-
-function ensureSweep(): void {
-  if (sweepTimer) return;
-  sweepTimer = setInterval(sweepQuietAgents, SWEEP_MS);
-  sweepTimer.unref?.();
-}
-
-/** No output recorded yet means nothing has ever been written to that PTY: quiet too, otherwise
- *  a silent agent never receives anything */
-export function msSinceAgentOutput(agentId: string): number {
-  const last = lastOutputAt.get(agentId);
-  return last === undefined ? Number.POSITIVE_INFINITY : Date.now() - last;
-}
-
-// ─── Shared with the user's follow-up queue (follow-up-queue.ts) ────────────
-
-export function queuedFor(agentId: string): readonly PendingMessage[] {
-  return queues.get(agentId) ?? [];
-}
-
-/** Remove the first queued item that matches, without delivering it */
-export function takeQueued(
-  agentId: string,
-  match: (p: PendingMessage) => boolean,
-): PendingMessage | null {
-  const queue = queues.get(agentId);
-  const idx = queue?.findIndex(match) ?? -1;
-  if (!queue || idx === -1) return null;
-  const [taken] = queue.splice(idx, 1);
-  if (queue.length === 0) queues.delete(agentId);
-  return taken ?? null;
-}
-
-export function listFollowUps(agentId: string): FollowUpItem[] {
-  return queuedFor(agentId)
-    .filter((p) => p.onDelivered)
-    .map((p) => ({ id: p.messageId, text: p.text }));
-}
-
-/** The renderer's follow-up count follows every change to them */
-export function notifyFollowUps(agentId: string): void {
-  const event: FollowUpsChangedEvent = { agentId, items: listFollowUps(agentId) };
-  broadcast("agent:follow-ups", event);
-}
-
-// Every per-agent structure in one place. The hand-written delete list had
-// already forgotten `agentsAwaitingApproval`, which leaked for each dead agent.
-const PER_AGENT_STATE: Array<{ delete(key: string): unknown }> = [
-  queues,
-  boundarySignalling,
-  agentsAwaitingApproval,
-  sendTimestamps,
-  lastOutputAt,
-];
+const deliverQueued = (agentId: string): void => deliverPendingAgentMessages(getDb(), agentId);
 
 /**
- * Drop runtime state for a stopped/removed agent (messages stay in the DB as
- * an audit trail). Each sender waiting on an undelivered message is told the
- * session ended — otherwise it keeps waiting for a reply that can never come
- * (Antonio 2026-08-12: "si cerramos draco ya no debe tener en queue peticiones
- * a él").
+ * Nothing queued can reach this session any more: its session ended, or its CLI went back to the
+ * shell, where a late delivery would run as a command. Each sender waiting on a message is told,
+ * otherwise it keeps waiting for a reply that can never come (Antonio 2026-08-12: "si cerramos
+ * draco ya no debe tener en queue peticiones a él").
  */
-export function clearAgentMessageQueue(db: Database.Database, agentId: string): void {
-  const pending = queues.get(agentId);
-  markUndeliverable(db, pending ?? []);
-  if (pending?.some((p) => p.onDelivered)) {
-    queues.delete(agentId);
-    notifyFollowUps(agentId);
-  }
-  if (pending?.length) {
-    const gone = getAgent(db, agentId);
-    const goneLabel = gone?.alias ?? agentId;
-    const notified = new Set<string>();
-    for (const p of pending) {
-      if (p.system || p.onDelivered || notified.has(p.fromAgentId)) continue;
-      notified.add(p.fromAgentId);
-      try {
-        sendAgentMessage(db, {
-          fromAgentId: agentId,
-          toAgentId: p.fromAgentId,
-          text: `(system) Your message never reached "${goneLabel}" — that session ended before its next turn. Don't wait for a reply; ask the user or pick another agent from agents_list.`,
-          expectsReply: false,
-          system: true,
-        });
-      } catch (err) {
-        logger.warn(`[AgentMsg] Could not notify ${p.fromAgentId} that ${agentId} died: ${err}`);
-      }
+export function failQueuedMessages(db: Database.Database, agentId: string): void {
+  const pending = drainQueue(agentId);
+  markUndeliverable(db, pending);
+  if (pending.some((p) => p.onDelivered)) notifyFollowUps(agentId);
+  const label = pending.length ? (getAgent(db, agentId)?.alias ?? agentId) : "";
+  const notified = new Set<string>();
+  for (const p of pending) {
+    if (p.system || p.onDelivered || notified.has(p.fromAgentId)) continue;
+    notified.add(p.fromAgentId);
+    try {
+      sendAgentMessage(db, {
+        fromAgentId: agentId,
+        toAgentId: p.fromAgentId,
+        text: `(system) Your message never reached "${label}" — that session ended before its next turn. Don't wait for a reply; ask the user or pick another agent from agents_list.`,
+        expectsReply: false,
+        system: true,
+      });
+    } catch (err) {
+      logger.warn(`[AgentMsg] Could not notify ${p.fromAgentId} that ${agentId} died: ${err}`);
     }
   }
-  // `queues` is the first entry in PER_AGENT_STATE, so the loop clears it too —
-  // its rate history and echo window die with it, or a new agent reusing the id
-  // would inherit them.
-  for (const store of PER_AGENT_STATE) store.delete(agentId);
   // Nothing left to watch — don't keep a timer alive for an empty fleet.
-  if (queues.size === 0) stopSweep();
+  if (!hasQueuedMessages()) stopSweep();
+}
+
+/** Drop runtime state for a stopped/removed agent; messages stay in the DB as an audit trail */
+export function clearAgentMessageQueue(db: Database.Database, agentId: string): void {
+  failQueuedMessages(db, agentId);
+  // Its rate history and echo window die with it, or a new agent reusing the id would inherit them
+  sendTimestamps.delete(agentId);
+  forgetQueueState(agentId);
+  forgetSweepState(agentId);
   forgetAgentMessageState(agentId);
   forgetAgentInjectionState(agentId);
 }

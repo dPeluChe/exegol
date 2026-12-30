@@ -1,10 +1,6 @@
 import { z } from "zod";
-import {
-  AGENT_ACCESS_MODES,
-  AGENT_CLI_TYPES,
-  AGENT_STATUSES,
-  MODEL_ID_PATTERN,
-} from "../types/agent";
+import { AGENT_ACCESS_MODES, AGENT_CLI_TYPES, AGENT_STATUSES } from "../types/agent";
+import { MODEL_ID_PATTERN } from "../types/agent-models";
 
 export const agentCliTypeSchema = z.enum(AGENT_CLI_TYPES);
 export const agentStatusSchema = z.enum(AGENT_STATUSES);
@@ -40,6 +36,8 @@ export const agentCreateSchema = z.object({
   resumeSession: z.boolean().optional(),
   /** T101: ID of the agent whose claude_session_id should be used for --resume */
   resumeFromAgentId: z.string().optional(),
+  /** The task stays on the row but is not sent: it already ran in a conversation that is gone */
+  skipTask: z.boolean().optional(),
   /** A Claude Code session from its own store (picked by name or title): `--resume <id>` */
   resumeLocalSessionId: z
     .string()
@@ -52,6 +50,8 @@ export const agentCreateSchema = z.object({
   yolo: z.boolean().optional(),
   /** T177: branch/ref the worktree is cut from. Undefined means the repo's HEAD. */
   baseBranch: z.string().optional(),
+  /** A repo inside the project to cut the worktree from. Undefined means the project root. */
+  worktreeRepo: z.string().optional(),
   /** Model for this launch, passed the way MODEL_LAUNCH says for its CLI */
   model: z.string().regex(MODEL_ID_PATTERN).optional(),
   /** Role models for this launch, keyed by MODEL_ROLES id */

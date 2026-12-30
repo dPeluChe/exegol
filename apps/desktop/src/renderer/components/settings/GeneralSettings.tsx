@@ -6,6 +6,7 @@ import {
   Bell,
   Check,
   GitBranch,
+  HardDrive,
   Loader2,
   MessageSquare,
   Monitor,
@@ -15,7 +16,7 @@ import {
   Sun,
 } from "lucide-react";
 import { useState } from "react";
-import { appKeys, IS_MAC } from "../../lib/keymap";
+import { appKeys, IS_MAC, PLATFORM } from "../../lib/keymap";
 import { openInBrowser } from "../../lib/open-in-browser";
 import { displayAccelerator } from "../../lib/shortcuts";
 import { trpcInvoke } from "../../lib/trpc-client";
@@ -36,8 +37,9 @@ function acceleratorFor(e: React.KeyboardEvent): string | null {
   const key = e.key;
   if (["Meta", "Control", "Shift", "Alt"].includes(key)) return null;
   const mods = [
-    e.metaKey && "CommandOrControl",
-    e.ctrlKey && !e.metaKey && "Control",
+    // Off macOS the Windows/Super key is no CommandOrControl: that would save Ctrl
+    e.metaKey && (IS_MAC ? "CommandOrControl" : "Super"),
+    e.ctrlKey && !(IS_MAC && e.metaKey) && "Control",
     e.altKey && "Alt",
     e.shiftKey && "Shift",
   ].filter(Boolean);
@@ -182,7 +184,9 @@ export function GeneralSettings({ settings, onChange }: GeneralSettingsProps) {
             <Input
               value={settings.customIdePath ?? ""}
               onChange={(e) => onChange({ customIdePath: e.target.value || null })}
-              placeholder="/usr/local/bin/my-editor"
+              placeholder={
+                PLATFORM === "win32" ? "C:\\Tools\\my-editor.exe" : "/usr/local/bin/my-editor"
+              }
               className="border-[var(--border)] bg-[var(--bg-tertiary)] text-[var(--text-primary)]"
             />
           </div>
@@ -229,6 +233,24 @@ export function GeneralSettings({ settings, onChange }: GeneralSettingsProps) {
           icon={GitBranch}
           value={settings.saveWorktreeWork}
           onToggle={() => onChange({ saveWorktreeWork: !settings.saveWorktreeWork })}
+        />
+        <SwitchRow
+          label="Free disk in idle worktrees"
+          description="Once a day, removes node_modules, build output and caches (.next, dist, build, target, .turbo, coverage, __pycache__, .venv) from Exegol worktrees untouched for a day: clean, HEAD unmoved, no session or process in them. Your code and other files stay"
+          icon={HardDrive}
+          value={settings.worktreeJanitor}
+          onToggle={() => onChange({ worktreeJanitor: !settings.worktreeJanitor })}
+        />
+      </div>
+
+      <div>
+        <h3 className={SECTION_HEADING}>Browser</h3>
+        <SwitchRow
+          label="Keep browser cache between launches"
+          description="Off: each launch empties the HTTP and code caches of every project's browser panes, which Chromium never caps. Logins, cookies and site data stay. Settings > Storage shows each project's cache"
+          icon={HardDrive}
+          value={settings.keepBrowserCache}
+          onToggle={() => onChange({ keepBrowserCache: !settings.keepBrowserCache })}
         />
       </div>
 
@@ -364,8 +386,12 @@ function OllamaStatusSection({
           <div className="rounded-md border border-border/50 bg-bg-tertiary p-2.5 text-[10px] text-text-muted">
             <p className="font-medium text-text-secondary">Install Ollama:</p>
             <p className="mt-1">
-              <code className="rounded bg-white/5 px-1 py-0.5">brew install ollama</code> or
-              download from{" "}
+              {IS_MAC && (
+                <>
+                  <code className="rounded bg-white/5 px-1 py-0.5">brew install ollama</code> or{" "}
+                </>
+              )}
+              {IS_MAC ? "download" : "Download"} from{" "}
               <button
                 type="button"
                 onClick={() => openInBrowser("https://ollama.ai")}

@@ -1,12 +1,11 @@
 import { stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { resolve } from "node:path";
 import { TRPCError } from "@trpc/server";
 import { listProjects } from "../../db/queries";
+import { EXEGOL_HOME } from "../../lib/data-dir";
 import { isPathAllowed, isPathInside, realpathSafe } from "../../security/path-guard";
 
 export function allowedBases(ctx: { db: import("libsql").Database }): string[] {
-  return [...listProjects(ctx.db).map((p) => p.path), resolve(homedir(), ".exegol")];
+  return [...listProjects(ctx.db).map((p) => p.path), EXEGOL_HOME];
 }
 
 /**
