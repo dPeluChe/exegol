@@ -9,6 +9,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- Electron 41.10.7 (from 41.0.2) and patched versions of the libraries that download updates, read YAML, draw Markdown and diagrams, and build the installers: the dependency audit goes from 200 advisories to 47, with none critical
+
 ### Changed
 
 - Messages between agents cost the receiver less: up to 5,000 characters arrive whole in Claude Code (2,500 before, then a pointer to fetch), `agent_send` is ready without a tool search, and its description asks for concrete requests and reviews by diff
