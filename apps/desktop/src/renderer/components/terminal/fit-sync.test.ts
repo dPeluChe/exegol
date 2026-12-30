@@ -1,7 +1,7 @@
 import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
-import { describe, expect, it, vi } from "vitest";
-import { fitAndSyncSize } from "./terminal-fit";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fitAndSyncSize, onNextFrames } from "./terminal-fit";
 
 const terminal = (width: number, height: number) =>
   ({
@@ -33,5 +33,48 @@ describe("fitAndSyncSize", () => {
     expect(fitAndSyncSize(terminal(800, 600), fit, "a", true, onSize)).toBe(true);
     expect(fit.fit).toHaveBeenCalledOnce();
     expect(onSize).toHaveBeenCalledWith(80, 24);
+  });
+});
+
+describe("onNextFrames", () => {
+  const queue = new Map<number, () => void>();
+  const frame = () => {
+    const due = [...queue.values()];
+    queue.clear();
+    for (const run of due) run();
+  };
+  const stub = () => {
+    let last = 0;
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => {
+      queue.set(++last, run);
+      return last;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => queue.delete(id));
+  };
+  afterEach(() => {
+    queue.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("fits again on each frame, then stops", () => {
+    stub();
+    const step = vi.fn();
+    onNextFrames(4, step);
+    expect(step).not.toHaveBeenCalled();
+    for (let i = 0; i < 6; i++) frame();
+    expect(step).toHaveBeenCalledTimes(4);
+  });
+
+  it("stops when the next font change or an unmount cancels it, also from inside a step", () => {
+    stub();
+    const step = vi.fn();
+    const cancel = onNextFrames(4, step);
+    frame();
+    cancel();
+    frame();
+    expect(step).toHaveBeenCalledTimes(1);
+    const inside: () => void = onNextFrames(4, () => inside());
+    frame();
+    expect(queue.size).toBe(0);
   });
 });

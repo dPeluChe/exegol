@@ -18,7 +18,7 @@ import { refitWhenFontLoads } from "./font-ready";
 import { mountRepaint } from "./live-seq";
 import { createSettleTracker, SETTLE_WINDOW_MS } from "./mount-settle";
 import { trackMousePress } from "./mouse-release";
-import { cancelPtyResize, fitAndSyncSize, fitMirror } from "./terminal-fit";
+import { cancelPtyResize, fitAndSyncSize, fitMirror, onNextFrames } from "./terminal-fit";
 import { type SnapshotApplied, setupTerminalSession, type TerminalSession } from "./terminal-setup";
 import { createWebglController, listenGpuRepaint, type WebglController } from "./terminal-webgl";
 import { useTerminalVisibility } from "./use-terminal-visibility";
@@ -319,6 +319,8 @@ export function useXterm({
     if (!terminal || !mirror) return;
     terminal.options.fontSize = cardFont ?? fontSize;
     handleResize();
+    // The first fit after a font change can come out a column off; an equal grid changes nothing
+    if (cardFont !== undefined) return onNextFrames(4, handleResize);
   }, [cardFont, mirror, fontSize, handleResize]);
 
   const isVisible = useTerminalVisibility(containerRef, agentId);

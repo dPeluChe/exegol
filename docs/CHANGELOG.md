@@ -33,6 +33,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A Dashboard card that sizes its session uses its whole width after A- or A+: at some sizes the text wrapped one column early until the next change
 - History, the parallel run comparator and Scoring show the tokens and cost of each session: they always said 0. A resumed session shows in each run only what that run spent, a model with no known price says unpriced instead of $0.00, and tokens count the cache, as the Usage page does
 - The log no longer reports `[Stall]` lines while the machine sleeps
 - Resuming a session whose conversation Claude Code already deleted (after 30 days unused, by default) starts an empty one in the same pane and says why, instead of failing every time. Doctor shows how long yours are kept
