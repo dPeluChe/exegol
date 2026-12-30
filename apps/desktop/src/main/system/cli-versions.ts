@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import {
@@ -22,7 +21,13 @@ import {
   updateCommandFor,
 } from "../agents/cli-install-method";
 import { getProviderRegistry } from "../agents/registry";
-import { _getFullPath, commandOnPath, findAllOnPath, shellPathReady } from "../agents/shell-path";
+import {
+  _getFullPath,
+  commandOnPath,
+  execCli,
+  findAllOnPath,
+  shellPathReady,
+} from "../agents/shell-path";
 import { logger } from "../lib/logger";
 
 const shellEnv = () => ({ ...process.env, PATH: _getFullPath() });
@@ -48,26 +53,14 @@ export async function readBinaryVersion(binPath: string, fresh = false): Promise
   return version;
 }
 
-function runVersion(binPath: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    const done = (err: Error | null, stdout: string) => {
-      if (err) return resolve(null);
-      const m = stdout.trim().match(/\d+\.\d+[.\w-]*/);
-      resolve(m ? m[0] : null);
-    };
+async function runVersion(binPath: string): Promise<string | null> {
+  try {
     const opts = { env: shellEnv(), timeout: 3_000, windowsHide: true };
-    // No shell string: binPath is an argv entry. Windows batch shims need cmd.exe to run at all
-    if (process.platform === "win32" && /\.(cmd|bat)$/i.test(binPath)) {
-      execFile(
-        process.env.ComSpec || "cmd.exe",
-        ["/d", "/s", "/c", binPath, "--version"],
-        opts,
-        done,
-      );
-    } else {
-      execFile(binPath, ["--version"], opts, done);
-    }
-  });
+    const { stdout } = await execCli(binPath, ["--version"], opts);
+    return stdout.match(/\d+\.\d+[.\w-]*/)?.[0] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 const LATEST_TTL_MS = 6 * 60 * 60 * 1000;

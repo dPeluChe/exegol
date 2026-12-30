@@ -4,11 +4,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({ net: { fetch: vi.fn() } }));
-vi.mock("../agents/shell-path", () => ({
+vi.mock("../agents/shell-path", async (original) => ({
+  ...(await original<typeof import("../agents/shell-path")>()),
+  // The real one starts a login shell
   _getFullPath: () => process.env.PATH ?? "",
-  commandOnPath: () => false,
-  findAllOnPath: () => [],
-  shellPathReady: async () => {},
 }));
 
 import { readBinaryVersion } from "./cli-versions";
@@ -22,8 +21,6 @@ describe.skipIf(process.platform === "win32")("readBinaryVersion", () => {
   it("runs the binary directly: spaces and $() in the path are not interpreted", async () => {
     const root = mkdtempSync(join(tmpdir(), "cli ver "));
     dirs.push(root);
-    const marker = join(root, "injected");
-    // Relative touch: the shell would create it in the cwd (the test dir) if it ran
     const dir = join(root, "sub dir $(touch injected)");
     mkdirSync(dir);
     const bin = join(dir, "fake $(echo injected)");
@@ -32,8 +29,7 @@ describe.skipIf(process.platform === "win32")("readBinaryVersion", () => {
 
     expect(await readBinaryVersion(bin, true)).toBe("1.2.3");
     expect(await readBinaryVersion(join(root, "missing"), true)).toBeNull();
-    // The command inside the path never ran
-    expect(existsSync(marker)).toBe(false);
+    // A shell would have run the touch in the cwd
     expect(existsSync(join(process.cwd(), "injected"))).toBe(false);
   });
 });

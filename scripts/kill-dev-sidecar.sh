@@ -7,7 +7,8 @@ OUT="$ROOT/apps/desktop/out/"
 
 pids=""
 for pid in $(pgrep -f 'pty-sidecar-entry\.js' 2>/dev/null); do
-  cmd=$(ps -o command= -p "$pid" 2>/dev/null)
+  # -ww: ps cuts the line at the terminal width
+  cmd=$(ps -ww -o command= -p "$pid" 2>/dev/null)
   case "$cmd" in
     *"$OUT"*pty-sidecar-entry.js*) pids="$pids $pid" ;;
   esac
