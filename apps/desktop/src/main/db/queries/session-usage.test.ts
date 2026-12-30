@@ -92,6 +92,20 @@ describe("usage of one agent", () => {
     });
   });
 
+  it("keeps what a run spent before /clear gave it a new session", async () => {
+    db.prepare("UPDATE agents SET claude_session_id = 's3' WHERE id = 'third'").run();
+    const later = [record("claude:4", "s1", 3010), record("claude:5", "s3", 3020)];
+    await importScannedTokenUsage(db, later, () => "p1");
+    expect(usageByAgent(db, ["third"]).get("third")).toEqual({ tokens: 200, costUsd: 2 });
+    // The old session resumed in a new run: from then on it is that run's
+    agent("fourth", "claude-code", 4000, "s1");
+    await importScannedTokenUsage(db, [record("claude:6", "s1", 4010)], () => "p1");
+    expect(Object.fromEntries(usageByAgent(db, ["third", "fourth"]))).toEqual({
+      third: { tokens: 200, costUsd: 2 },
+      fourth: { tokens: 100, costUsd: 1 },
+    });
+  });
+
   it("ends a run where the next one starts, also when only the first is asked for", () => {
     expect(usageByAgent(db, ["first"]).get("first")).toEqual({ tokens: 200, costUsd: 2 });
   });
@@ -144,6 +158,8 @@ describe("w3_055_token_usage_by_session", () => {
     const set = db.prepare("UPDATE token_usage SET session_id = ? WHERE dedup_key = ?");
     set.run(`rollout-2026-10-04T10-00-00-${CODEX}.jsonl`, "codex:rollout");
     db.exec(`DROP INDEX idx_token_usage_session;
+      DROP TRIGGER trg_agents_past_session;
+      DROP TABLE agent_past_sessions;
       DELETE FROM _migrations WHERE id = 'w3_055_token_usage_by_session';`);
 
     runMigrations(db);

@@ -15,11 +15,15 @@ function sessionRuns(db: Database.Database): SessionRun[] {
   const rows = db
     .prepare(
       `SELECT id, cli_type AS cliType, claude_session_id AS claudeSessionId,
-         resume_command AS resumeCommand, started_at AS startedAt
+         resume_command AS resumeCommand, started_at AS startedAt, rowid AS position
        FROM agents
        WHERE started_at IS NOT NULL
          AND (claude_session_id IS NOT NULL OR resume_command IS NOT NULL)
-       ORDER BY started_at, rowid`,
+       UNION ALL
+       SELECT a.id, a.cli_type, p.session_id, NULL, a.started_at, a.rowid
+       FROM agent_past_sessions p JOIN agents a ON a.id = p.agent_id
+       WHERE a.started_at IS NOT NULL
+       ORDER BY startedAt, position`,
     )
     .all() as {
     id: string;

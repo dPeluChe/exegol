@@ -348,12 +348,23 @@ export const wave3Migrations: Migration[] = [
   },
   {
     // Usage per agent joins on the CLI's session. Codex rows held the file name,
-    // rollout-<date>-<session id>.jsonl, and `codex resume` names the id
+    // rollout-<date>-<session id>.jsonl, and `codex resume` names the id. Claude's /clear gives a
+    // running agent a new session: the trigger keeps the one it leaves
     id: "w3_055_token_usage_by_session",
     sql: `
       UPDATE token_usage SET session_id = substr(session_id, -42, 36)
         WHERE session_id GLOB 'rollout-*-????????-????-????-????-????????????.jsonl';
       CREATE INDEX IF NOT EXISTS idx_token_usage_session ON token_usage (session_id, recorded_at);
+      CREATE TABLE agent_past_sessions (
+        agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL,
+        PRIMARY KEY (agent_id, session_id)
+      );
+      CREATE TRIGGER trg_agents_past_session AFTER UPDATE OF claude_session_id ON agents
+      WHEN OLD.claude_session_id IS NOT NULL AND NEW.claude_session_id != OLD.claude_session_id
+      BEGIN
+        INSERT OR IGNORE INTO agent_past_sessions VALUES (OLD.id, OLD.claude_session_id);
+      END;
     `,
   },
 ];

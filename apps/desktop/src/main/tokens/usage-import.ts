@@ -112,10 +112,15 @@ function importUsage(db: Database.Database): Promise<void> {
     .catch((err) => logger.warn("[TokenUsage] import failed:", err));
 }
 
-/** For a view read right after a session ends, which the next import can be 30 min away from */
+let refreshedAt = 0;
+
+/** For a view read right after a session ends, which the next import can be 30 min away from. Not
+ *  before the first one: that reads a month of logs */
 export async function refreshUsage(db: Database.Database): Promise<void> {
   const last = getJsonSetting<UsageImportState | null>(db, USAGE_IMPORT_KEY, null);
-  if (last && Date.now() / 1000 - last.at < REFRESH_AFTER_SEC) return;
+  const now = Date.now() / 1000;
+  if (!last || now - Math.max(last.at, refreshedAt) < REFRESH_AFTER_SEC) return;
+  refreshedAt = now;
   await importUsage(db);
 }
 
