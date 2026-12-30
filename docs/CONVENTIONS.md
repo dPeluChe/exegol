@@ -57,6 +57,7 @@ Complements the React Rules in `CLAUDE.md`.
 ## 7. Testing and CI
 
 - **Every bug fix ships a regression test**, unless one that exists already fails without the fix. No duplicated tests, and none that only checks its own mocks.
+- Tests get `libsql` through `apps/desktop/test/libsql.ts`, which closes each test's databases after it: on Windows, one dropped while open can crash the test worker.
 - No real wall-clock sleeps in unit tests: make settle/timeout values injectable and override them in tests.
 - Cap local test workers outside CI (`maxWorkers`) so a laptop stays usable.
 - Keep green before merge: `bun run lint`, `bun run typecheck`, `bun run test`, `bun run test:shared`, `cargo test` (if Rust was touched) and `build`.

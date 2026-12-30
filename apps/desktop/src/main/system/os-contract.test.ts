@@ -34,7 +34,8 @@ const git = (cwd: string, ...args: string[]) =>
   execFileAsync("git", ["-c", "user.name=t", "-c", "user.email=t@t.dev", ...args], { cwd });
 
 describe("processes", () => {
-  it("reads this process and its parent from the system's table", async () => {
+  // The reader waits up to 5 s for `ps` (10 s on Windows): a busy machine needs longer than the default
+  it("reads this process and its parent from the system's table", { timeout: 30_000 }, async () => {
     const rows = await readProcessTable();
     expect(rows.find((r) => r.pid === process.pid)?.ppid).toBe(process.ppid);
   });
