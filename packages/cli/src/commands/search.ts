@@ -33,7 +33,9 @@ export async function searchCommand(query: string): Promise<void> {
 
   // Check if project has been indexed
   const stats = db
-    .prepare("SELECT COUNT(*) as count FROM file_chunks fc JOIN file_index fi ON fc.file_id = fi.id WHERE fi.project_id = ?")
+    .prepare(
+      "SELECT COUNT(*) as count FROM file_chunks fc JOIN file_index fi ON fc.file_id = fi.id WHERE fi.project_id = ?",
+    )
     .get(project.id) as { count: number };
 
   if (stats.count === 0) {
@@ -63,7 +65,9 @@ export async function searchCommand(query: string): Promise<void> {
     }
     queryEmbedding = data.embeddings[0];
   } catch (err) {
-    console.error(`Cannot connect to Ollama at ${OLLAMA_URL}: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(
+      `Cannot connect to Ollama at ${OLLAMA_URL}: ${err instanceof Error ? err.message : String(err)}`,
+    );
     process.exit(1);
   }
 

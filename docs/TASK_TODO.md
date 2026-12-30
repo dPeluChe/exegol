@@ -242,11 +242,10 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
       ones and 30 to 60 s above about 100 KB; wrap it in `trackTask`; the mode without sidecar stays at 5 s.
       The price: a power cut can lose up to a minute of a big session, and `tailScrollback` sees an older
       tail. Done when: the same measure gives about 1.5 MB per minute (estimated).
-- [ ] **P0-5: tests, cargo and turbo take almost every core.** No `maxWorkers` in
-      `apps/desktop/vitest.config.ts:6` and `packages/shared/vitest.config.ts:4` (cores minus one), no
+- [ ] **P0-5: cargo and turbo take almost every core** (the test workers are capped since 2026-12-29). No
       `[build] jobs` in `packages/core-rust/.cargo/config.toml`, no `concurrency` in `turbo.json` (10).
-      Fix: 3 and 2 workers outside CI, `jobs = 4`, `"concurrency": "2"`. Done when: a local run stays within
-      them and CI takes the same as before.
+      Fix: `jobs = 4`, `"concurrency": "2"`. Done when: a local build stays within them and CI takes the
+      same as before.
 
 ### T255: Agents started without an interactive shell (capture the environment once) `added: 2026-12-16`
 **Priority**: P3, to keep in mind (Antonio, 2026-12-16) | **Effort**: M | **Source**: zsh investigation 2026-12-16
