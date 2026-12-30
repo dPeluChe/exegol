@@ -26,6 +26,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Tasks board: archiving never overwrites a `docs/tasks_completed.md` it could not read whole, Create TODO.md opens an existing `docs/TODO.md` instead of replacing it with the template, and both show an error instead of failing silently
 - An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
 - Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
 - Reading a CLI's version runs its binary directly instead of through a shell, so an unusual folder name on PATH is never interpreted
