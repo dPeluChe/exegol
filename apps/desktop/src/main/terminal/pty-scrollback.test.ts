@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -85,8 +85,10 @@ describe("scrollback flush dirty check", () => {
     queueScrollbackFlush(sa);
     await nextMacrotask();
     expect(snapA.mock.calls.length + snapB.mock.calls.length).toBe(1);
-    await nextMacrotask();
-    await settle();
+    // The rename is the last step of each write: a slow disk needs more than a fixed wait
+    await vi.waitFor(() => {
+      for (const s of [sa, sb]) expect(existsSync(s.scrollbackPath as string)).toBe(true);
+    });
     expect(snapA).toHaveBeenCalledTimes(1);
     expect(snapB).toHaveBeenCalledTimes(1);
     expect(readFileSync(sa.scrollbackPath as string, "utf-8")).toBe(a.snapshot());
@@ -116,9 +118,10 @@ describe("scrollback flush dirty check", () => {
 
     gate.wait = null;
     release();
-    await settle();
+    await vi.waitFor(() =>
+      expect(readdirSync(join(s.scrollbackPath as string, ".."))).toEqual(["c1.ansi"]),
+    );
     expect(readFileSync(s.scrollbackPath as string, "utf-8")).toBe(final);
-    expect(readdirSync(join(s.scrollbackPath as string, ".."))).toEqual(["c1.ansi"]);
     emulator.dispose();
   });
 });

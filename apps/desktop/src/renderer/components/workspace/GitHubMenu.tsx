@@ -316,6 +316,7 @@ function TargetPicker({
       onDone();
     } catch (err) {
       toastError(`${label}: not sent`)(err);
+    } finally {
       setBusy(false);
     }
   };

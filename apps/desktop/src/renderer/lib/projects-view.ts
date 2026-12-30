@@ -1,7 +1,7 @@
 import type { Project } from "@exegol/shared";
 import { type ProjectFacts, type ProjectsFilter, passesFilter } from "./project-filter";
 
-/** "default" keeps the order the projects come in (the sidebar's manual order) */
+/** "default" keeps the order the projects come in (the sidebar's) */
 export type ProjectsSort = "default" | "recent" | "name";
 
 export const PROJECTS_SORTS: { id: ProjectsSort; label: string }[] = [

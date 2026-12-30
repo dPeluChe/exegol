@@ -16,6 +16,7 @@ import {
 } from "./control";
 import { fakePane } from "./fake-pane";
 import { type BrowserToolContext, setBrowserHost } from "./tool-guards";
+import { _setLoadSettleMsForTest } from "./tool-outcome";
 
 const ctx = (agentId: string): BrowserToolContext => ({
   agentId,
@@ -33,6 +34,7 @@ describe("who may use a pane", () => {
     callBrowserTool(db, tool, args, ctx(agent)) as Promise<Record<string, unknown>>;
 
   beforeEach(() => {
+    _setLoadSettleMsForTest(0);
     db = new Database(":memory:");
     runMigrations(db);
     db.prepare("INSERT INTO projects (id, name, path) VALUES ('proj-a', 'A', '/tmp/a')").run();
@@ -59,6 +61,7 @@ describe("who may use a pane", () => {
   });
 
   afterEach(() => {
+    _setLoadSettleMsForTest();
     db.close();
     for (const id of ["agent-a", "agent-b"]) forgetBrowserAgent(id);
     for (const id of IDS) forgetPane(id);

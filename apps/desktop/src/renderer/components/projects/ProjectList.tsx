@@ -4,12 +4,14 @@ import { ArrowLeft, Clock, Cuboid, FolderGit2, GitBranch, Pause, Plus, Search } 
 import { useEffect, useMemo, useState } from "react";
 import { useProjectFacts } from "../../hooks/use-project-facts";
 import { useProjectShapes } from "../../hooks/use-project-shapes";
+import { useSidebarProjects } from "../../hooks/use-sidebar-projects";
 import { useProjects } from "../../hooks/use-trpc";
 import { useProjectGroups } from "../../hooks/use-trpc-project-groups";
 import { formatTimeAgo, tailPath } from "../../lib/format";
 import { appKeys } from "../../lib/keymap";
 import { shortcutLabel, useProjectShortcuts } from "../../lib/live-tabs";
 import type { ProjectsFilter } from "../../lib/project-filter";
+import { groupedOrder } from "../../lib/project-order";
 import {
   ANY_GROUP,
   NO_GROUP,
@@ -192,6 +194,8 @@ export function ProjectList() {
   const groupById = useMemo(() => new Map(groups?.map((g) => [g.id, g])), [groups]);
   const shapes = useProjectShapes();
   const facts = useProjectFacts();
+  const sidebar = useSidebarProjects();
+  const ordered = useMemo(() => groupedOrder(sidebar ?? [], groups ?? []), [sidebar, groups]);
   // Local on purpose: a view you open to find one project should not stay narrowed next time,
   // and the sidebar's own filter must not change under it
   const [query, setQuery] = useState("");
@@ -199,13 +203,13 @@ export function ProjectList() {
   const [group, setGroup] = useState(ANY_GROUP);
   const [sort, setSort] = useState<ProjectsSort>("default");
   const q = query.trim().toLowerCase();
-  const narrowed = Boolean(q) || filter !== "all" || group !== ANY_GROUP;
   // A group deleted while selected selects nothing: fall back to every group
   const groupValue =
     group === ANY_GROUP || group === NO_GROUP || groupById.has(group) ? group : ANY_GROUP;
+  const narrowed = Boolean(q) || filter !== "all" || groupValue !== ANY_GROUP;
   const shown = useMemo(
-    () => viewProjects(projects ?? [], { query: q, filter, group: groupValue, sort }, facts),
-    [projects, q, filter, groupValue, sort, facts],
+    () => viewProjects(ordered, { query: q, filter, group: groupValue, sort }, facts),
+    [ordered, q, filter, groupValue, sort, facts],
   );
 
   // Radix dialogs preventDefault the Esc that closes them, so that one never also leaves the view
