@@ -206,7 +206,7 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 Paths are under `apps/desktop/src/main/` unless they start at the root.
 
 #### Bugs
-- [ ] **BUG-29: tokens and cost per session are always 0.** History hides them, the parallel-run comparator
+- [ ] **BUG-29: tokens and cost per session are always 0** (issue #732). History hides them, the parallel-run comparator
       shows a cost of zero in every column, which is where one decides which run was worth it, and Scoring
       says "Avg Tokens 0". The only writer (`db/queries/token-usage.ts:89`) stores `session_id` and never
       `agent_id`; the readers add up by `agent_id` (`db/queries/agent-history.ts:144`,
@@ -247,7 +247,7 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
       same cases.
 
 #### Performance and cost
-- [ ] **P2-9: every active session rewrites its whole scrollback every 5 s.** `terminal/pty-session-types.ts:51`
+- [ ] **P2-9: every active session rewrites its whole scrollback every 5 s** (issue #734). `terminal/pty-session-types.ts:51`
       and `terminal/pty-scrollback.ts:47-74`: 157 full rewrites and 15.5 MB per minute with 15 sessions, and
       154 ms of CPU per cycle, 3.1% of a core (measured outside the app). Fix: wait by size, 5 s for small
       ones and 30 to 60 s above about 100 KB; wrap it in `trackTask`; the mode without sidecar stays at 5 s.
