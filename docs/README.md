@@ -23,6 +23,7 @@
 |----------|------------|
 | [TASK_TODO.md](./TASK_TODO.md) | The single source of truth for pending work |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) / [../AGENTS.md](../AGENTS.md) | How to contribute, for people and for AI agents |
+| [RESEARCH/TASK_TODO_TRIAGE_2026_12.md](./RESEARCH/TASK_TODO_TRIAGE_2026_12.md) | The board read against the code on 29 Dec 2026: what to apply, what needs a decision, what to leave |
 | [CONVENTIONS.md](./CONVENTIONS.md) | How we write code: size ceiling, DRY, React renders, strict TS and Biome, errors, Electron security, tests and CI |
 | [RESEARCH/TECHNICAL_REVIEW_2026_12.md](./RESEARCH/TECHNICAL_REVIEW_2026_12.md) | Whole-repo review of 29 Dec 2026: baseline, P0/P1/P2 findings with file:line and their state |
 | [RESEARCH/QM_REVIEW_2026_11.md](./RESEARCH/QM_REVIEW_2026_11.md) | qm read against Exegol: ranked ideas with file pointers, what to discard; items 1-3 (idempotent messages, wake chain cap, handoff wording) done |
