@@ -1,4 +1,4 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from "@exegol/ui";
+import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@exegol/ui";
 import type { ReactNode } from "react";
 
 const MAX_LINES = 8;
@@ -16,18 +16,38 @@ export function CountTip({
   label,
   lines = [],
   className,
+  footer,
+  onClick,
   children,
 }: {
   label: string;
   lines?: string[];
   className: string;
+  /** Last line of the tooltip; it mounts when the tooltip opens */
+  footer?: ReactNode;
+  /** A mouse shortcut: the row around it is a button already, so the same action needs a real
+   *  button somewhere else */
+  onClick?: () => void;
   children: ReactNode;
 }) {
   const shown = lines.slice(0, MAX_LINES);
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className={className} role="img" aria-label={label}>
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: see onClick */}
+        <span
+          className={cn(className, onClick && "cursor-pointer hover:opacity-70")}
+          role="img"
+          aria-label={label}
+          onClick={
+            onClick &&
+            ((e) => {
+              e.stopPropagation();
+              onClick();
+            })
+          }
+          onDoubleClick={onClick && ((e) => e.stopPropagation())}
+        >
           {children}
         </span>
       </TooltipTrigger>
@@ -42,6 +62,7 @@ export function CountTip({
         {lines.length > MAX_LINES && (
           <p className="text-text-muted">+{lines.length - MAX_LINES} more</p>
         )}
+        {footer}
       </TooltipContent>
     </Tooltip>
   );

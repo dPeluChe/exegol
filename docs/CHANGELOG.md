@@ -16,6 +16,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- PRs and issues are asked for less: every 2 minutes for the project on screen and every 10 for the others (was 2 for all). A click on a project's PR or issue count, or Refresh in the GitHub menu, updates it at once, and both say when it was last checked
 - Sessions with long output slow the app less: their text is saved to disk every 5 to 60 s, by its length, instead of always every 5 s, a fifth of the writing with 15 busy sessions. A session that ends, and every session when you quit, is still saved whole
 - Messages between agents cost the receiver less: up to 5,000 characters arrive whole in Claude Code (2,500 before, then a pointer to fetch), `agent_send` is ready without a tool search, and its description asks for concrete requests and reviews by diff
 - Idle sessions are suspended after 12 hours by default (was 7 days), set in hours in Settings > General (Off, 6 h, 12 h, 1 to 14 days); a value chosen before carries over

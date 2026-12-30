@@ -1,6 +1,11 @@
 import type { GitHubOverview, GitHubRepoStatus } from "@exegol/shared";
 import { describe, expect, it } from "vitest";
-import { groupByRepo, sessionsInRepoFirst, sessionsOfNamedRepo } from "./github-repos";
+import {
+  groupByRepo,
+  notRefreshedText,
+  sessionsInRepoFirst,
+  sessionsOfNamedRepo,
+} from "./github-repos";
 
 const status = (folder: string, extra?: Partial<GitHubRepoStatus>): GitHubRepoStatus => ({
   name: `o/${folder}`,
@@ -69,5 +74,17 @@ describe("sessionsOfNamedRepo", () => {
     expect(sessionsOfNamedRepo(repos, "web")).toEqual(["a"]);
     expect(sessionsOfNamedRepo(repos, "api")).toEqual(["b"]);
     expect(sessionsOfNamedRepo(repos, null)).toEqual([]);
+  });
+});
+
+describe("notRefreshedText", () => {
+  it("says why a refresh fell short, and in how many repos when only some did", () => {
+    expect(notRefreshedText(overview)).toBeNull();
+    expect(notRefreshedText({ ...overview, notRefreshed: { repos: 1, why: "unreachable" } })).toBe(
+      "GitHub did not answer (1 of 3 repos)",
+    );
+    expect(notRefreshedText({ prs: [], issues: [], repos: [], unavailable: "no-gh" })).toBe(
+      "GitHub CLI (gh) is not installed",
+    );
   });
 });

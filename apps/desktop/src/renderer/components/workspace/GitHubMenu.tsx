@@ -7,15 +7,20 @@ import type {
   GitHubTaskRef,
 } from "@exegol/shared";
 import { cn } from "@exegol/ui";
-import { ChevronLeft, ExternalLink, GitPullRequest } from "lucide-react";
+import { ChevronLeft, ExternalLink, GitPullRequest, RefreshCw } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useProjectContext } from "../../contexts/ProjectContext";
 import { useDismiss } from "../../hooks/use-dismiss";
 import { useLaunchableProviders } from "../../hooks/use-providers";
-import { useFullGitHubOverview, useGitHubOverview } from "../../hooks/use-trpc-github";
+import {
+  useFullGitHubOverview,
+  useGitHubOverview,
+  useRefreshGitHubOverview,
+} from "../../hooks/use-trpc-github";
 import { sessionName } from "../../lib/agent-label";
 import { startTaskInNewTab, takesPrompt, taskLabel } from "../../lib/github-handoff";
 import {
+  checkedAgo,
   groupByRepo,
   reposNotShown,
   sameRepo,
@@ -103,10 +108,36 @@ export function GitHubMenu() {
               onDone={close}
             />
           ) : (
-            <TaskList overview={data} manyRepos={manyRepos} loading={loadingAll} onPick={setMenu} />
+            <>
+              <RefreshRow projectId={projectId} overview={data} />
+              <TaskList
+                overview={data}
+                manyRepos={manyRepos}
+                loading={loadingAll}
+                onPick={setMenu}
+              />
+            </>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function RefreshRow({ projectId, overview }: { projectId: string; overview: GitHubOverview }) {
+  const refresh = useRefreshGitHubOverview(projectId);
+  return (
+    <div className="flex items-center justify-between px-3 pt-1 text-[10px] text-text-muted">
+      {checkedAgo(overview)}
+      <button
+        type="button"
+        onClick={() => refresh.mutate()}
+        disabled={refresh.isPending}
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-white/5 hover:text-text-primary"
+      >
+        <RefreshCw className={cn("h-3 w-3", refresh.isPending && "animate-spin")} />
+        Refresh
+      </button>
     </div>
   );
 }

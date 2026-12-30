@@ -17,9 +17,10 @@ export class AsyncLruCache<K, V> {
     private readonly ttlMs?: number,
   ) {}
 
-  async getOrCompute(key: K, factory: () => Promise<V>): Promise<V> {
+  /** `fresh` skips the cached value, which stays readable by `peek` until the new one lands */
+  async getOrCompute(key: K, factory: () => Promise<V>, fresh = false): Promise<V> {
     const hit = this.cache.get(key);
-    if (hit && (this.ttlMs === undefined || Date.now() - hit.at < this.ttlMs)) {
+    if (!fresh && hit && (this.ttlMs === undefined || Date.now() - hit.at < this.ttlMs)) {
       this.cache.delete(key);
       this.cache.set(key, hit);
       return hit.value;

@@ -269,7 +269,9 @@ or All sessions.
   daily janitor frees `node_modules` and build output from Exegol worktrees idle for a day.
 - **GitHub menu** (top bar, needs `gh`): open PRs with CI state and open issues of the project,
   grouped by repo in a workspace with several; repos you cannot push to are left out. Assign one
-  to an open session or a new tab with its own worktree; Fix CI sends the failed log. With
+  to an open session or a new tab with its own worktree; Fix CI sends the failed log. The project on
+  screen updates every 2 min and the others with a live session every 10; Refresh, or a click on a project's PR or
+  issue count, updates it now. With
   nothing to show, the button says why (no gh, not logged in, no remote).
 - **Oplog**: snapshots of what agents changed, with undo.
 - **Undo a turn**: after each Claude Code turn that changed files, the terminal toolbar shows

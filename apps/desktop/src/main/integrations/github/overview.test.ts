@@ -188,13 +188,15 @@ describe("mergeOverview", () => {
 
   it("keeps what answered when another repo fails, and marks each", () => {
     const merged = mergeOverview([
-      { ref: repo("api"), result: items("api"), sessionIds: ["s1"] },
-      { ref: repo("web"), result: { failed: "other" }, sessionIds: [] },
+      { ref: repo("api"), result: items("api"), at: 20, sessionIds: ["s1"] },
+      { ref: repo("web"), result: { failed: "other" }, at: 5, sessionIds: [] },
       { ref: repo("cli"), result: undefined, sessionIds: [] },
+      { ref: repo("docs"), result: { prs: [], issues: [] }, at: 10, sessionIds: [] },
     ]);
     expect(merged.prs.map((p) => p.repo.folder)).toEqual(["api"]);
-    expect(merged.repos.map((r) => r.status)).toEqual(["ok", "failed", "pending"]);
+    expect(merged.repos.map((r) => r.status)).toEqual(["ok", "failed", "pending", "ok"]);
     expect(merged.repos[0]?.sessionIds).toEqual(["s1"]);
+    expect(merged.checkedAt).toBe(10);
     expect(merged.unavailable).toBeUndefined();
   });
 
@@ -248,6 +250,35 @@ describe("projectOverview", () => {
     );
     expect(overview.repos.map((r) => r.name)).toEqual(["me/root", "me/unknown"]);
     expect(viewed().filter((call) => call === "repo view")).toHaveLength(1);
+  });
+});
+
+describe("a refresh the person asks for", () => {
+  it("asks GitHub again within the 2 min cache, and says when it last answered", async () => {
+    exec.mockReset();
+    const repository = {
+      hasIssuesEnabled: true,
+      pullRequests: { nodes: [] },
+      issues: { nodes: [] },
+    };
+    exec.mockImplementation(async () => ({ stdout: JSON.stringify({ data: { repository } }) }));
+    const asked = () => exec.mock.calls.filter(([, a]) => (a as string[])[1] === "graphql").length;
+    const load = (fresh: boolean) =>
+      projectOverview([{ repo: "me/solo", folder: "", cwd: "", env: {} }], new Map(), fresh, fresh);
+    const first = await load(false);
+    expect(first.checkedAt).toBeGreaterThan(0);
+    expect((await load(false)).checkedAt).toBe(first.checkedAt);
+    expect(asked()).toBe(1);
+    await load(true);
+    expect(asked()).toBe(2);
+
+    exec.mockRejectedValue({ code: 1, stderr: "could not connect" });
+    const failed = await load(true);
+    expect(failed.notRefreshed).toEqual({ repos: 1, why: "unreachable" });
+    expect(failed.unavailable).toBeUndefined();
+    const later = await load(false);
+    expect(later.repos.map((r) => r.status)).toEqual(["ok"]);
+    expect(later.notRefreshed).toBeUndefined();
   });
 });
 
