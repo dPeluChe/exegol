@@ -220,12 +220,6 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
       `pty-scrollback.test.ts` (ENOENT) and `os-contract.test.ts` (timeout). Done when: both are fixed at
       the cause, not with a retry, and 20 runs in a row pass.
 
-#### Performance and cost
-- [ ] **P0-5: cargo and turbo take almost every core** (the test workers are capped since 2026-12-29). No
-      `[build] jobs` in `packages/core-rust/.cargo/config.toml`, no `concurrency` in `turbo.json` (10).
-      Fix: `jobs = 4`, `"concurrency": "2"`. Done when: a local build stays within them and CI takes the
-      same as before.
-
 ### T255: Agents started without an interactive shell (capture the environment once) `added: 2026-12-16`
 **Priority**: P3, to keep in mind (Antonio, 2026-12-16) | **Effort**: M | **Source**: zsh investigation 2026-12-16
 
