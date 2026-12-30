@@ -230,10 +230,6 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
       `windows-tests`, and 5 passed on a retry of the same commit. The two logs read were
       `pty-scrollback.test.ts` (ENOENT) and `os-contract.test.ts` (timeout). Done when: both are fixed at
       the cause, not with a retry, and 20 runs in a row pass.
-- [ ] **P2-14: two tests wait 400 real ms per action.** `browser/tool-outcome.ts:22` (`LOAD_SETTLE_MS`)
-      makes `pane-ownership.test.ts` (8.0 s) and `tool-outcome.test.ts` (7.9 s) the slowest of a 72 s suite.
-      Fix: let a test set that wait to 0. Done when: both finish in about 2 s together (estimated) with the
-      same cases.
 
 #### Performance and cost
 - [ ] **P2-9: every active session rewrites its whole scrollback every 5 s** (issue #734). `terminal/pty-session-types.ts:51`
