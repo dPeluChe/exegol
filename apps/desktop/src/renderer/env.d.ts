@@ -181,7 +181,12 @@ interface Window {
     ) => () => void;
     onSessionsLost: (callback: () => void) => () => void;
     onResumeMissed: (
-      callback: (event: { agentId: string; projectId: string; cliType: string }) => void,
+      callback: (event: {
+        agentId: string;
+        projectId: string;
+        cliType: string;
+        byId: boolean;
+      }) => void,
     ) => () => void;
     /** Exegol gained or lost the focus (another app took it; not a webview or our own windows) */
     onWindowFocus: (callback: (focused: boolean) => void) => () => void;

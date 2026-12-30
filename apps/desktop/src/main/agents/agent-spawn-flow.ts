@@ -25,6 +25,7 @@ import {
   getShellIntegrationZdotdir,
   shellSupportsMarker,
 } from "../terminal/shell-wrappers";
+import type { BlindResume } from "./missed-resume";
 import type { AgentProviderRegistry } from "./registry";
 import {
   oneShotArgs,
@@ -52,8 +53,8 @@ interface PtyInvocation {
   submit: string;
   enableMarker: boolean;
   isPlainShell: boolean;
-  /** Launched with the generic resume flag without knowing a session exists (see missed-resume) */
-  blindResume: boolean;
+  /** Resumes a session not known to still exist (see missed-resume) */
+  blindResume: BlindResume | null;
 }
 
 /**
@@ -108,7 +109,7 @@ export function buildPtyInvocation(
   let args: string[];
   let env: Record<string, string>;
   let stdinCommand: string | null = null;
-  let blindResume = false;
+  let blindResume: BlindResume | null = null;
   let claudeHooksFile: string | null = null;
 
   // oh-my-zsh's interactive update prompt blocks shell init (no ready marker,
@@ -131,7 +132,7 @@ export function buildPtyInvocation(
     const contextPrefix = buildSpawnContext(db, config, projectPath);
     let fullCommand = buildShellCommand(
       registry,
-      agent,
+      config.skipTask ? { ...agent, taskDescription: "" } : agent,
       cliConfig,
       contextPrefix,
       config.accessMode,
@@ -187,15 +188,18 @@ export function buildPtyInvocation(
           config.resumeLocalSessionId,
           agent.id,
         );
+        blindResume = "id";
         logger.info(`[AgentManager] Resuming Claude session ${config.resumeLocalSessionId}`);
       } else if (row?.resume_command) {
         // The stored line names the binary as the CLI printed it; use ours
         fullCommand = withArgs(row.resume_command.trim().split(/\s+/).slice(1).join(" "));
+        blindResume = "id";
         logger.info(
           `[AgentManager] Resuming ${agent.cliType} with stored command: ${row.resume_command}`,
         );
       } else if (row?.claude_session_id && agent.cliType === "claude-code") {
         fullCommand = withArgs(`--resume ${row.claude_session_id}`);
+        blindResume = "id";
         logger.info(`[AgentManager] Resuming Claude via session ID ${row.claude_session_id}`);
       } else {
         const capabilities = registry.get(agent.cliType)?.capabilities;
@@ -210,7 +214,7 @@ export function buildPtyInvocation(
           );
         } else if (lastPart) {
           fullCommand = withArgs(lastPart);
-          blindResume = last === undefined;
+          blindResume = last === undefined ? "last" : null;
         }
       }
     }

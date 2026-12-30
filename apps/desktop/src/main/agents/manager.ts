@@ -37,7 +37,12 @@ import { cleanupWorktree, type WorktreeRecord } from "./agent-worktree-ops";
 import { inheritClaudeTrust, trustOwnFolder } from "./claude-trust";
 import { noteEnterForName } from "./cli-name";
 import { applyLaunchModel } from "./launch-model";
-import { noteAgentInput, noteBlindResume, takeMissedResume } from "./missed-resume";
+import {
+  type BlindResume,
+  noteAgentInput,
+  noteBlindResume,
+  takeMissedResume,
+} from "./missed-resume";
 import { opencodeArgs } from "./opencode-launch";
 import { attachOutputPipeline } from "./output-pipeline";
 import { runPreflight } from "./preflight";
@@ -76,12 +81,15 @@ const STOP_TIMEOUT_MS = 5_000;
 const RESUME_TAIL_CHARS = 4096;
 
 /** The renderer relaunches it fresh in the same pane (Re-launch keeps model, YOLO, access mode) */
-function reportMissedResume(agent: Agent): void {
-  logger.info(`[AgentManager] ${agent.cliType} had no session to continue; started a new one`);
+function reportMissedResume(agent: Agent, kind: BlindResume): void {
+  logger.info(
+    `[AgentManager] ${agent.cliType} had no session to continue (${kind}); started a new one`,
+  );
   broadcast("agent:resume-missed", {
     agentId: agent.id,
     projectId: agent.projectId,
     cliType: agent.cliType,
+    byId: kind === "id",
   });
 }
 
@@ -257,7 +265,7 @@ export class AgentManager {
       (db2, agentId) => cleanupWorktree(db2, agentId, this.worktrees),
       AgentManager.MAX_SCROLLBACK_BYTES,
     );
-    if (blindResume) noteBlindResume(agent.id);
+    if (blindResume) noteBlindResume(agent.id, blindResume);
     const onExit = callbacks.onExit;
     callbacks.onExit = (exitCode: number) => {
       const missed = takeMissedResume(agent.id, {
@@ -269,7 +277,7 @@ export class AgentManager {
       onExit(exitCode);
       // The session it ran (or failed to find) changed this folder's list
       forgetLocalSessions(agent.cliType, cwd);
-      if (missed) reportMissedResume(agent);
+      if (missed) reportMissedResume(agent, missed);
     };
 
     // A resume lands in its source's pane: start at that grid, not redraw from 120x30
