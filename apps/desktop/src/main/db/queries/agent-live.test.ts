@@ -4,7 +4,7 @@ import { join } from "node:path";
 import Database from "libsql";
 import { afterAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../migrations";
-import { listSuspendedSessions, liveSiblingOf } from "./agent-live";
+import { listLiveOrRecentAgentIds, listSuspendedSessions, liveSiblingOf } from "./agent-live";
 
 const root = mkdtempSync(join(tmpdir(), "exegol-live-"));
 const sub = join(root, "sub");
@@ -25,6 +25,23 @@ describe("liveSiblingOf", () => {
 
   it("does not count an agent at the root for a subfolder", () => {
     expect(liveSiblingOf([{ id: "b", cwd: root }], sub, "self")).toBeNull();
+  });
+});
+
+describe("listLiveOrRecentAgentIds", () => {
+  it("has live sessions however old and those that just ended, not older ones", () => {
+    const db = new Database(":memory:");
+    runMigrations(db);
+    db.prepare("INSERT INTO projects (id, name, path) VALUES ('p1', 'One', '/a')").run();
+    const add = db.prepare(
+      `INSERT INTO agents (id, project_id, cli_type, status, task_description, started_at, stopped_at)
+       VALUES (?, 'p1', 'claude-code', ?, 't', 100, unixepoch() - ?)`,
+    );
+    add.run("live", "waiting_input", null);
+    add.run("lost", "crashed", 60);
+    add.run("old", "stopped", 7200);
+    add.run("undated", "failed", null);
+    expect([...listLiveOrRecentAgentIds(db, 3600)].sort()).toEqual(["live", "lost"]);
   });
 });
 

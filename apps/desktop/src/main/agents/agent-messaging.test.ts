@@ -739,16 +739,17 @@ describe("long messages are delivered as a pointer", () => {
       fromAgentId: "a1",
       toAgentId: "a2",
       text: `${LONG}-restart`,
+      inReplyTo: "asked-1",
     });
     // Simulate a main-process restart: the pointer is in the agent's scrollback
     // but our refs died with the process.
     clearAgentMessageQueue(db, "a2");
 
     const pulled = checkAgentMessages(db, "a2");
-    expect(pulled.messages.map((m) => m.messageId)).toContain(res.messageId);
-    expect(pulled.messages.find((m) => m.messageId === res.messageId)?.text).toBe(
-      `${LONG}-restart`,
-    );
+    expect(pulled.messages.find((m) => m.messageId === res.messageId)).toMatchObject({
+      text: `${LONG}-restart`,
+      inReplyTo: "asked-1",
+    });
   });
 
   it("submits with a separate carriage return after the paste", () => {

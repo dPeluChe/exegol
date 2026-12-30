@@ -12,8 +12,6 @@ export const STALL_MS = 100;
 const IGNORE_OVER_MS = 10_000;
 const LOG_EVERY_MS = 10_000;
 const KEPT = 64;
-/** Wall clock ahead of the monotonic one by more than this: the machine slept in between */
-const CLOCK_SKEW_MS = 1_000;
 
 export interface Run {
   label: string;
@@ -30,7 +28,6 @@ let longest: Run | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let tickMs = TICK_MS;
 let lastLogAt = -Infinity;
-let listening = false;
 let held = { count: 0, worstMs: 0 };
 
 const spanOf = (r: Run) => (r.syncEnd ?? r.start) - r.start;
@@ -99,43 +96,26 @@ export function stallLine(blockMs: number, b: Blame, suppressed: typeof held): s
   ].join(" | ");
 }
 
-export interface Clocks {
-  wall: number;
-  mono: number;
-}
+let asleep = false;
+let sleptSinceTick = false;
 
-/**
- * Whether the machine slept between two ticks. Two independent signals, because each fails
- * somewhere: the wall clock gaining on the monotonic one (macOS and Linux monotonic clocks stop
- * in sleep, Windows' does not; and no event can arrive late), and a `powerMonitor` suspend or
- * resume stamped (monotonic) inside the stretch (covers Windows; an event delivered after the
- * process woke is still stamped at delivery, so a late one is caught by the next tick or the clocks).
- */
-export function spansSuspend(
-  prev: Clocks,
-  now: Clocks,
-  powerMarks: readonly number[],
-  skewMs = CLOCK_SKEW_MS,
-): boolean {
-  if (now.wall - prev.wall - (now.mono - prev.mono) > skewMs) return true;
-  return powerMarks.some((t) => t >= prev.mono && t <= now.mono);
-}
-
-/** Monotonic stamps of powerMonitor suspend/resume events not yet past a tick */
-let powerMarks: number[] = [];
-const markPower = () => {
-  powerMarks.push(performance.now());
+/** A sleeping Mac wakes for a moment many times with no event of its own, so the whole time between
+ *  suspend and resume counts, not only the ticks beside them. The clocks cannot tell: Node's
+ *  monotonic one goes on in sleep on macOS */
+const onSuspend = () => {
+  asleep = true;
+};
+/** Can land before the first tick awake, whose stretch is still sleep */
+const onResume = () => {
+  asleep = false;
+  sleptSinceTick = true;
 };
 
 /** The tick came late, or a tracked stretch ran long between two ticks */
-function tick(last: number, lastWall: number): void {
+function tick(last: number): void {
   const now = performance.now();
-  const slept = spansSuspend(
-    { wall: lastWall, mono: last },
-    { wall: Date.now(), mono: now },
-    powerMarks,
-  );
-  powerMarks = [];
+  const slept = asleep || sleptSinceTick;
+  sleptSinceTick = false;
   if (slept) {
     longest = null;
     return;
@@ -157,37 +137,21 @@ function tick(last: number, lastWall: number): void {
   held = { count: 0, worstMs: 0 };
 }
 
-export function startStallWatch(): void {
-  if (timer) return;
-  if (!listening) {
-    powerMonitor.on("suspend", markPower);
-    powerMonitor.on("resume", markPower);
-    listening = true;
-  }
+function startTicks(): void {
   let last = performance.now();
-  let lastWall = Date.now();
   timer = setInterval(() => {
-    tick(last, lastWall);
+    tick(last);
     last = performance.now();
-    lastWall = Date.now();
   }, tickMs);
   timer.unref?.();
 }
 
-function stopTimer(): void {
-  if (timer) clearInterval(timer);
-  timer = null;
-}
-
-/** Stops the tick and the power listeners */
-export function stopStallWatch(): void {
-  stopTimer();
-  if (listening) {
-    powerMonitor.off("suspend", markPower);
-    powerMonitor.off("resume", markPower);
-    listening = false;
-  }
-  powerMarks = [];
+/** Needs the app ready: `powerMonitor` does not work before */
+export function startStallWatch(): void {
+  if (timer) return;
+  powerMonitor.on("suspend", onSuspend);
+  powerMonitor.on("resume", onResume);
+  startTicks();
 }
 
 /** Ticks every 50 ms while a window has the focus, else every second */
@@ -196,6 +160,6 @@ export function setStallWatchPace(focused: boolean): void {
   if (next === tickMs) return;
   tickMs = next;
   if (!timer) return;
-  stopTimer();
-  startStallWatch();
+  clearInterval(timer);
+  startTicks();
 }

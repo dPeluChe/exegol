@@ -31,7 +31,8 @@
       "apps/**/*.tsx",
       "packages/shared/**/*.ts",
       "packages/ui/**/*.ts",
-      "packages/ui/**/*.tsx"
+      "packages/ui/**/*.tsx",
+      "packages/cli/**/*.ts"
     ]
   },
   "overrides": [

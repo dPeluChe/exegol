@@ -16,6 +16,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The Projects view filters by live agents, waiting on you, suspended sessions or group, and sorts by last active or name; it combines with the search, starts in the order the sidebar shows, and after a search or filter Enter opens the first project shown. Esc in its filter menu, or any menu like it, closes only the menu
+- The CLI updates notice has a checkbox per CLI (all on): Update and restart updates and restarts only the checked ones, and a CLI left unchecked stays unchecked until it has a newer version
 - Images in a file preview zoom and pan: trackpad pinch, Ctrl or Cmd + wheel, double click, corner buttons or + - 0; drag or scroll to move around
 - An alert when a session, or a project's sessions together, holds more than half of the machine's cores for 5 minutes, naming the program (Settings > General > Sessions: Off, 25%, 50%, 75%). Shorter spikes never alert and nothing is stopped
 - Sidebar Projects filter beside the order button: all, with live sessions, with suspended sessions, waiting on you, nothing open; remembered across launches
@@ -24,6 +26,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The log no longer reports `[Stall]` lines while the machine sleeps
+- Tasks board: archiving never overwrites a `docs/tasks_completed.md` it could not read whole, Create TODO.md opens an existing `docs/TODO.md` instead of replacing it with the template, and both show an error instead of failing silently
+- An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
+- Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
+- Reading a CLI's version runs its binary directly instead of through a shell, so an unusual folder name on PATH is never interpreted
+- The daily cleanup runs every day (it skipped some), and removes the config files Exegol writes for each session once it ended over a day ago: they were kept forever, and the MCP one holds the session's token
 - Resuming a session shows its name in Exegol and in its CLI everywhere: the launcher's chips, Continue last (all CLIs), "Resume a session by name" and Recent sessions. Claude's own titles were missed in most sessions and the first message shown instead
 - Continue last in Claude Code opens exactly the session it names, never one a live agent is running
 - Automatic Claude runs (`claude -p`, the SDK) no longer fill the resume list or count as the last session to continue
@@ -57,10 +65,6 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Less work on the app's main thread: agent hook events, saved terminal history and the disk numbers in Resources are read without blocking it, a slow metrics read no longer overlaps the next one, the updater library loads only in installed builds, and startup no longer rewrites the browser cookie settings every time
 - Resizing or closing a terminal whose session already ended no longer leaves the app waiting 10 seconds for an answer, which could raise a false "terminals not responding" warning. Terminal host 1.7.5, compatible
 - Sessions that print a lot in small pieces no longer slow the app down as their output piles up, and an attention notice reads only the end of the output
-
-### Fixed
-
-- The log no longer reports `[Stall]` lines for a laptop going to sleep and waking up
 
 ## [0.6.1] — 2026-12-11 — Terminals stop using up ptys, sessions restart onto updated CLIs, suspended sessions say why
 

@@ -2,17 +2,29 @@ import type { AgentStatus, Project, ProjectGroup, ProjectShape } from "@exegol/s
 import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from "@exegol/ui";
 import { ArrowLeft, Clock, Cuboid, FolderGit2, GitBranch, Pause, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useProjectFacts } from "../../hooks/use-project-facts";
 import { useProjectShapes } from "../../hooks/use-project-shapes";
+import { useSidebarProjects } from "../../hooks/use-sidebar-projects";
 import { useProjects } from "../../hooks/use-trpc";
 import { useProjectGroups } from "../../hooks/use-trpc-project-groups";
 import { formatTimeAgo, tailPath } from "../../lib/format";
 import { appKeys } from "../../lib/keymap";
 import { shortcutLabel, useProjectShortcuts } from "../../lib/live-tabs";
+import type { ProjectsFilter } from "../../lib/project-filter";
+import { groupedOrder } from "../../lib/project-order";
+import {
+  ANY_GROUP,
+  NO_GROUP,
+  PROJECTS_SORTS,
+  type ProjectsSort,
+  viewProjects,
+} from "../../lib/projects-view";
 import { isLiveAgent, useAgentStore } from "../../stores/agents";
 import { useAppStore } from "../../stores/app";
 import { ProjectAvatar } from "../common/ProjectAvatar";
 import { ProjectChip } from "../common/ProjectChip";
 import { StatusDot } from "../common/StatusDot";
+import { ProjectsFilterMenu } from "../layout/ProjectsFilterMenu";
 import { AddProjectDialog } from "./AddProjectDialog";
 
 interface LiveCounts {
@@ -166,8 +178,8 @@ function ProjectCard({
   );
 }
 
-const matches = (p: Project, q: string) =>
-  p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q);
+const selectClass =
+  "h-8 rounded-md border border-border bg-bg-secondary px-1.5 text-xs text-text-secondary outline-none focus:border-[var(--accent)]/60";
 
 export function ProjectList() {
   const { data: projects, isLoading, isError } = useProjects();
@@ -181,9 +193,24 @@ export function ProjectList() {
   const shortcuts = useProjectShortcuts();
   const groupById = useMemo(() => new Map(groups?.map((g) => [g.id, g])), [groups]);
   const shapes = useProjectShapes();
+  const facts = useProjectFacts();
+  const sidebar = useSidebarProjects();
+  const ordered = useMemo(() => groupedOrder(sidebar ?? [], groups ?? []), [sidebar, groups]);
+  // Local on purpose: a view you open to find one project should not stay narrowed next time,
+  // and the sidebar's own filter must not change under it
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<ProjectsFilter>("all");
+  const [group, setGroup] = useState(ANY_GROUP);
+  const [sort, setSort] = useState<ProjectsSort>("default");
   const q = query.trim().toLowerCase();
-  const shown = q ? (projects ?? []).filter((p) => matches(p, q)) : (projects ?? []);
+  // A group deleted while selected selects nothing: fall back to every group
+  const groupValue =
+    group === ANY_GROUP || group === NO_GROUP || groupById.has(group) ? group : ANY_GROUP;
+  const narrowed = Boolean(q) || filter !== "all" || groupValue !== ANY_GROUP;
+  const shown = useMemo(
+    () => viewProjects(ordered, { query: q, filter, group: groupValue, sort }, facts),
+    [ordered, q, filter, groupValue, sort, facts],
+  );
 
   // Radix dialogs preventDefault the Esc that closes them, so that one never also leaves the view
   useEffect(() => {
@@ -232,13 +259,53 @@ export function ProjectList() {
                     setQuery("");
                   }
                   const first = shown[0];
-                  if (e.key === "Enter" && q && first)
+                  // The first card shown, so filters and sort apply to Enter too
+                  if (e.key === "Enter" && narrowed && first)
                     useAppStore.getState().setActiveProject(first.id);
                 }}
                 placeholder={`Search ${projects.length} projects`}
                 className="min-w-0 flex-1 bg-transparent text-text-primary outline-none placeholder:text-text-muted"
               />
             </label>
+          )}
+          {projects && projects.length > 0 && (
+            <>
+              <ProjectsFilterMenu
+                buttonClass="flex h-8 items-center gap-1 rounded-md border border-border px-2 text-xs text-text-muted hover:text-text-secondary"
+                value={filter}
+                onChange={setFilter}
+              />
+              {groups && groups.length > 0 && (
+                <select
+                  aria-label="Group"
+                  title="Group"
+                  value={groupValue}
+                  onChange={(e) => setGroup(e.target.value)}
+                  className={selectClass}
+                >
+                  <option value={ANY_GROUP}>All groups</option>
+                  <option value={NO_GROUP}>No group</option>
+                  {groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="Sort"
+                title="Sort"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as ProjectsSort)}
+                className={selectClass}
+              >
+                {PROJECTS_SORTS.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </>
           )}
           <Button
             onClick={() => setAddDialogOpen(true)}
@@ -284,7 +351,9 @@ export function ProjectList() {
         )}
 
         {projects && projects.length > 0 && shown.length === 0 && (
-          <p className="py-10 text-center text-xs text-text-muted">No project matches "{query}"</p>
+          <p className="py-10 text-center text-xs text-text-muted">
+            {q ? `No project matches "${query}"` : "No project matches these filters"}
+          </p>
         )}
 
         {shown.length > 0 && (

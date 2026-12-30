@@ -1,18 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./logger", () => ({ logger: { warn: vi.fn(), info: vi.fn() } }));
 
-vi.mock("electron", () => ({ powerMonitor: { on: vi.fn(), off: vi.fn() } }));
+const power = new EventEmitter();
+vi.mock("electron", () => ({ powerMonitor: power }));
 
-import { powerMonitor } from "electron";
-import {
-  blame,
-  spansSuspend,
-  stallLine,
-  startStallWatch,
-  stopStallWatch,
-  trackTask,
-} from "./main-stalls";
+const { logger } = await import("./logger");
+const { blame, setStallWatchPace, stallLine, startStallWatch, trackTask } = await import(
+  "./main-stalls"
+);
 
 describe("blame", () => {
   const sync = [
@@ -65,33 +62,42 @@ describe("trackTask", () => {
   });
 });
 
-describe("spansSuspend", () => {
-  const prev = { wall: 1_000_000, mono: 5_000 };
+describe("the watch and system sleep", () => {
+  afterEach(() => vi.useRealTimers());
 
-  it("is false for a plain stall: both clocks moved together", () => {
-    expect(spansSuspend(prev, { wall: 1_000_400, mono: 5_400 }, [])).toBe(false);
-  });
-
-  it("is true when the wall clock gained on the monotonic one (sleep on macOS and Linux)", () => {
-    expect(spansSuspend(prev, { wall: 1_008_000, mono: 5_300 }, [])).toBe(true);
-  });
-
-  it("is true when a power event fell inside the stretch (Windows, clocks agree)", () => {
-    expect(spansSuspend(prev, { wall: 1_004_000, mono: 9_000 }, [7_000])).toBe(true);
-    expect(spansSuspend(prev, { wall: 1_004_000, mono: 9_000 }, [4_000, 9_500])).toBe(false);
-  });
-});
-
-describe("startStallWatch / stopStallWatch", () => {
-  it("listens to suspend and resume once and releases them on stop", () => {
-    const on = vi.mocked(powerMonitor.on);
-    const off = vi.mocked(powerMonitor.off);
-    on.mockClear();
-    off.mockClear();
+  it("logs a stall awake, and none between suspend and resume or in the tick that wakes", () => {
+    vi.useFakeTimers();
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const warn = vi.mocked(logger.warn);
+    const tickAfter = (ms: number) => {
+      clock += ms;
+      vi.advanceTimersByTime(50);
+    };
     startStallWatch();
+
+    tickAfter(400);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    power.emit("suspend");
+    tickAfter(20_000);
+    // Moments awake inside the sleep: late ticks with no power event near them
+    for (let i = 0; i < 3; i++) tickAfter(9_400);
+    power.emit("resume");
+    tickAfter(9_400);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    tickAfter(20_000); // over the 10 s cap, and past the log's own pause
+    tickAfter(300);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.lastCall?.[0]).not.toContain("more since the last line");
+  });
+
+  it("listens once however often the pace changes", () => {
+    setStallWatchPace(false);
+    setStallWatchPace(true);
     startStallWatch();
-    expect(on.mock.calls.map((c) => c[0])).toEqual(["suspend", "resume"]);
-    stopStallWatch();
-    expect(off.mock.calls.map((c) => c[0])).toEqual(["suspend", "resume"]);
+    expect(power.listenerCount("suspend")).toBe(1);
+    expect(power.listenerCount("resume")).toBe(1);
   });
 });
