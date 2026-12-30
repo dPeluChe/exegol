@@ -42,11 +42,12 @@ export async function handleScreenshot(
   pane: BrowserPaneHandle,
   args: Record<string, unknown>,
 ) {
+  const startedAt = Date.now();
   const { page, needsUser, loadFailed } = await inspect(db, ctx, pane);
   // A login the user is filling in holds what they type, like a one-time code
   const typing = needsUser && getPaneControl(pane.paneId)?.userHasControl;
   if (!page || typing) return pageUnavailable(pane, needsUser, loadFailed);
-  const jpeg = await pane.capture(args.full_page === true);
+  const jpeg = await pane.capture(args.full_page === true, startedAt);
   // The page may have left the allowed hosts while it was being captured
   const url = pane.getUrl();
   if (isOutsideAllowlist(url, allowedHostsOf(db, ctx.projectId))) {

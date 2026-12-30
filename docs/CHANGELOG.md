@@ -26,6 +26,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
 - Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
 - Reading a CLI's version runs its binary directly instead of through a shell, so an unusual folder name on PATH is never interpreted
 - The daily cleanup runs every day (it skipped some), and removes the config files Exegol writes for each session once it ended over a day ago: they were kept forever, and the MCP one holds the session's token

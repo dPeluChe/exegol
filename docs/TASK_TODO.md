@@ -57,7 +57,7 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 - T256 what idle live sessions hold: decide the idle suspend default (5.3 GB in 17 sessions idle 6-24 h), show them, processes left behind
 - T253 stdio MCP servers through npx: measure the start time, show them, Doctor offers the cheaper form
 - T258 cost of context and messages between agents: MCP per project first, then batching, messages that do not wake, context per session
-- T259 `browser_screenshot` gives no answer in 30 s (11 of 224 calls)
+- T259 `browser_screenshot` of a pane that draws no frame: reproduce it (it answers in time now)
 - Then: T181 retention, T175.4 claims (in T165), T183.2 background opt-in
 
 **D. From the gentle-shell-gpui review** (Antonio, 2026-12-07, in this order; `RESEARCH/GENTLE_SHELL_GPUI_2026_12.md`)
@@ -279,7 +279,8 @@ Review rounds are not to be limited: the aim is that each one costs less. Amount
 
 28 of 224 calls failed: 11 with no answer in 30 s, 5 with `UnknownVizError`, 2 with a page script timeout; the rest had no pane.
 - [ ] Reproduce with the pane in a hidden tab or a kept hidden project, where Chromium may draw no frame
-- [ ] Answer before the bridge's 30 s with a status the agent can act on, and retry once on `UnknownVizError`
+- The answer before 30 s and the retry shipped 2026-12-29 (`browser/capture-guard.ts`)
+- [ ] A full page capture that never ends leaves its style in the page (hidden scrollbars) until a reload, and a second one saves that as the original: allow one at a time per pane
 
 ### T252: A native bridge for Exegol's MCP `added: 2026-12-16`
 **Priority**: P2 | **Effort**: M | **Source**: `RESEARCH/MCP_FOOTPRINT_AND_RESTART_LOAD_2026_11.md`, "Measured again" (option B; option A, HTTP, not recommended)
