@@ -205,10 +205,8 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 Paths are under `apps/desktop/src/main/` unless they start at the root.
 
 #### Tests
-- [ ] **Windows CI fails on races.** 16 of the 22 runs with a failure or a retry in 30 days failed only in
-      `windows-tests`, and 5 passed on a retry of the same commit. The two logs read were
-      `pty-scrollback.test.ts` (ENOENT) and `os-contract.test.ts` (timeout). Done when: both are fixed at
-      the cause, not with a retry, and 20 runs in a row pass.
+- [ ] **Windows CI failed on races**: the causes found are fixed (databases left open crashed the worker, two
+      waits were too short). Done when 20 `windows-tests` runs in a row pass on main; if one fails, read its log.
 
 #### Performance and cost
 - [ ] **P0-5: cargo and turbo take almost every core** (the test workers are capped since 2026-12-29). No

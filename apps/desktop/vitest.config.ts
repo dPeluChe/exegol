@@ -5,6 +5,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     globals: true,
+    setupFiles: ["./test/setup.ts"],
     // Tests that run real git (worktrees, snapshots) take over 5 s on the Windows runner
     testTimeout: process.platform === "win32" ? 30_000 : 5_000,
     hookTimeout: process.platform === "win32" ? 30_000 : 10_000,
@@ -26,6 +27,7 @@ export default defineConfig({
     },
     alias: {
       "@exegol/shared": path.resolve(__dirname, "../../packages/shared/src"),
+      libsql: path.resolve(__dirname, "test/libsql.ts"),
     },
   },
   resolve: {
