@@ -22,12 +22,11 @@ const modelId = z.object({ id: anyId });
 const speechId = anyId.refine((value) => !!findModel(value), "not a speech-to-text model");
 
 // A non-commercial license is only accepted with the user's explicit OK from the confirm dialog
-const licensed = <T extends z.ZodTypeAny>(id: T) =>
+const licensed = (id: z.ZodType<string>) =>
   z
     .object({ id, acceptNonCommercial: z.boolean().default(false) })
     .refine(
-      (input) =>
-        input.acceptNonCommercial || findDownloadable(input.id as string)?.commercialUse !== false,
+      (input) => input.acceptNonCommercial || findDownloadable(input.id)?.commercialUse !== false,
       "this model's license is non-commercial: confirm it first",
     );
 const licensedModel = licensed(anyId);

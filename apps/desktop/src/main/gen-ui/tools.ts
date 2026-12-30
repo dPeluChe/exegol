@@ -30,7 +30,7 @@ export const genUi = new GenUiRegistry({
 
 const invalid = (msg: string) => new ExegolToolError(msg, -32602);
 
-function issues(error: { issues: { path: (string | number)[]; message: string }[] }): string {
+function issues(error: { issues: { path: PropertyKey[]; message: string }[] }): string {
   return error.issues
     .slice(0, 5)
     .map((i) => `${i.path.join(".") || "input"}: ${i.message}`.slice(0, 120))

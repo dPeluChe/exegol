@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compactDuration } from "../lib/duration";
-import { settingsSchema } from "../schemas/settings";
+import { settingsSchema, settingsUpdateSchema } from "../schemas/settings";
 import { idleSuspendHoursOf } from "./settings";
 
 describe("compactDuration", () => {
@@ -13,8 +13,7 @@ describe("compactDuration", () => {
 });
 
 describe("stuckTurnAlertMinutes", () => {
-  const parse = (m: number) =>
-    settingsSchema.partial().safeParse({ stuckTurnAlertMinutes: m }).success;
+  const parse = (m: number) => settingsUpdateSchema.safeParse({ stuckTurnAlertMinutes: m }).success;
 
   it("is off by default", () => {
     expect(settingsSchema.parse({}).stuckTurnAlertMinutes).toBe(0);
@@ -23,6 +22,15 @@ describe("stuckTurnAlertMinutes", () => {
   it("takes 0 or 5 minutes to 7 days, whole minutes only", () => {
     expect([0, 5, 90, 10_080].map(parse)).toEqual([true, true, true, true]);
     expect([-1, 3, 10_081, 30.5].map(parse)).toEqual([false, false, false, false]);
+  });
+});
+
+describe("settingsUpdateSchema", () => {
+  it("returns only the keys an edit sends, never the other defaults", () => {
+    expect(settingsUpdateSchema.parse({})).toEqual({});
+    for (const [key, value] of Object.entries(settingsSchema.parse({}))) {
+      expect(settingsUpdateSchema.parse({ [key]: value })).toEqual({ [key]: value });
+    }
   });
 });
 

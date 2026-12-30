@@ -75,7 +75,7 @@ export type GenUiTableSelect = (typeof GEN_UI_TABLE_SELECT)[number];
 const tableColumn = z.object({ id, label, type: z.enum(["text", "number"]).optional() });
 const tableRow = z.object({
   id,
-  cells: z.record(z.union([z.string().max(GEN_UI_LIMITS.cell), z.number()])),
+  cells: z.record(z.string(), z.union([z.string().max(GEN_UI_LIMITS.cell), z.number()])),
 });
 
 export const genUiTableSpec = z
@@ -146,9 +146,9 @@ export const genUiAnswer = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("submit"),
     checked: z.array(id).max(GEN_UI_LIMITS.rows).optional(),
-    notes: z.record(z.string().max(GEN_UI_LIMITS.note)).optional(),
+    notes: z.record(z.string(), z.string().max(GEN_UI_LIMITS.note)).optional(),
     values: z
-      .record(z.union([z.string().max(GEN_UI_LIMITS.value), z.number(), z.boolean()]))
+      .record(z.string(), z.union([z.string().max(GEN_UI_LIMITS.value), z.number(), z.boolean()]))
       .optional(),
   }),
   z.object({

@@ -28,7 +28,7 @@ const storagePaths = (): StoragePaths => ({
 /** Exegol's disk use (Settings > Storage). Folders are chosen here by category, never by a renderer path */
 export const storageRouter = router({
   report: publicProcedure
-    .input(z.object({ fresh: z.boolean().default(false) }).default({}))
+    .input(z.object({ fresh: z.boolean().default(false) }).prefault({}))
     .query(({ ctx, input }) => getStorageReport(storagePaths(), listProjects(ctx.db), input.fresh)),
 
   openFolder: publicProcedure

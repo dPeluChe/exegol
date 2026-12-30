@@ -48,7 +48,7 @@ export const agentProviderProcedures = {
         name: z.string().min(1),
         command: z.string().min(1),
         args: z.array(z.string()).default([]),
-        env: z.record(z.string()).default({}),
+        env: z.record(z.string(), z.string()).default({}),
         argsTemplate: z.string().default("{command} {task}"),
         icon: z.string().max(3).default("?"),
         color: z.string().default("#6B7280"),
@@ -64,7 +64,7 @@ export const agentProviderProcedures = {
             promptFlag: z.string().default(""),
             pipelineIdleCloseSeconds: z.number().default(0),
           })
-          .default({}),
+          .prefault({}),
         enabled: z.boolean().default(true),
       }),
     )
