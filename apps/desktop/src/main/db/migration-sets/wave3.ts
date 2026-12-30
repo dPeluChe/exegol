@@ -340,4 +340,10 @@ export const wave3Migrations: Migration[] = [
       "DELETE FROM settings WHERE key = 'token_usage_import';",
     ].join("\n"),
   },
+  {
+    // The reply link only lived in the delivered header, so messages per thread or review could not be
+    // counted. No foreign key (the answered message may be gone) and no index: nothing filters on it yet
+    id: "w3_054_messages_in_reply_to",
+    sql: "ALTER TABLE messages ADD COLUMN in_reply_to TEXT;",
+  },
 ];

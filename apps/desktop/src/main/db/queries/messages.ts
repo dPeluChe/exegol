@@ -16,6 +16,7 @@ function mapMessageRow(row: Record<string, unknown>): AgentMessage {
     createdAt: row.created_at as number,
     readAt: (row.read_at as number) ?? null,
     deliveryState: (row.delivery_state as MessageDeliveryState) ?? null,
+    inReplyTo: (row.in_reply_to as string) ?? null,
   };
 }
 
@@ -31,12 +32,14 @@ export function sendMessage(
     /** T170.1: the sender's own retry key — unique per sender, enforced by index. */
     clientKey?: string | null;
     deliveryState?: MessageDeliveryState;
+    /** The message id this one answers; kept even once that message is gone */
+    inReplyTo?: string | null;
   },
 ): AgentMessage {
   const id = nanoid();
   db.prepare(
-    `INSERT INTO messages (id, from_agent_id, to_agent_id, type, content, client_key, delivery_state)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO messages (id, from_agent_id, to_agent_id, type, content, client_key, delivery_state, in_reply_to)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     data.fromAgentId,
@@ -45,6 +48,7 @@ export function sendMessage(
     data.content,
     data.clientKey ?? null,
     data.deliveryState ?? null,
+    data.inReplyTo ?? null,
   );
   // biome-ignore lint/style/noNonNullAssertion: row was just inserted
   return getMessage(db, id)!;
