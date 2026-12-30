@@ -12,10 +12,10 @@
  *   exegol help            Show this help
  */
 
-import { closeDb } from "./db";
 import { projectsCommand } from "./commands/projects";
 import { searchCommand } from "./commands/search";
 import { statusCommand } from "./commands/status";
+import { closeDb } from "./db";
 
 const VERSION = "0.4.0";
 

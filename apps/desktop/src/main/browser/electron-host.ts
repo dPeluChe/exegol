@@ -122,13 +122,17 @@ function handleFor(r: Registered, wc: WebContents): BrowserPaneHandle {
     },
     awaitLoad: () => awaitPageLoad(wc),
     loadState: () => loadOf(wc.id),
-    capture: (fullPage) =>
-      guardedCapture(async () => {
-        if (fullPage) return opaqueJpeg(await captureFullPage(wc, AGENT_FULL_PAGE), 80);
-        const img = await wc.capturePage();
-        const fits = img.getSize().width <= SCREENSHOT_MAX_WIDTH;
-        return opaqueJpeg(fits ? img : img.resize({ width: SCREENSHOT_MAX_WIDTH }), 80);
-      }, fullPage),
+    capture: (fullPage, startedAt) =>
+      guardedCapture(
+        async () => {
+          if (fullPage) return opaqueJpeg(await captureFullPage(wc, AGENT_FULL_PAGE), 80);
+          const img = await wc.capturePage();
+          const fits = img.getSize().width <= SCREENSHOT_MAX_WIDTH;
+          return opaqueJpeg(fits ? img : img.resize({ width: SCREENSHOT_MAX_WIDTH }), 80);
+        },
+        fullPage,
+        startedAt,
+      ),
     moveMouse: (x, y) => {
       markAgentInput(wc.id);
       const zoom = wc.getZoomFactor();

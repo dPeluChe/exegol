@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExegolToolError } from "../mcp/exegol-protocol";
-import { CAPTURE_STALLED, guardedCapture, VISIBLE_CAPTURE_BUDGET_MS } from "./capture-guard";
+import {
+  CAPTURE_FAILED,
+  CAPTURE_STALLED,
+  guardedCapture,
+  VISIBLE_CAPTURE_BUDGET_MS,
+} from "./capture-guard";
 
 class UnknownVizError extends Error {}
 
@@ -26,6 +31,13 @@ describe("guardedCapture", () => {
     expect(await result).toBeInstanceOf(ExegolToolError);
   });
 
+  it("counts the time the call already spent reading a slow page", async () => {
+    const stuck = () => new Promise<string>(() => {});
+    const result = guardedCapture(stuck, true, Date.now() - 20_000).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await result).toBeInstanceOf(ExegolToolError);
+  });
+
   it("retries once after an UnknownVizError and returns the image", async () => {
     const capture = vi
       .fn<() => Promise<string>>()
@@ -37,11 +49,11 @@ describe("guardedCapture", () => {
     expect(capture).toHaveBeenCalledTimes(2);
   });
 
-  it("gives the second failure when the retry fails too", async () => {
+  it("says what to do when the retry fails too", async () => {
     const capture = vi.fn().mockRejectedValue(new UnknownVizError("viz"));
     const result = guardedCapture(capture, false).catch((e) => e);
     await vi.advanceTimersByTimeAsync(500);
-    expect(await result).toBeInstanceOf(UnknownVizError);
+    expect(await result).toMatchObject({ message: CAPTURE_FAILED, code: -32026 });
     expect(capture).toHaveBeenCalledTimes(2);
   });
 

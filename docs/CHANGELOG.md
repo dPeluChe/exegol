@@ -16,6 +16,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The Projects view filters by live agents, waiting on you, suspended sessions or group, and sorts by last active or name; it combines with the search, starts in the order the sidebar shows, and after a search or filter Enter opens the first project shown. Esc in its filter menu, or any menu like it, closes only the menu
+- The CLI updates notice has a checkbox per CLI (all on): Update and restart updates and restarts only the checked ones, and a CLI left unchecked stays unchecked until it has a newer version
 - Images in a file preview zoom and pan: trackpad pinch, Ctrl or Cmd + wheel, double click, corner buttons or + - 0; drag or scroll to move around
 - An alert when a session, or a project's sessions together, holds more than half of the machine's cores for 5 minutes, naming the program (Settings > General > Sessions: Off, 25%, 50%, 75%). Shorter spikes never alert and nothing is stopped
 - Sidebar Projects filter beside the order button: all, with live sessions, with suspended sessions, waiting on you, nothing open; remembered across launches
@@ -24,7 +26,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 12 s (22 s full page) with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
+- An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
+- Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
+- Reading a CLI's version runs its binary directly instead of through a shell, so an unusual folder name on PATH is never interpreted
+- The daily cleanup runs every day (it skipped some), and removes the config files Exegol writes for each session once it ended over a day ago: they were kept forever, and the MCP one holds the session's token
 - Resuming a session shows its name in Exegol and in its CLI everywhere: the launcher's chips, Continue last (all CLIs), "Resume a session by name" and Recent sessions. Claude's own titles were missed in most sessions and the first message shown instead
 - Continue last in Claude Code opens exactly the session it names, never one a live agent is running
 - Automatic Claude runs (`claude -p`, the SDK) no longer fill the resume list or count as the last session to continue
