@@ -40,12 +40,9 @@
   },
   "packageManager": "bun@1.2.23",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "license": "MIT",
-  "overrides": {
-    "dompurify": "3.5.2"
-  },
   "patchedDependencies": {
     "node-pty@1.1.0": "patches/node-pty@1.1.0.patch"
   }

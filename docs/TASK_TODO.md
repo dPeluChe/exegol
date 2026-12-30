@@ -1539,7 +1539,7 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
 **Priority**: P2 | **Effort**: S-M | **Source**: internal
 
 **Scope**
-- Upgrade pass: Electron 41 → current stable (41 gets no more fixes: 8 advisories, one high about certificates, are fixed only from 42.11.16 on, checked 2026-12-30), streamdown 2.8 (entry chunk +370 kB, Mermaid through a plugin), React 18 → 19 (evaluate: emdash ships 19), xterm/addons, node-pty rebuild chain, Biome, TS
+- Upgrade pass: Electron 41 → current stable (41 gets no more fixes: 8 advisories, one high about certificates, are fixed only from 42.11.16 on, checked 2026-12-30), streamdown 2.8 (entry chunk +370 kB, Mermaid through a plugin), Monaco 0.55 → 0.58 (0.55 carries DOMPurify 3.2.7 inside, 23 advisories, one high; 0.58 pins 3.4.17), React 18 → 19 (evaluate: emdash ships 19), xterm/addons, node-pty rebuild chain, Biome, TS
 - `spark audit` + `bun pm ls` review: prune unused deps, dedupe, license check pre-open-source
 - **knip**: pruned 2026-09-29 (unused exports 66 → 5, knip findings 90 → 8). No knip config is committed: decide between committing it with a `bun run knip` script, or dropping it.
 - Bundle budget: initial chunk ≤ 1MB enforced in CI (fonts already lazy — verify), track in BENCHMARKS.md

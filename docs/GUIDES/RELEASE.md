@@ -17,7 +17,7 @@
 ```bash
 # Verify build tools
 bun --version          # 1.2+
-node --version         # 20+ (root engines; CI uses 22; esbuild EPIPE issue on Node 23)
+node --version         # 22.12+ (root engines, what Electron's install asks for; esbuild EPIPE issue on Node 23)
 cargo --version        # For core-rust native module
 ```
 

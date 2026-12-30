@@ -11,7 +11,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Security
 
-- Electron 41.10.7 (from 41.0.2) and patched versions of the libraries that download updates, read YAML, draw Markdown and diagrams, and build the installers: the dependency audit goes from 200 advisories to 47, with none critical
+- Electron 41.10.7 (from 41.0.2) and patched versions of the libraries that download updates, read YAML, draw Markdown and diagrams, and build the installers: the dependency audit goes from 200 advisories to 71, with none critical
 
 ### Changed
 
