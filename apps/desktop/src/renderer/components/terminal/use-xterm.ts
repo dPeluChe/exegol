@@ -319,6 +319,9 @@ export function useXterm({
     if (!terminal || !mirror) return;
     terminal.options.fontSize = cardFont ?? fontSize;
     handleResize();
+    // xterm rounds the cell by the column count, so the first fit at a new font can be a column off.
+    // Twice and no more: at a few widths every fit alternates between two grids
+    if (cardFont !== undefined) handleResize();
   }, [cardFont, mirror, fontSize, handleResize]);
 
   const isVisible = useTerminalVisibility(containerRef, agentId);
