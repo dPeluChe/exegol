@@ -152,3 +152,14 @@ export const settingsSchema = z.object({
 });
 
 export type SettingsSchema = z.infer<typeof settingsSchema>;
+
+/** What an edit sends: only its keys. Zod 4's `.partial()` fills in every default, so changing one
+ *  setting would reset the rest */
+export const settingsUpdateSchema = z.object(
+  Object.fromEntries(
+    Object.entries(settingsSchema.shape).map(([key, field]) => [
+      key,
+      (field instanceof z.ZodDefault ? field.unwrap() : field).optional(),
+    ]),
+  ),
+) as unknown as z.ZodType<Partial<SettingsSchema>, Partial<SettingsSchema>>;

@@ -136,7 +136,7 @@ export const mcpRouter = router({
       z.object({
         serverId: z.string(),
         toolName: z.string(),
-        args: z.record(z.unknown()),
+        args: z.record(z.string(), z.unknown()),
       }),
     )
     .mutation(async ({ ctx, input }) => {
