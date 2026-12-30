@@ -148,6 +148,8 @@ export function resumeSessionInto(
     keepName?: string;
     /** Archive the old row instead of deleting it: its output stays readable */
     keepOld?: boolean;
+    /** Do not send the task: it already ran once */
+    skipTask?: boolean;
   } = {},
 ): Promise<string | null> {
   const run = onceAtATime(agent.id, async () => {
@@ -161,6 +163,7 @@ export function resumeSessionInto(
       branchName: agent.branchName ?? undefined,
       accessMode: agent.accessMode ?? undefined,
       name: options.keepName,
+      skipTask: options.skipTask,
       resumeSession: canResume,
       // Always the source: a re-launch (no resume) still inherits its YOLO choice
       resumeFromAgentId: agent.id,
@@ -360,10 +363,25 @@ async function resumeLostOnce(spawn: (data: AgentCreate) => Promise<Agent>): Pro
   }).catch(() => {});
 }
 
+/** Why a session came back empty, or did not come back when it has no pane to start again in */
+export function missedResumeToast(cliType: string, cli: string, byId: boolean, restarted = true) {
+  if (!byId)
+    return { type: "info" as const, title: `No previous ${cli} session here, started a new one` };
+  return {
+    type: "warning" as const,
+    title: `${cli} does not have this conversation${restarted ? ", started a new one" : ""}`,
+    body:
+      cliType === "claude-code"
+        ? "It deletes those not used for 30 days by default (Settings > Doctor shows your limit). It also finds only those of the same folder, and keeps none for a session with no messages"
+        : undefined,
+    durationMs: 20_000,
+  };
+}
+
 /**
- * A "continue last" with no way to check first (no history adapter) found no session and the CLI
- * exited at once: relaunch it fresh in the same pane, once (main reports it once per spawn, and
- * the relaunch carries no resume flag), keeping its name, model, YOLO and access mode
+ * A resume found no session and the CLI exited at once: relaunch it fresh in the same pane, once
+ * (main reports it once per spawn, and the relaunch carries no resume flag), keeping its name,
+ * model, YOLO and access mode
  */
 export function useRelaunchMissedResume(): void {
   const spawnAgent = useSpawnAgent();
@@ -371,23 +389,25 @@ export function useRelaunchMissedResume(): void {
   const latest = useLatest({ spawn: spawnAgent.mutateAsync, providers });
 
   useMountEffect(() =>
-    window.api.onResumeMissed(({ agentId, projectId, cliType }) => {
+    window.api.onResumeMissed(({ agentId, projectId, cliType, byId }) => {
       const agent = useAgentStore.getState().agents[agentId];
       const pane = findAgentPane(agentId, projectId)?.paneId;
-      // Closed, stopping, archived or only on the Dashboard: nobody is waiting on it
-      if (!agent || !pane) return;
+      // Closed or archived: nobody is waiting on it
+      if (!agent) return;
       const cli = latest.current.providers.find((p) => p.id === cliType)?.name ?? cliType;
+      if (!pane) {
+        if (byId) useToastStore.getState().addToast(missedResumeToast(cliType, cli, byId, false));
+        return;
+      }
       resumeSessionInto(agent, false, latest.current.spawn, pane, {
         keepName: agent.alias ?? undefined,
         keepOld: true,
+        skipTask: true,
       })
         .then(() => {
           // Still in the store: the relaunch did not happen and the failure stays on screen
           if (useAgentStore.getState().agents[agentId]) return;
-          useToastStore.getState().addToast({
-            type: "info",
-            title: `No previous ${cli} session here, started a new one`,
-          });
+          useToastStore.getState().addToast(missedResumeToast(cliType, cli, byId));
         })
         .catch(toastError(`${cli} did not start`));
     }),

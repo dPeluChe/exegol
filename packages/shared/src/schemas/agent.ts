@@ -36,6 +36,8 @@ export const agentCreateSchema = z.object({
   resumeSession: z.boolean().optional(),
   /** T101: ID of the agent whose claude_session_id should be used for --resume */
   resumeFromAgentId: z.string().optional(),
+  /** The task stays on the row but is not sent: it already ran in a conversation that is gone */
+  skipTask: z.boolean().optional(),
   /** A Claude Code session from its own store (picked by name or title): `--resume <id>` */
   resumeLocalSessionId: z
     .string()

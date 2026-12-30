@@ -1,6 +1,8 @@
 import { exec } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createConnection } from "node:net";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -23,6 +25,7 @@ import { EXEGOL_HOME } from "../lib/data-dir";
 import { isNamedPipe } from "../lib/ipc-endpoint";
 import { MCP_SOCK_PATH } from "../mcp/exegol-protocol";
 import { getApiKey } from "../security/keystore";
+import { claudeRetentionCheck } from "./claude-retention";
 import { cliInstalls } from "./cli-versions";
 
 const execAsync = promisify(exec);
@@ -341,6 +344,11 @@ export async function runDoctorChecks(db: Database.Database): Promise<DoctorRepo
   }
 
   checks.push(checkStaleWorktrees(db));
+
+  if (commandOnPath("claude")) {
+    const settings = join(homedir(), ".claude", "settings.json");
+    checks.push(claudeRetentionCheck(await readFile(settings, "utf8").catch(() => null)));
+  }
 
   const anthropicKey = getApiKey(db, "anthropic") ?? process.env.ANTHROPIC_API_KEY;
   const openaiKey = getApiKey(db, "openai") ?? process.env.OPENAI_API_KEY;

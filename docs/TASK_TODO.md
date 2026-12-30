@@ -204,16 +204,6 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 
 Paths are under `apps/desktop/src/main/` unless they start at the root.
 
-#### Bugs
-- [ ] **Resuming a Claude session whose transcript is gone fails every time, with no explanation.** Claude
-      Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). `listResumable`
-      (`ipc/procedures/agents-resume.ts:199`) offers them without looking, the new row inherits the dead id
-      (`agents/agent-spawn-flow.ts:168`), and only "continue the last one" sets `blindResume` (`:213`). Found
-      by reading, not run; 0 of 274 logged resumes ended in under 15 s. Fix: treat a resume by id the same way,
-      with a message that says the transcript no longer exists; show the current `cleanupPeriodDays` in
-      Settings or Doctor and never write it without permission. Done when: a test resumes a missing id and
-      the person reads why and can start again.
-
 #### Tests
 - [ ] **Windows CI fails on races.** 16 of the 22 runs with a failure or a retry in 30 days failed only in
       `windows-tests`, and 5 passed on a retry of the same commit. The two logs read were
@@ -239,7 +229,7 @@ Exegol starts every agent as `zsh -ic <cli>` (`agents/shell-dialect.ts` `oneShot
 **Priority**: P2 (Antonio, 2026-12-16: analyse before deciding) | **Effort**: S per item | **Source**: measured 2026-12-16 with `footprint` (phys_footprint), 60 live sessions
 
 Measured: suspended, stopped, failed and crashed sessions hold no process (0 PTYs under the sidecar for 70 such rows). The memory sits in live sessions: 13.5 GB under the sidecar, and 17 sessions with no status change for 6 to 24 hours hold 5.3 GB of it. Idle suspend is 7 days by default, so none of them was a candidate. Per process: devin ~390 MB each, opencode ~420 MB, claude ~110 MB, Exegol's MCP bridge ~17 MB. Exegol itself: main ~450 MB, renderer ~230 MB, GPU ~310 MB, sidecar ~290 MB.
-- [x] Idle suspend in hours, default 12 (Antonio, 2026-12-16: 12 hours so sessions left working at night are not all suspended). Left: a schedule (suspend only outside working hours) or a limit per CLI by weight, if 12 hours is not enough
+- [ ] Only if suspending after 12 idle hours (shipped 2026-12-16) is not enough: a schedule (suspend only outside working hours) or a limit per CLI by weight
 - [ ] Show it: Monitor > Resources (or Company) lists the live sessions idle for hours with their memory, with Suspend on each and for all
 - [ ] Processes a session leaves behind: a dev server reparented to launchd after its session ended, and opencode's shared `serve --service` (337 MB, Exegol starts opencode `--standalone`, so someone typed it). Detect processes with ppid 1 whose folder is in a project and offer to stop them; never stop by pattern
 - [ ] Watch growth: read each CLI's memory against its session age, to tell a leak from a large conversation
@@ -304,12 +294,7 @@ Kanvas keeps a board per project where agents propose and start tasks through a 
 `LiveLayer`, batched drain, append-only Markdown).
 Measure first with the Render monitor (Command Palette, `[Perf]` lines every 30 s in a test
 DMG): 30+ sessions, 3 projects mounted, Company open and two agents streaming.
-- [x] Read the `[Perf]` lines (2026-12-14): 20 windows, 10 min on 0.6.1, a release build, so no
-  region times. Renderer: 1 long frame in 20 windows at most 9 (worst 160 ms, a 2.1M-char terminal
-  burst; a 3.9M-char one had none); pushes peak at 93 statuses per 30 s. Main loop p99 ~25 ms, max
-  133 ms. 233 `[Stall]` lines since 12-11: 129 inside a system sleep (noise, up to 9.9 s), 104 awake
-  (p50 229 ms, p90 383 ms, max 534 ms), most "no tracked code", often waiting on shell promotion
-  (`process table: timed out`). Render is not the bottleneck at this load: batching pushes waits
+- Read on 2026-12-14 (10 min of 0.6.1): render is not the bottleneck, main p99 ~25 ms, 104 awake `[Stall]` lines (p50 229 ms, max 534 ms), most "no tracked code"
 - [ ] The awake 200-500 ms stalls with "no tracked code": a CPU profile of main
   (`~/.exegol/profile-startup` covers only the first 15 s) or more `trackTask` wraps to name them
 - [ ] Region times need a `package:local` build (`EXEGOL_REACT_PROFILING=1`): one session with 30+

@@ -195,7 +195,7 @@ contextBridge.exposeInMainWorld("api", {
       safe.off("agent:sessions-lost", handler as never);
     };
   },
-  /** A "continue last" found no session and exited: the renderer relaunches it fresh */
+  /** A resume found no session and exited: the renderer relaunches it fresh */
   onResumeMissed: (callback: (event: unknown) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, data: unknown) => callback(data);
     safe.on("agent:resume-missed", handler as never);
