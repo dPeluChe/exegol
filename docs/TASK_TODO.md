@@ -216,13 +216,6 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
       out of the rollout name for Codex; compute the score when it is read, because the import may run
       later. A resumed session shares the id with the old row: split by dates or count it once.
       Done when: a test imports usage and History, the comparator and Scoring show its cost once.
-- [ ] **P0-2: cleaning the dev build ends the live sessions of the installed app.** Root `package.json:21`
-      (`kill:sidecar`) stops every process that matches the sidecar's script name, and `clean:dev`,
-      `dev:fresh` and `dev:clean` call it. `CLAUDE.md` warns about `dev:fresh`, not about `clean:dev`. Latent: no
-      recorded run of these scripts. Fix: limit it to the development Electron, as `scripts/kill-dev.sh`
-      does, or read the pid file of the data dir and refuse when the binary is the installed one; take the
-      call out of `clean:dev`. Done when: the three scripts run with the installed app open and its
-      terminals stay alive.
 - [ ] **Resuming a Claude session whose transcript is gone fails every time, with no explanation.** Claude
       Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). `listResumable`
       (`ipc/procedures/agents-resume.ts:199`) offers them without looking, the new row inherits the dead id
