@@ -9,7 +9,7 @@ Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
 
 ## Setup
 
-Prerequisites: [Bun](https://bun.sh/) 1.2.23+, [Node.js](https://nodejs.org/) 22 (20+ works),
+Prerequisites: [Bun](https://bun.sh/) 1.2.23+, [Node.js](https://nodejs.org/) 22.12+,
 [Rust](https://rustup.rs/) stable (the native module), git, and at least one agent CLI
 (`claude`, `codex`, `agy`, `devin`...). macOS is the main platform; Linux builds in CI. On Linux
 install `build-essential python3 libsecret-1-dev` first.

@@ -158,7 +158,7 @@ The welcome tour (command palette > Show welcome tour) walks through the rest.
 
 ## Build from source
 
-Prerequisites: [Bun](https://bun.sh/) 1.2.23+, [Node.js](https://nodejs.org/) 20+ (CI uses 22),
+Prerequisites: [Bun](https://bun.sh/) 1.2.23+, [Node.js](https://nodejs.org/) 22.12+,
 [Rust](https://rustup.rs/) stable and git. On Linux also `build-essential python3 libsecret-1-dev`.
 
 ```bash

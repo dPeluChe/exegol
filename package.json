@@ -11,7 +11,7 @@
     "build": "turbo run build",
     "postinstall": "node scripts/build-node-pty.mjs",
     "build:rust": "cd packages/core-rust && npx napi build --platform --release",
-    "rebuild:native": "bun run build:rust && electron-rebuild -v 41.0.2 -m . -o node-pty",
+    "rebuild:native": "bun run build:rust && electron-rebuild -v 41.10.7 -m . -o node-pty",
     "lint": "biome check --error-on-warnings apps/ packages/shared/src/ packages/ui/src/ packages/cli/src/",
     "format": "biome format --write .",
     "format:check": "biome format .",
@@ -34,13 +34,13 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.7",
-    "@electron/rebuild": "4.0.3",
-    "turbo": "^2.4.0",
+    "@electron/rebuild": "4.2.1",
+    "turbo": "^2.11.18",
     "typescript": "^5.7.0"
   },
   "packageManager": "bun@1.2.23",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "license": "MIT",
   "patchedDependencies": {
