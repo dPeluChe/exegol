@@ -16,6 +16,8 @@ import { AgentIcon } from "../common/AgentIcon";
 import { SessionChips } from "../common/SessionChips";
 
 const DISMISSED_KEY = "exegol.cliUpdates.dismissed";
+/** `cliType@version` of the CLIs left out of an update, comma separated */
+const LEFT_OUT_KEY = "exegol.cliUpdates.leftOut";
 
 interface Row {
   status: CliUpdateStatus;
@@ -78,13 +80,25 @@ export function pickedRows<T extends Pick<Row, "status">>(
   return rows.filter((r) => !unchecked.has(rowKey(r)));
 }
 
-function readDismissed(): string | null {
+function readKey(key: string): string | null {
   try {
-    return localStorage.getItem(DISMISSED_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
+
+function saveKey(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* the notice just comes back next launch */
+  }
+}
+
+/** The CLIs left out earlier: the notice lists them again when another CLI has an update */
+export const parseLeftOut = (stored: string | null): ReadonlySet<string> =>
+  new Set(stored?.split(",").filter(Boolean));
 
 /** After startup (never in the splash: the check needs the network, and updates can ask for a
  *  password): the CLIs in use with an update, and one step to install them and restart their
@@ -95,10 +109,10 @@ export function CliUpdatesNotice() {
   const providers = useEnabledProviders();
   const nameOf = (cliType: string) => providers.find((p) => p.id === cliType)?.name ?? cliType;
   const rows = cliUpdateRows(statuses, Object.values(agents));
-  const [closedKey, setClosedKey] = useState<string | null>(readDismissed);
+  const [closedKey, setClosedKey] = useState<string | null>(() => readKey(DISMISSED_KEY));
   const open = noticeOpen(rows, closedKey);
 
-  const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set());
+  const [unchecked, setUnchecked] = useState(() => parseLeftOut(readKey(LEFT_OUT_KEY)));
   const picked = pickedRows(rows, unchecked);
   const toggle = (key: string) =>
     setUnchecked((prev) => {
@@ -107,16 +121,11 @@ export function CliUpdatesNotice() {
       return next;
     });
 
-  const remember = (next: string) => {
+  const close = () => {
+    const next = dismissedAfter(closedKey, rows);
     setClosedKey(next);
-    try {
-      localStorage.setItem(DISMISSED_KEY, next);
-    } catch {
-      /* the notice just comes back next launch */
-    }
+    saveKey(DISMISSED_KEY, next);
   };
-
-  const close = () => remember(dismissedAfter(closedKey, rows));
 
   const toUpdate = picked.filter((r) => r.status.updateAvailable && r.status.updateCommand);
   const behind = picked.flatMap((r) => r.behind);
@@ -137,7 +146,7 @@ export function CliUpdatesNotice() {
         ).catch((err) => console.error("[CliUpdates] Update failed to start:", err));
       }
     }
-    // Every row shown is remembered, unchecked ones too: left out means not asked again until a newer version
+    saveKey(LEFT_OUT_KEY, [...unchecked].join(","));
     close();
   };
 
@@ -181,15 +190,15 @@ export function CliUpdatesNotice() {
                   </span>
                 </label>
                 {r.status.updateAvailable && r.status.updateCommand && (
-                  <p className="mt-0.5 truncate pl-6 font-mono text-[10px] text-text-muted">
+                  <p className="mt-0.5 truncate pl-11 font-mono text-[10px] text-text-muted">
                     {r.status.installMethod && `${INSTALL_METHOD_LABEL[r.status.installMethod]}: `}
                     {r.status.updateCommand}
                   </p>
                 )}
                 {r.status.updateAvailable && r.status.updateNote && (
-                  <p className="pl-6 text-[10px] text-amber-400">{r.status.updateNote}</p>
+                  <p className="pl-11 text-[10px] text-amber-400">{r.status.updateNote}</p>
                 )}
-                <div className="mt-1 pl-6">
+                <div className="mt-1 pl-11">
                   <SessionChips
                     sessions={(r.behind.length > 0 ? r.behind : r.sessions).flatMap((id) =>
                       agents[id] ? [agents[id]] : [],

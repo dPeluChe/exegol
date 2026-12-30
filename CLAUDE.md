@@ -18,7 +18,7 @@ auto-update (title-bar button). Steps: `docs/GUIDES/RELEASE.md`.
 
 ```bash
 bun run dev              # Build Rust + start Electron (full pipeline)
-bun run dev:fresh        # + restart the PTY sidecar (see below)
+bun run dev:fresh        # + restart this checkout's PTY sidecar (see below), never the installed app's
 bun run dev:ui           # Electron only (JS fallback, faster)
 bun run kill:dev         # Stop a stuck dev Electron (keeps the sidecar + agent sessions)
 bun run clean:build      # Dry run of the post-build cleanup (old dist versions, caches); -- --apply removes

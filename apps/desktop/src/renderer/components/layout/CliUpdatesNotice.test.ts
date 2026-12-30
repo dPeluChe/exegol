@@ -5,7 +5,7 @@ vi.mock("../../hooks/use-cli-updates", () => ({
   useCliUpdates: vi.fn(),
 }));
 vi.mock("../common/SessionChips", () => ({ SessionChips: vi.fn() }));
-const { cliUpdateRows, dismissedAfter, noticeOpen, pickedRows } = await import(
+const { cliUpdateRows, dismissedAfter, noticeOpen, parseLeftOut, pickedRows } = await import(
   "./CliUpdatesNotice"
 );
 
@@ -84,11 +84,12 @@ describe("picking CLIs", () => {
     expect(pickedRows([agy], new Set(["agy@1.6.0"]))).toEqual([]);
   });
 
-  it("an unchecked CLI is dismissed at the version shown, and reopens for a newer one", () => {
-    const next = dismissedAfter(null, [agy, opencode]);
-    expect(next).toBe("agy@1.6.0,opencode@2.6.3");
-    expect(noticeOpen([agy, opencode], next)).toBe(false);
-    const newer = { status: status("agy", "1.5.0", "1.7.0", "agy update") };
-    expect(noticeOpen([newer, opencode], next)).toBe(true);
+  it("a CLI left out stays unchecked when another one reopens the notice", () => {
+    const dismissed = dismissedAfter(null, [agy, opencode]);
+    expect(noticeOpen([agy, opencode], dismissed)).toBe(false);
+    const newer = { status: status("opencode", "2.6.1", "2.6.4", "opencode update") };
+    expect(noticeOpen([agy, newer], dismissed)).toBe(true);
+    expect(pickedRows([agy, newer], parseLeftOut("agy@1.6.0"))).toEqual([newer]);
+    expect(parseLeftOut(null).size).toBe(0);
   });
 });

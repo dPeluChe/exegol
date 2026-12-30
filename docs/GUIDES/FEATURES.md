@@ -143,7 +143,9 @@ Keys are written for macOS; on Linux and Windows `Cmd` is `Ctrl+Shift` (see
 - **CLI updates**: a session offers Restart to update when its CLI has a newer install, and
   Update when a newer release is out; the conversation resumes on the new version. The update
   command matches how the running copy was installed; Settings > CLIs lists duplicate installs
-  and how to remove the extras; the startup notice has a checkbox per CLI (all on) and Update and restart acts only on the checked ones, a CLI left unchecked is not offered again until a newer version; a CLI that updated itself offers Restart session.
+  and how to remove the extras; the startup notice has a checkbox
+  per CLI and Update and restart acts only on the checked ones (one left out stays unchecked until
+  it has a newer version); a CLI that updated itself offers Restart session.
 - **Terminal or chat view**: switch any agent between the raw terminal and a readable chat.
 - **Agent tools (MCP)**: every agent gets an Exegol MCP server: inbox, notes, messages between
   agents (and `messages_list`, a session's own sent and received messages, read-only), the
