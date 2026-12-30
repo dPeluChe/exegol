@@ -4,6 +4,23 @@
 > Findings below are scoped to avoid duplication with open work: **PR #726** (T260, the 25 Dec audit in
 > `docs/TASK_TODO.md`) and **PR #359** (iOS Simulator pane). Where a finding overlaps #726 it is
 > cross-referenced, not re-specified. Nothing in #359 is touched here.
+> Issues #732, #733 and #734 call this file `docs/REVIEW-2026-12-29.md`.
+
+## Status
+
+| Finding | State |
+|---------|-------|
+| P0-1, P1-1 | Done in #729 |
+| P1-2, P1-3 | Done in #728 |
+| P1-6 | Done in #730 |
+| P2-2 | Test workers done in #730; cargo and turbo in T260 |
+| P2-3 | First three done in #731; the other four open |
+| P2-5 | `showOpenDialog` done in #731; `log-parser.ts` in issue #734 |
+| P2-6 | Done in #731 |
+| P2-7 | Done: [CONVENTIONS.md](../CONVENTIONS.md) |
+| P1-4 | Issue #732 |
+| P1-5 | Issue #733 |
+| P2-1, P2-4 | Issue #734 |
 
 ## Executive summary
 
@@ -11,7 +28,7 @@ The codebase is healthy: lint, typecheck, both test suites and the renderer buil
 at the edges: one script that can kill a production app's live sessions (P0), a shell-routed `exec`, a
 housekeeping sweep that never deletes agent-token files, known-zero token accounting, dependency
 advisories, and CI/tooling blind spots (three workspace packages have no typecheck; `packages/cli` is
-not linted). Conventions are now written down in [CONVENTIONS.md](./CONVENTIONS.md).
+not linted). Conventions are now written down in [CONVENTIONS.md](../CONVENTIONS.md).
 
 ## Baseline and verification
 
@@ -102,7 +119,7 @@ PR #726 P2-9). *Proposal:* lazy-load Monaco and `UsageSection`; append-only scro
 `LOAD_SETTLE_MS = 400`, costing ~16 s of wall-clock waiting across 2 test files. Cross-ref PR #726 P2-14.
 *Proposal:* injectable settle override, set to ~0 in tests.
 
-**P2-7 — Missing conventions doc.** Addressed in this PR: [CONVENTIONS.md](./CONVENTIONS.md).
+**P2-7 — Missing conventions doc.** Addressed in this PR: [CONVENTIONS.md](../CONVENTIONS.md).
 
 ## Candidates for `dPeluChe/repokit` (reusable standard checks)
 

@@ -138,9 +138,10 @@ worktree kept for uncommitted or unpushed work it prints the commands to do it y
 
 The app also sweeps per-agent files once a day, at startup and then daily while open
 (`main/system/housekeeping.ts`): `~/.exegol/hooks/<id>.json`, `~/.exegol/mcp/<id>.json` and
-`~/.exegol/model-settings/<id>.json` older than a day whose agent id is not in the database. It
-skips when the orphaned ids outnumber twice the known ones (a reset or swapped database). Agent
-history (terminal scrollback) is never removed.
+`~/.exegol/model-settings/<id>.json` older than a day, except those of live sessions and of the ones
+that ended in the last day (a resume writes them again). It skips when the ids the database never
+saw outnumber twice the known ones (a reset or swapped database). Agent history (terminal
+scrollback) is never removed.
 
 ### 3b. Local test build
 

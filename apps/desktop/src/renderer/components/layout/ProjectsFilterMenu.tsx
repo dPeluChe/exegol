@@ -2,12 +2,21 @@ import { cn } from "@exegol/ui";
 import { Check, ListFilter } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { useDismiss } from "../../hooks/use-dismiss";
-import { PROJECTS_FILTERS } from "../../lib/project-filter";
+import { PROJECTS_FILTERS, type ProjectsFilter } from "../../lib/project-filter";
 import { useAppStore } from "../../stores/app";
 
-export function ProjectsFilterMenu({ buttonClass }: { buttonClass: string }) {
-  const filter = useAppStore((s) => s.projectsFilter);
-  const setFilter = useAppStore((s) => s.setProjectsFilter);
+interface ProjectsFilterMenuProps {
+  buttonClass: string;
+  /** Own filter (the Projects view); without it the menu drives the sidebar's */
+  value?: ProjectsFilter;
+  onChange?: (filter: ProjectsFilter) => void;
+}
+
+export function ProjectsFilterMenu({ buttonClass, value, onChange }: ProjectsFilterMenuProps) {
+  const sidebarFilter = useAppStore((s) => s.projectsFilter);
+  const setSidebarFilter = useAppStore((s) => s.setProjectsFilter);
+  const filter = value ?? sidebarFilter;
+  const setFilter = onChange ?? setSidebarFilter;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);

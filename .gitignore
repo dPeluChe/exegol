@@ -1,5 +1,5 @@
-# Dependencies
-node_modules/
+# Dependencies (no trailing slash: a symlink to one is ignored too)
+node_modules
 
 # Build outputs
 dist/

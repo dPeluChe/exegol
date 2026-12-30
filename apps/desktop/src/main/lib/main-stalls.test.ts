@@ -1,8 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./logger", () => ({ logger: { warn: vi.fn(), info: vi.fn() } }));
 
-import { blame, stallLine, trackTask } from "./main-stalls";
+const power = new EventEmitter();
+vi.mock("electron", () => ({ powerMonitor: power }));
+
+const { logger } = await import("./logger");
+const { blame, setStallWatchPace, stallLine, startStallWatch, trackTask } = await import(
+  "./main-stalls"
+);
 
 describe("blame", () => {
   const sync = [
@@ -52,5 +59,45 @@ describe("trackTask", () => {
         throw new Error("boom");
       }),
     ).toThrow("boom");
+  });
+});
+
+describe("the watch and system sleep", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("logs a stall awake, and none between suspend and resume or in the tick that wakes", () => {
+    vi.useFakeTimers();
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const warn = vi.mocked(logger.warn);
+    const tickAfter = (ms: number) => {
+      clock += ms;
+      vi.advanceTimersByTime(50);
+    };
+    startStallWatch();
+
+    tickAfter(400);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    power.emit("suspend");
+    tickAfter(20_000);
+    // Moments awake inside the sleep: late ticks with no power event near them
+    for (let i = 0; i < 3; i++) tickAfter(9_400);
+    power.emit("resume");
+    tickAfter(9_400);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    tickAfter(20_000); // over the 10 s cap, and past the log's own pause
+    tickAfter(300);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.lastCall?.[0]).not.toContain("more since the last line");
+  });
+
+  it("listens once however often the pace changes", () => {
+    setStallWatchPace(false);
+    setStallWatchPace(true);
+    startStallWatch();
+    expect(power.listenerCount("suspend")).toBe(1);
+    expect(power.listenerCount("resume")).toBe(1);
   });
 });

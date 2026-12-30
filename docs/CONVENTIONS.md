@@ -7,7 +7,7 @@
 
 ## 1. File size
 
-- **Ceiling: 400–500 lines per source file.** Above 400, plan a split; above 500, split in the same change.
+- **Ceiling: 400–500 lines per source file** (tests aside). Above 400, plan a split; above 500, split in the same change.
 - Split by **cohesion** (one responsibility per module), never by arbitrary line chunks.
 - Baseline at 2026-12-29: 1,249 source files, 45 above 400 lines, 1 above 500 (`apps/desktop/src/main/tokens/log-parser.ts`). Do not add to either count.
 
@@ -56,7 +56,7 @@ Complements the React Rules in `CLAUDE.md`.
 
 ## 7. Testing and CI
 
-- **Every bug fix ships a regression test.**
+- **Every bug fix ships a regression test**, unless one that exists already fails without the fix. No duplicated tests, and none that only checks its own mocks.
 - No real wall-clock sleeps in unit tests: make settle/timeout values injectable and override them in tests.
 - Cap local test workers outside CI (`maxWorkers`) so a laptop stays usable.
 - Keep green before merge: `bun run lint`, `bun run typecheck`, `bun run test`, `bun run test:shared`, `cargo test` (if Rust was touched) and `build`.

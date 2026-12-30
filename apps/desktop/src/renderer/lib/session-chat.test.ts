@@ -25,6 +25,7 @@ const peer = (id: string, createdAt: number, incoming = true): AgentMessage => (
   createdAt,
   readAt: null,
   deliveryState: "delivered",
+  inReplyTo: null,
 });
 const ids = (bubbles: SessionBubble[]) => bubbles.map((b) => b.id);
 
