@@ -47,20 +47,6 @@ export function cancelPtyResize(agentId: string, terminal: Terminal): boolean {
   return ptyResizes.cancel(agentId, terminal);
 }
 
-/** `step` on each of the next `frames` frames, until the returned cancel */
-export function onNextFrames(frames: number, step: () => void): () => void {
-  let id = 0;
-  const wait = (left: number) => {
-    if (left <= 0) return;
-    id = requestAnimationFrame(() => {
-      wait(left - 1);
-      step();
-    });
-  };
-  wait(frames);
-  return () => cancelAnimationFrame(id);
-}
-
 /** Latest fit per terminal: a newer call makes older rAF retry chains exit, so
  *  two chains measuring a width that lags a frame can't shrink it twice. */
 const mirrorFitGeneration = new WeakMap<Terminal, number>();
