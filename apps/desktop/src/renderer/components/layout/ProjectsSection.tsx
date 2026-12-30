@@ -2,23 +2,17 @@ import { LIVE_STATUSES, type Project } from "@exegol/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronsDownUp, FolderPlus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useProjectFacts } from "../../hooks/use-project-facts";
+import { useSidebarProjects } from "../../hooks/use-sidebar-projects";
 import { type SuspendedSession, useSuspendedSessions } from "../../hooks/use-suspended-sessions";
-import {
-  useCreateProjectGroup,
-  useProjectGroups,
-  useProjects,
-  useSetProjectGroup,
-} from "../../hooks/use-trpc";
-import { needsYou } from "../../lib/agent-groups";
+import { useCreateProjectGroup, useProjectGroups, useSetProjectGroup } from "../../hooks/use-trpc";
 import { shortcutLabel, useProjectShortcuts } from "../../lib/live-tabs";
 import { passesFilter } from "../../lib/project-filter";
-import { autoOrderProjects } from "../../lib/project-order";
 import { trpcMutate } from "../../lib/trpc-client";
 import type { AgentState } from "../../stores/agents";
-import { isLiveAgent, useAgentStore } from "../../stores/agents";
+import { useAgentStore } from "../../stores/agents";
 import { useAppStore } from "../../stores/app";
 import type { ShortcutDigit } from "../../stores/shortcuts";
-import { useWatchStore } from "../../stores/watch";
 import { GROUP_COLORS } from "./GroupIconColorPicker";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { ProjectItem } from "./ProjectItem";
@@ -124,55 +118,23 @@ function ProjectListSection({
   );
 }
 
-/** Projects with something live: a running (non-shell) session or one pinned on the Dashboard */
-function useActiveProjects(agents: Record<string, AgentState>): Set<string> {
-  const watched = useWatchStore((s) => s.watched);
-  return useMemo(() => {
-    const active = new Set<string>();
-    for (const a of Object.values(agents)) {
-      if (isLiveAgent(a)) active.add(a.projectId);
-    }
-    for (const id of watched) {
-      const a = agents[id];
-      if (a) active.add(a.projectId);
-    }
-    return active;
-  }, [agents, watched]);
-}
-
 export function ProjectsSection() {
-  const { data: stored } = useProjects();
   const { data: groups } = useProjectGroups();
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const setActiveProject = useAppStore((s) => s.setActiveProject);
   const agents = useAgentStore((s) => s.agents);
   const shortcuts = useProjectShortcuts();
-  const active = useActiveProjects(agents);
   const auto = useAppStore((s) => s.projectsOrder === "auto");
-  const ordered = useMemo(
-    () => (stored && auto ? autoOrderProjects(stored, shortcuts, active) : stored),
-    [stored, auto, shortcuts, active],
-  );
+  const ordered = useSidebarProjects();
   const filter = useAppStore((s) => s.projectsFilter);
-  const suspendedByProject = useSuspendedSessions();
-  const attentionItems = useAgentStore((s) => s.attentionItems);
-  const projects = useMemo(() => {
-    if (!ordered || filter === "all") return ordered;
-    const live = new Set<string>();
-    const suspended = new Set(suspendedByProject.keys());
-    for (const a of Object.values(agents)) {
-      // Agents only: a plain terminal pane is not a live session here
-      if (a.cliType === "shell" || !LIVE_STATUSES.has(a.status)) continue;
-      if (a.suspended) suspended.add(a.projectId);
-      else live.add(a.projectId);
-    }
-    const attention = new Set<string>();
-    for (const item of Object.values(attentionItems)) {
-      const agent = agents[item.agentId];
-      if (agent && needsYou(agent, item)) attention.add(item.projectId);
-    }
-    return ordered.filter((p) => passesFilter(p.id, filter, { live, suspended, attention }));
-  }, [ordered, filter, agents, attentionItems, suspendedByProject]);
+  const facts = useProjectFacts();
+  const projects = useMemo(
+    () =>
+      !ordered || filter === "all"
+        ? ordered
+        : ordered.filter((p) => passesFilter(p.id, filter, facts)),
+    [ordered, filter, facts],
+  );
   const queryClient = useQueryClient();
   const setProjectGroup = useSetProjectGroup();
   const createGroup = useCreateProjectGroup();

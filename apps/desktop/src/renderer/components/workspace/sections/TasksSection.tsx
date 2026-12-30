@@ -21,6 +21,7 @@ import {
   toggleTask,
 } from "../../../lib/markdown-tasks";
 import { trpcInvoke } from "../../../lib/trpc-client";
+import { toastError } from "../../../stores/toasts";
 import { TaskColumn as TaskColumnComponent } from "./tasks/TaskColumn";
 import { TaskDetailModal } from "./tasks/TaskDetailModal";
 import { TasksEmptyState } from "./tasks/TasksEmptyState";
@@ -222,25 +223,33 @@ export function TasksSection() {
 
   const handleArchiveCompleted = useCallback(async () => {
     if (!fileData || !filePath || !project) return;
-    const newContent = await archiveCompletedTasks({
-      content: fileData.content,
-      filePath,
-      projectPath: project.path,
-      writeFile,
-    });
-    if (newContent !== null) {
-      await writeAndRefresh(newContent);
+    try {
+      const newContent = await archiveCompletedTasks({
+        content: fileData.content,
+        filePath,
+        projectPath: project.path,
+        writeFile,
+      });
+      if (newContent !== null) {
+        await writeAndRefresh(newContent);
+      }
+    } catch (err) {
+      toastError("Could not archive completed tasks")(err);
     }
   }, [fileData, filePath, project, writeFile, writeAndRefresh]);
 
   const handleCreateTodo = useCallback(async () => {
     if (!project) return;
-    const todoPath = await createTodoFile({
-      projectName: project.name,
-      projectPath: project.path,
-      writeFile,
-    });
-    setFilePath(todoPath);
+    try {
+      const todoPath = await createTodoFile({
+        projectName: project.name,
+        projectPath: project.path,
+        writeFile,
+      });
+      setFilePath(todoPath);
+    } catch (err) {
+      toastError("Could not create docs/TODO.md")(err);
+    }
   }, [project, writeFile, setFilePath]);
 
   const handleDropTask = useCallback(
