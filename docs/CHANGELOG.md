@@ -34,7 +34,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Undoing a past operation whose files could not be written (another git command running, for example) leaves the branch where it was, instead of adding a commit that the files on disk do not match
+- Undoing a past operation, or restoring a snapshot, while another git command holds the repository changes nothing, instead of adding a commit that the files on disk do not match
 - A Dashboard card that sizes its session uses its whole width after A- or A+: at some sizes the text wrapped one column early until the next change
 - History, the parallel run comparator and Scoring show the tokens and cost of each session: they always said 0. A resumed session shows in each run only what that run spent, a model with no known price says unpriced instead of $0.00, and tokens count the cache, as the Usage page does
 - The log no longer reports `[Stall]` lines while the machine sleeps

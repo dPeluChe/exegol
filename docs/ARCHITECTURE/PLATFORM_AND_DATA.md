@@ -11,8 +11,8 @@
 - `search/`: fuzzy file finder + grep
 - `git/` — worktree, diff, oplog, repo info via git2
 - `tasks.rs`: `*Async` variants (napi `AsyncTask`, libuv pool) of the git and search calls the main process polls
-- 69 `#[test]` functions. `rust-toolchain.toml` pins the compiler for every machine and CI (rustup installs it by itself); `rust-version` in `Cargo.toml` is the oldest that builds. CI runs `cargo fmt --check` and clippy with warnings as errors
-- `revert_to_snapshot` writes the files first and commits after: a failed checkout leaves HEAD where it was
+- 70 `#[test]` functions. `rust-toolchain.toml` pins the compiler for every machine and CI (rustup installs it by itself); `rust-version` in `Cargo.toml` is the oldest that builds. CI runs `cargo fmt --check` and clippy with warnings as errors
+- `revert_to_snapshot` checks that the index is free and locks the branch before the first file, and moves the branch last: a repository in use is refused with nothing changed
 
 ## tRPC over IPC
 

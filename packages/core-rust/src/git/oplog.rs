@@ -61,33 +61,58 @@ pub fn revert_to_snapshot(
     .peel_to_commit()
     .map_err(|e| Error::from_reason(format!("Failed to peel HEAD: {e}")))?;
 
-  // Files first: a checkout that fails must not leave HEAD on a commit the disk does not show
-  let mut checkout = git2::build::CheckoutBuilder::new();
-  checkout.force();
-  if remove_untracked {
-    checkout.remove_untracked(true);
-  }
-  repo
-    .checkout_tree(target_tree.as_object(), Some(&mut checkout))
-    .map_err(|e| Error::from_reason(format!("Failed to checkout tree: {e}")))?;
-
   let sig = repo
     .signature()
     .or_else(|_| git2::Signature::now("Exegol", "exegol@local"))
     .map_err(|e| Error::from_reason(format!("Failed to create signature: {e}")))?;
   let short_sha: String = target_sha.chars().take(8).collect();
+  let message = format!("Revert to {short_sha}");
+  // No branch points at it yet
   let new_oid = repo
-    .commit(
-      Some("HEAD"),
-      &sig,
-      &sig,
-      &format!("Revert to {short_sha}"),
-      &target_tree,
-      &[&head_commit],
-    )
+    .commit(None, &sig, &sig, &message, &target_tree, &[&head_commit])
     .map_err(|e| Error::from_reason(format!("Failed to create revert commit: {e}")))?;
 
+  // Everything that can refuse goes before the first file: the index, then the branch
+  ensure_index_free(&repo)?;
+  let branch = head.name().unwrap_or("HEAD").to_string();
+  let mut tx = repo
+    .transaction()
+    .map_err(|e| Error::from_reason(format!("Failed to lock {branch}: {e}")))?;
+  tx.lock_ref(&branch)
+    .map_err(|e| Error::from_reason(format!("Failed to lock {branch}: {e}")))?;
+  if repo.refname_to_id("HEAD").ok() != Some(head_commit.id()) {
+    return Err(Error::from_reason("HEAD moved while reverting"));
+  }
+
+  let mut checkout = git2::build::CheckoutBuilder::new();
+  checkout.force();
+  if remove_untracked {
+    checkout.remove_untracked(true);
+  }
+  tx.set_target(&branch, new_oid, Some(&sig), &message)
+    .map_err(|e| Error::from_reason(format!("Failed to move {branch}: {e}")))?;
+  let moved = repo
+    .checkout_tree(target_tree.as_object(), Some(&mut checkout))
+    .and_then(|()| tx.commit());
+  if let Err(e) = moved {
+    // Best effort: the files go back to the commit HEAD still names
+    let _ = repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()));
+    return Err(Error::from_reason(format!("Failed to revert: {e}")));
+  }
+
   Ok(new_oid.to_string())
+}
+
+/// A checkout writes every file and the index last: with another git holding it, it would fail with
+/// the files already changed
+fn ensure_index_free(repo: &Repository) -> Result<(), Error> {
+  repo
+    .index()
+    .and_then(|mut index| {
+      index.read(true)?;
+      index.write()
+    })
+    .map_err(|e| Error::from_reason(format!("The index is in use by another git command: {e}")))
 }
 
 // ─── Oplog v2 (T129) ────────────────────────────────────────────────────────

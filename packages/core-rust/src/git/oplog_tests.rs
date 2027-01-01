@@ -144,16 +144,39 @@ fn revert_removes_what_was_added_since_and_keeps_untracked_files() {
   assert_eq!(left, ["mine.txt"]);
 }
 
-#[test]
-fn a_failed_checkout_leaves_head_where_it_was() {
+/// Another git process holds `lock`: the revert is refused with nothing changed
+fn refused_while_locked(lock: impl Fn(&Repository) -> String) {
   let tmp = init_repo();
   let path = tmp.path().to_string_lossy().into_owned();
   let target = get_repo_snapshot(path.clone()).unwrap().head_sha;
   fs::write(tmp.path().join("a.txt"), "changed\n").unwrap();
+  fs::write(tmp.path().join("added.txt"), "two\n").unwrap();
   let before = commit_all(&path);
-  // Another git process holds the index: the checkout cannot finish
-  fs::write(tmp.path().join(".git/index.lock"), "").unwrap();
+  let repo = open_repo(&path).unwrap();
+  let lock = tmp.path().join(".git").join(lock(&repo));
+  fs::write(&lock, "").unwrap();
 
-  assert!(revert_to_snapshot(path.clone(), target, None).is_err());
-  assert_eq!(get_repo_snapshot(path).unwrap().head_sha, before);
+  assert!(revert_to_snapshot(path.clone(), target.clone(), None).is_err());
+  assert_eq!(get_repo_snapshot(path.clone()).unwrap().head_sha, before);
+  assert_eq!(
+    fs::read_to_string(tmp.path().join("a.txt")).unwrap(),
+    "changed\n"
+  );
+  assert!(tmp.path().join("added.txt").exists());
+
+  // And it works once that process is done
+  fs::remove_file(&lock).unwrap();
+  assert!(open_repo(&path).unwrap().statuses(None).unwrap().is_empty());
+  let new_sha = revert_to_snapshot(path.clone(), target, None).unwrap();
+  assert_eq!(get_repo_snapshot(path).unwrap().head_sha, new_sha);
+}
+
+#[test]
+fn a_locked_index_changes_nothing() {
+  refused_while_locked(|_| "index.lock".into());
+}
+
+#[test]
+fn a_locked_branch_changes_nothing() {
+  refused_while_locked(|repo| format!("{}.lock", repo.head().unwrap().name().unwrap()));
 }
