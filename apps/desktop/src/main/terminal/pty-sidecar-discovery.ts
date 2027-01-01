@@ -5,11 +5,10 @@ import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { satisfies } from "semver";
-import { execFileAsync } from "../lib/exec-file";
 import { logger } from "../lib/logger";
 import { withTimeout } from "../lib/timeout";
 import { nodeLaunch } from "../system/node-launch";
-import { readProcessTable } from "../system/process-table";
+import { readCommandLines } from "../system/process-table";
 import { SidecarClient } from "./pty-sidecar-client";
 import {
   type PidFile,
@@ -269,14 +268,7 @@ export async function reconnectSidecar(): Promise<SidecarClient> {
 /** The pid file's process, if it still runs our sidecar entry (a pid can be recycled) */
 async function runsSidecar(pid: number): Promise<boolean> {
   try {
-    if (process.platform === "win32") {
-      const row = (await readProcessTable()).find((r) => r.pid === pid);
-      return !!row?.args.includes(SIDECAR_ENTRY);
-    }
-    const { stdout } = await execFileAsync("ps", ["-o", "args=", "-p", String(pid)], {
-      timeout: 3_000,
-    });
-    return stdout.includes(SIDECAR_ENTRY);
+    return !!(await readCommandLines([pid])).get(pid)?.includes(SIDECAR_ENTRY);
   } catch {
     return false;
   }

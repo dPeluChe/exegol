@@ -5,11 +5,10 @@ import { useProjectContext } from "../../contexts/ProjectContext";
 import { closeWithConfirm } from "../../lib/close-target";
 import { movePane } from "../../lib/move-pane";
 import { focusNewPane } from "../../lib/pane-focus";
+import { spawnShellIntoPane } from "../../lib/spawn-shell";
 import { addTabAndFocus } from "../../lib/split-terminal";
-import { trpcMutate } from "../../lib/trpc-client";
 import { useAgentBrowserStore } from "../../stores/agent-browser";
 import { useAgentStore } from "../../stores/agents";
-import { useTerminalStore } from "../../stores/terminals";
 import { useToastStore } from "../../stores/toasts";
 import {
   collectPaneIds,
@@ -39,9 +38,6 @@ export function WorkspaceTabBar() {
   const setActiveTab = useWorkspaceStore((s) => s.setActiveTab);
   const renameTab = useWorkspaceStore((s) => s.renameTab);
   const reorderTab = useWorkspaceStore((s) => s.reorderTab);
-  const updatePane = useWorkspaceStore((s) => s.updatePane);
-  const addAgent = useAgentStore((s) => s.addAgent);
-  const createTerminal = useTerminalStore((s) => s.createTerminal);
   const panes = useWorkspaceStore(selectPanes);
   const agents = useAgentStore((s) => s.agents);
   const attentionItems = useAgentStore((s) => s.attentionItems);
@@ -156,39 +152,13 @@ export function WorkspaceTabBar() {
         targetPaneId = tab ? findFirstPaneId(tab.layout) : null;
       }
 
-      // Spawn a shell agent
-      // biome-ignore lint/suspicious/noExplicitAny: tRPC dynamic shape
-      const agent = await trpcMutate<any>("agents.spawn", {
-        projectId,
-        cliType: "shell",
-        taskDescription: "Terminal",
-      });
-      addAgent({
-        id: agent.id,
-        projectId,
-        cliType: agent.cliType,
-        status: agent.status,
-        currentStep: agent.currentStep,
-        taskDescription: agent.taskDescription,
-        branchName: agent.branchName ?? null,
-        alias: agent.alias ?? null,
-        tokenUsage: { input: 0, output: 0, cost: 0 },
-        startedAt: agent.startedAt,
-        accessMode: agent.accessMode ?? null,
-        claudeSessionId: null,
-        activityLevel: "busy",
-      });
-      createTerminal(agent.id);
-
-      // Convert the target pane to terminal
-      if (targetPaneId) {
-        updatePane(targetPaneId, { type: "terminal", agentId: agent.id });
-        focusNewPane(targetPaneId);
-      }
+      if (!targetPaneId) return;
+      await spawnShellIntoPane(projectId, targetPaneId);
+      focusNewPane(targetPaneId);
     } catch {
       // Spawn failed — tab stays with empty pane
     }
-  }, [projectId, addTab, addAgent, createTerminal, updatePane]);
+  }, [projectId, addTab]);
 
   const startEditing = useCallback((tabId: string, currentLabel: string) => {
     setEditingTabId(tabId);

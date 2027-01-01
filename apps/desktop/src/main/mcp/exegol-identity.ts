@@ -1,26 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { type AgentStatus, LIVE_STATUSES } from "@exegol/shared";
 import type Database from "libsql";
 import { logger } from "../lib/logger";
-import { readProcessTable } from "../system/process-table";
+import { parentPidSync, readProcessTable } from "../system/process-table";
 import type { ExegolAccessMode, ExegolToolContext } from "./exegol-protocol";
 import { boundAgents, type McpConnectionState, type TokenEntry } from "./exegol-tokens";
-
-/** One `ps` hop; some CLIs interpose a wrapper. Short timeout: this blocks the main process */
-function parentOf(pid: number): number | null {
-  // Windows has no ps and PowerShell would block here: `primeAncestors` read the table first
-  if (process.platform === "win32") return null;
-  try {
-    const out = execFileSync("ps", ["-o", "ppid=", "-p", String(pid)], {
-      encoding: "utf-8",
-      timeout: 500,
-    });
-    const parsed = Number.parseInt(out.trim(), 10);
-    return Number.isFinite(parsed) && parsed > 1 ? parsed : null;
-  } catch {
-    return null;
-  }
-}
 
 const PID_WALK_MAX_HOPS = 4;
 
@@ -31,7 +14,8 @@ const PID_WALK_MAX_HOPS = 4;
  */
 function ancestorPids(conn: McpConnectionState | undefined, ppid: number | undefined): number[] {
   if (conn?.ancestors) return conn.ancestors;
-  const chain = ppid === undefined ? [] : ancestorChain(ppid, parentOf);
+  // Some CLIs interpose a wrapper. On Windows `primeAncestors` read the table first
+  const chain = ppid === undefined ? [] : ancestorChain(ppid, parentPidSync);
   if (conn) conn.ancestors = chain;
   return chain;
 }

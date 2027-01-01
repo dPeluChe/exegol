@@ -2,7 +2,6 @@
 // Runs as child process with ELECTRON_RUN_AS_NODE=1.
 // Owns a single node-pty instance, communicates via binary framing on stdin/stdout.
 
-import { write as fsWrite } from "node:fs";
 import * as pty from "node-pty";
 import {
   type ExitPayload,
@@ -22,11 +21,10 @@ import {
   type ResizePayload,
   type SpawnPayload,
 } from "./pty-ipc";
+import { createPtyWriteQueue } from "./pty-write-queue";
 
 const OUTPUT_FLUSH_SIZE = 128 * 1024; // 128KB batch threshold
 const KILL_ESCALATION_MS = 2000;
-const MIN_WRITE_BACKOFF_MS = 2;
-const MAX_WRITE_BACKOFF_MS = 50;
 
 let proc: pty.IPty | null = null;
 const outputBatch: Buffer[] = [];
@@ -72,82 +70,14 @@ function scheduleFlush(): void {
   }
 }
 
-// ── Async PTY write queue with exponential backoff (Superset pattern) ────
+// ── Input ───────────────────────────────────────────────────────────────
 
 let ptyFd: number | null = null;
-const writeQueue: Buffer[] = [];
-let writeFlushing = false;
-let writeBackoffMs = 0;
-
-function enqueueWrite(data: Buffer): void {
-  writeQueue.push(data);
-  if (!writeFlushing) {
-    writeFlushing = true;
-    flushWrites();
-  }
-}
-
-function flushWrites(): void {
-  if (!proc || writeQueue.length === 0) {
-    writeFlushing = false;
-    return;
-  }
-
-  // Prefer async fs.write on PTY fd (non-blocking, won't stall event loop)
-  if (typeof ptyFd === "number" && ptyFd > 0) {
-    const buf = writeQueue[0];
-    if (!buf) {
-      writeFlushing = false;
-      return;
-    }
-    fsWrite(ptyFd, buf, 0, buf.length, null, (err, bytesWritten) => {
-      if (err) {
-        const code = (err as NodeJS.ErrnoException).code;
-        // EAGAIN/EWOULDBLOCK: kernel buffer full — retry with backoff
-        if (code === "EAGAIN" || code === "EWOULDBLOCK") {
-          writeBackoffMs =
-            writeBackoffMs === 0
-              ? MIN_WRITE_BACKOFF_MS
-              : Math.min(writeBackoffMs * 2, MAX_WRITE_BACKOFF_MS);
-          setTimeout(flushWrites, writeBackoffMs);
-          return;
-        }
-        // Other error — drop queue
-        writeQueue.length = 0;
-        writeFlushing = false;
-        return;
-      }
-      writeBackoffMs = 0;
-      const wrote = Math.max(0, bytesWritten ?? 0);
-      if (wrote >= (buf?.length ?? 0)) {
-        writeQueue.shift();
-      } else if (buf) {
-        writeQueue[0] = buf.subarray(wrote);
-      }
-      if (writeQueue.length > 0) {
-        setImmediate(flushWrites);
-      } else {
-        writeFlushing = false;
-      }
-    });
-    return;
-  }
-
-  // Fallback: synchronous pty.write (blocks event loop but always works)
-  const chunk = writeQueue.shift();
-  if (chunk) {
-    try {
-      proc.write(chunk.toString("utf-8"));
-    } catch {
-      writeQueue.length = 0;
-    }
-  }
-  if (writeQueue.length > 0) {
-    setImmediate(flushWrites);
-  } else {
-    writeFlushing = false;
-  }
-}
+const enqueueWrite = createPtyWriteQueue(
+  () => proc && { fd: ptyFd, write: (data) => proc?.write(data) },
+  (code, bytes) =>
+    sendJson(FRAME_ERROR, { message: `Input not written (${code}): ${bytes} byte(s) dropped` }),
+);
 
 // ── Frame handler ───────────────────────────────────────────────────────
 

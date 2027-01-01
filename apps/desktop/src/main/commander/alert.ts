@@ -25,8 +25,8 @@ export function alertPerson(
       -32010,
     );
   }
-  lastAt = now;
   const enabled = getAppSettings(db).notificationsEnabled;
+  lastAt = now;
   broadcast("commander:alert", { message, sound: enabled });
   if (enabled) notify(message);
   return { alerted: true, note: "They heard a chime and saw your line. Say the rest in the chat." };

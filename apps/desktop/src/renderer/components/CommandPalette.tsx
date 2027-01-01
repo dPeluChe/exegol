@@ -2,10 +2,10 @@ import { Input } from "@exegol/ui";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Cuboid, Keyboard, Search, Terminal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useProjects } from "../hooks/use-trpc";
 import { appKeys } from "../lib/keymap";
 import { type PointerAnchor, pointerTakeover } from "../lib/pointer-takeover";
 import { runCommandInNewTab } from "../lib/spawn-shell";
-import { trpcInvoke } from "../lib/trpc-client";
 import { useAppStore } from "../stores/app";
 import {
   CATEGORY_LABELS,
@@ -28,36 +28,17 @@ function fuzzyMatch(query: string, text: string): boolean {
 
 // ─── Project Search (async) ��────────────────────────────────────────────────
 
-interface ProjectResult {
-  id: string;
-  name: string;
-}
+function useProjectSearch(query: string, close: () => void) {
+  const { data: projects, isError } = useProjects();
 
-function useProjectSearch(query: string, close: () => void): Command[] {
-  const [projects, setProjects] = useState<ProjectResult[]>([]);
-
-  useEffect(() => {
-    if (query.length < 2) {
-      setProjects([]);
-      return;
-    }
-    let cancelled = false;
-    trpcInvoke<ProjectResult[]>("projects.list").then((all) => {
-      if (cancelled) return;
-      setProjects(
-        all.filter(
-          (p) => p.name.toLowerCase().includes(query.toLowerCase()) || fuzzyMatch(query, p.name),
-        ),
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [query]);
-
-  return useMemo(
-    () =>
-      projects.slice(0, 5).map((p) => ({
+  const results = useMemo((): Command[] => {
+    if (!projects || query.length < 2) return [];
+    return projects
+      .filter(
+        (p) => p.name.toLowerCase().includes(query.toLowerCase()) || fuzzyMatch(query, p.name),
+      )
+      .slice(0, 5)
+      .map((p) => ({
         id: `project:${p.id}`,
         label: p.name,
         category: "project" as CommandCategory,
@@ -66,9 +47,9 @@ function useProjectSearch(query: string, close: () => void): Command[] {
           useAppStore.getState().setActiveProject(p.id);
           close();
         },
-      })),
-    [projects, close],
-  );
+      }));
+  }, [projects, query, close]);
+  return { results, failed: isError && !projects && query.length >= 2 };
 }
 
 // ─── Component ───────────────────────────────────────��──────────────────────
@@ -97,7 +78,7 @@ export function CommandPalette() {
   }, [open]);
 
   const commands = useCommands(close, open);
-  const projectResults = useProjectSearch(query, close);
+  const { results: projectResults, failed: noProjects } = useProjectSearch(query, close);
 
   const filtered = useMemo(() => {
     const all = [...commands, ...projectResults];
@@ -121,22 +102,14 @@ export function CommandPalette() {
 
   // The keys walk the rows as shown: grouping moves a command away from its place in `filtered`
   const shown = useMemo(() => grouped.flatMap((g) => g.items), [grouped]);
-  // Project results arrive after the query changed, so the index is kept inside what is shown now
+  // The commands and projects shown can change under the same query: the index stays inside them
   const active = Math.max(0, Math.min(selectedIndex, shown.length - 1));
 
-  // Reset selection when query changes
-  // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally reset index when query changes
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
-
   // Scroll selected item into view
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when selection changes
   useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const selected = list.querySelector("[data-selected=true]");
-    if (selected) selected.scrollIntoView({ block: "nearest" });
+    listRef.current
+      ?.querySelector(`[data-index="${active}"]`)
+      ?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
   // T96: Bang command — execute shell command when query starts with "!"
@@ -214,7 +187,10 @@ export function CommandPalette() {
             <Input
               ref={inputRef}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setSelectedIndex(0);
+              }}
               placeholder="Type a command, search, or !shell-command..."
               className="h-11 border-0 bg-transparent text-sm shadow-none outline-none focus-visible:ring-0"
               style={{ color: "var(--text-primary)" }}
@@ -238,6 +214,11 @@ export function CommandPalette() {
 
           {/* Results */}
           <div ref={listRef} className="max-h-72 overflow-y-auto p-1">
+            {noProjects && !isBangCommand && (
+              <p className="px-3 py-2 text-[11px] text-text-muted">
+                The projects could not be loaded, so none are listed
+              </p>
+            )}
             {filtered.length === 0 && !isBangCommand && (
               <div className="px-3 py-6 text-center text-sm" style={{ color: "var(--text-muted)" }}>
                 No results found
@@ -267,7 +248,7 @@ export function CommandPalette() {
                       <button
                         key={cmd.id}
                         type="button"
-                        data-selected={isSelected}
+                        data-index={idx}
                         className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors"
                         style={{
                           color: "var(--text-primary)",

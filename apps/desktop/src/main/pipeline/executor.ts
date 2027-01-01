@@ -26,6 +26,7 @@ import { handleEvaluatorStep } from "./evaluator-step-handler";
 import { prepareStepSnapshot } from "./oplog-snapshots";
 import { broadcastPipelineStatus, captureGitDiff, captureTree, now } from "./pipeline-helpers";
 import {
+  forgetStepAgent,
   handleStepComplete,
   type StepHandlerDeps,
   startIdleMonitor,
@@ -50,6 +51,9 @@ export function getPipelineExecutor(): PipelineExecutor {
 
 export class PipelineExecutor {
   private activeAgents: Map<string, string> = new Map();
+  /** Agents being stopped, and those that did not stop: their exit is not the step's result */
+  private stopping: Map<string, Promise<boolean>> = new Map();
+  private refused: Set<string> = new Set();
   private idleTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
   /** T129 — prepared (uncommitted) oplog snapshot tree, keyed by agent id. */
   private pendingSnapshots: Map<string, string> = new Map();
@@ -274,17 +278,19 @@ export class PipelineExecutor {
     logger.info("[Pipeline] Run completed:", { runId: run.id });
   }
 
-  pauseRun(db: Database.Database, runId: string, reason?: string): void {
+  /** Paused at once; false later when its agent did not stop and the run goes on */
+  pauseRun(db: Database.Database, runId: string, reason?: string): Promise<boolean> {
     const run = getPipelineRun(db, runId);
-    if (!run) return;
-    if (!assertTransition(run.status, "paused")) return;
+    if (!run) return Promise.resolve(true);
+    if (!assertTransition(run.status, "paused")) return Promise.resolve(true);
 
     const activeAgentId = this.activeAgents.get(runId);
-    if (activeAgentId) {
-      const manager = getAgentManager();
-      manager.stop(db, activeAgentId).catch(() => {});
-      this.activeAgents.delete(runId);
-    }
+    const stopped = activeAgentId
+      ? this.stopStepAgent(db, runId, activeAgentId).then((gone) => {
+          if (!gone) this.unpause(db, runId);
+          return gone;
+        })
+      : Promise.resolve(true);
 
     updatePipelineRun(db, runId, { status: "paused" });
 
@@ -298,6 +304,62 @@ export class PipelineExecutor {
     });
 
     logger.info("[Pipeline] Run paused:", { runId, reason });
+    return stopped;
+  }
+
+  /** Whether the step's agent is gone. `AgentManager.stop` gives up after a few seconds and returns
+   *  with it still alive: then the run keeps it, and Pause or Cancel can be tried again */
+  private stopStepAgent(db: Database.Database, runId: string, agentId: string): Promise<boolean> {
+    const current = this.stopping.get(agentId);
+    if (current) return current;
+    this.refused.delete(agentId);
+    let settle: (gone: boolean) => void = () => {};
+    const attempt = new Promise<boolean>((resolve) => {
+      settle = resolve;
+    });
+    // Before the stop: an exit can arrive inside it
+    this.stopping.set(agentId, attempt);
+    void getAgentManager()
+      .stop(db, agentId)
+      .catch((err) => logger.warn("[Pipeline] Stopping the step's agent failed:", err))
+      .then(() => {
+        this.stopping.delete(agentId);
+        const gone = !getPtyHost().isAlive(agentId);
+        if (gone) this.activeAgents.delete(runId);
+        else {
+          this.refused.add(agentId);
+          logger.warn("[Pipeline] The step's agent did not stop:", { runId, agentId });
+        }
+        settle(gone);
+      });
+    return attempt;
+  }
+
+  /** An agent that would not stop went later: the pause the person asked for, and a step that Resume
+   *  runs again, whatever its exit said */
+  private pauseAfterAll(db: Database.Database, runId: string, agentId: string): void {
+    const run = getPipelineRun(db, runId);
+    if (!run) return;
+    const stepResults = run.stepResults.map((r) =>
+      r.agentId === agentId ? { ...r, status: "skipped" as const, completedAt: now() } : r,
+    );
+    updatePipelineRun(db, runId, { stepResults });
+    void this.pauseRun(db, runId, "Its agent stopped after you asked");
+  }
+
+  /** A pause whose agent did not stop: the run shows what is true, an agent still working */
+  private unpause(db: Database.Database, runId: string): void {
+    const run = getPipelineRun(db, runId);
+    if (run?.status !== "paused") return;
+    updatePipelineRun(db, runId, { status: "running" });
+    broadcastPipelineStatus({
+      runId,
+      projectId: run.projectId,
+      status: "running",
+      currentStepIndex: run.currentStepIndex,
+      stepLabel: "its agent did not stop",
+      timestamp: Date.now(),
+    });
   }
 
   /** The step's agent is this run's: track it, announce it, and judge its exit */
@@ -319,11 +381,21 @@ export class PipelineExecutor {
       timestamp: Date.now(),
     });
     getAgentManager().onAgentComplete(agentId, (exitCode) => {
+      if (this.stopping.has(agentId) || this.refused.has(agentId)) {
+        forgetStepAgent(this.getStepDeps(), runId, agentId);
+        if (this.refused.delete(agentId)) this.pauseAfterAll(db, runId, agentId);
+        return;
+      }
       handleStepComplete(this.getStepDeps(), db, runId, stepIndex, agentId, exitCode, template);
     });
   }
 
   async resumeRun(db: Database.Database, runId: string): Promise<void> {
+    // Resumed while its agent is still going away: re-attaching would judge that exit as the step's
+    const leaving = this.stopping.get(this.activeAgents.get(runId) ?? "");
+    if (leaving && !(await leaving)) {
+      throw new Error("The step's agent did not stop, so the run was not paused");
+    }
     const run = getPipelineRun(db, runId);
     if (!run || run.status !== "paused") {
       throw new Error(`Pipeline run ${runId} is not paused`);
@@ -373,11 +445,13 @@ export class PipelineExecutor {
     if (!run) return;
     if (!assertTransition(run.status, "cancelled")) return;
 
-    const activeAgentId = this.activeAgents.get(runId);
-    if (activeAgentId) {
-      const manager = getAgentManager();
-      await manager.stop(db, activeAgentId);
-      this.activeAgents.delete(runId);
+    // After a restart nobody tracks the step's agent, and it can still be working
+    const current = run.stepResults.at(-1);
+    const left = current?.status === "running" ? current.agentId : null;
+    const activeAgentId =
+      this.activeAgents.get(runId) ?? (left && getPtyHost().isAlive(left) ? left : null);
+    if (activeAgentId && !(await this.stopStepAgent(db, runId, activeAgentId))) {
+      throw new Error("The step's agent did not stop, so the run was not cancelled. Try again");
     }
 
     const updatedResults = run.stepResults.map((r) =>

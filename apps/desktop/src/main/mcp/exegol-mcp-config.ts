@@ -5,16 +5,10 @@
  * never touches other servers the user has configured.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { removeStaleTemps, writeConfigAtomicSync } from "../lib/atomic-write";
 import { EXEGOL_HOME, OWNS_USER_CONFIG } from "../lib/data-dir";
 import { excludeFromGit } from "../lib/git-exclude";
 import { logger } from "../lib/logger";
@@ -65,7 +59,7 @@ export function writePerAgentMcpConfig(
         },
       },
     };
-    writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`, { encoding: "utf-8", mode: 0o600 });
+    writeConfigAtomicSync(path, `${JSON.stringify(body, null, 2)}\n`);
     return path;
   } catch (err) {
     logger.warn(`[ExegolMcp] Failed to write per-agent MCP config for ${agentId}:`, err);
@@ -173,7 +167,8 @@ function ensureCodexGlobalConfig(shimPath: string): void {
   ].join("\n");
   const existing = existsSync(configPath) ? readFileSync(configPath, "utf-8") : "";
   const updated = withCodexExegolBlock(existing, block);
-  if (updated !== existing) writeFileSync(configPath, updated, "utf-8");
+  if (updated !== existing) writeConfigAtomicSync(configPath, updated);
+  else removeStaleTemps(configPath);
 }
 
 /**
@@ -278,10 +273,7 @@ function writeProjectMcpConfig(
     },
   };
   mkdirSync(dirname(configPath), { recursive: true, mode: 0o700 });
-  writeFileSync(configPath, `${JSON.stringify(updated, null, 2)}\n`, {
-    encoding: "utf-8",
-    mode: 0o600,
-  });
+  writeConfigAtomicSync(configPath, `${JSON.stringify(updated, null, 2)}\n`);
   return existed ? "updated" : "created";
 }
 
@@ -344,10 +336,9 @@ function removeFromJsonConfig(configPath: string, sectionKey: string): void {
       unlinkSync(configPath);
       return;
     }
-    writeFileSync(
+    writeConfigAtomicSync(
       configPath,
       `${JSON.stringify({ ...existing, [sectionKey]: rest }, null, 2)}\n`,
-      "utf-8",
     );
   } catch (err) {
     logger.warn(`[ExegolMcp] Failed to clean ${configPath}:`, err);
@@ -360,7 +351,7 @@ export function relocateMcpConfigs(folders: string[], swap: <T>(value: T) => T):
   let changed = 0;
   const rewrite = (path: string, before: unknown, after: unknown) => {
     if (JSON.stringify(before) === JSON.stringify(after)) return;
-    writeFileSync(path, `${JSON.stringify(after, null, 2)}\n`, "utf-8");
+    writeConfigAtomicSync(path, `${JSON.stringify(after, null, 2)}\n`);
     changed++;
   };
   const files = existsSync(MCP_CONFIG_DIR) ? readdirSync(MCP_CONFIG_DIR) : [];
@@ -391,7 +382,7 @@ export function relocateMcpConfigs(folders: string[], swap: <T>(value: T) => T):
     if (start !== -1 && end !== -1) {
       const updated = text.slice(0, start) + swap(text.slice(start, end)) + text.slice(end);
       if (updated !== text) {
-        writeFileSync(codexPath, updated, "utf-8");
+        writeConfigAtomicSync(codexPath, updated);
         changed++;
       }
     }

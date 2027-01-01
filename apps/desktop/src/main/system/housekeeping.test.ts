@@ -138,6 +138,31 @@ describe("mcpTokenTarget", () => {
   });
 });
 
+describe("temp files of a write that died", () => {
+  it("go once old, also a live session's: they may hold its token", async () => {
+    root = mkdtempSync(join(tmpdir(), "exegol-temps-"));
+    const liveDir = join(root, "live-repo");
+    const tokens = { ...mcpTokenTarget(() => [liveDir]), dir: join(root, "tokens") };
+    const [mcp] = agentFileTargets(() => new Set([LIVE])).filter((t) => t.label === "mcp");
+    const configs = { ...(mcp as AgentFileTarget), dir: join(root, "mcp") };
+    const key = tokenKeyFor(liveDir);
+    const gone = [
+      file(join(tokens.dir, `${key}.4321.${NOW}.tmp`)),
+      file(join(configs.dir, `${LIVE}.json.0123456789ab.tmp`)),
+    ];
+    const kept = [
+      file(join(tokens.dir, key)),
+      file(join(configs.dir, `${LIVE}.json`)),
+      file(join(configs.dir, `${LIVE}.json.ba9876543210.tmp`), false),
+      file(join(configs.dir, "other.tmp")),
+    ];
+    const result = await sweepOrphanAgentFiles([tokens, configs], known, NOW);
+    expect(result).toMatchObject({ files: 2 });
+    for (const p of gone) expect(existsSync(p)).toBe(false);
+    for (const p of kept) expect(existsSync(p)).toBe(true);
+  });
+});
+
 describe("agentFileTargets", () => {
   it("removes an ended session's files though its row stays, keeps the live and fresh ones", async () => {
     const { paths, targets } = fixture(() => new Set([LIVE]));
@@ -173,6 +198,7 @@ async function loadSchedule() {
     listLiveAgentFolders: () => [],
   }));
   vi.doMock("../db/queries/settings", () => ({
+    settingsUnreadable: () => false,
     getAppSettings: () => ({ dictation: {}, worktreeJanitor: false, worktreeWarnGb: 0 }),
     getJsonSetting: (_db: unknown, key: string, fallback: unknown) => store.get(key) ?? fallback,
     setJsonSetting: (_db: unknown, key: string, value: unknown) => store.set(key, value),

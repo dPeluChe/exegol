@@ -7,7 +7,12 @@ import { WORKTREE_ROOTS } from "../agents/worktrees";
 import { HOOKS_DIR } from "../agents/wrappers";
 import { optimizeDatabase } from "../db/client";
 import { listLiveAgentFolders, listLiveOrRecentAgentIds } from "../db/queries/agent-live";
-import { getAppSettings, getJsonSetting, setJsonSetting } from "../db/queries/settings";
+import {
+  getAppSettings,
+  getJsonSetting,
+  setJsonSetting,
+  settingsUnreadable,
+} from "../db/queries/settings";
 import { sweepRecordings } from "../dictation/recordings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
@@ -62,7 +67,12 @@ interface Candidate {
   path: string;
   id: string;
   bytes: number;
+  /** Left by a write that died before its rename: nobody reads it, and it may hold a token */
+  temp: boolean;
 }
+
+/** The tails of `writeConfigAtomicSync` and `writeTokenFile` temp files */
+const TEMP_TAIL = /\.(?:[0-9a-f]{12}|\d+\.\d+)\.tmp$/;
 
 async function listCandidates(target: AgentFileTarget, cutoff: number): Promise<Candidate[]> {
   const dirInfo = await lstat(target.dir).catch(() => null);
@@ -71,14 +81,15 @@ async function listCandidates(target: AgentFileTarget, cutoff: number): Promise<
   const out: Candidate[] = [];
   for (const entry of entries) {
     if (!entry.isFile()) continue;
-    const suffix = target.suffixes.find((s) => entry.name.endsWith(s));
+    const name = entry.name.replace(TEMP_TAIL, "");
+    const suffix = target.suffixes.find((s) => name.endsWith(s));
     if (suffix === undefined) continue;
-    const id = entry.name.slice(0, entry.name.length - suffix.length);
+    const id = name.slice(0, name.length - suffix.length);
     if (!(target.id ?? AGENT_ID).test(id)) continue;
     const path = join(target.dir, entry.name);
     const info = await lstat(path).catch(() => null);
     if (!info?.isFile() || info.mtimeMs > cutoff) continue;
-    out.push({ target, path, id, bytes: info.size });
+    out.push({ target, path, id, bytes: info.size, temp: name !== entry.name });
   }
   return out;
 }
@@ -102,9 +113,9 @@ export async function sweepOrphanAgentFiles(
     sets.set(source, set);
     return set;
   };
-  const orphans = candidates.filter((c) => !read(c.target.keep).has(c.id));
+  const orphans = candidates.filter((c) => c.temp || !read(c.target.keep).has(c.id));
   const unknown = new Set(
-    orphans.filter((c) => !c.target.id && !read(knownIds).has(c.id)).map((c) => c.id),
+    orphans.filter((c) => !c.temp && !c.target.id && !read(knownIds).has(c.id)).map((c) => c.id),
   );
   // More ids the DB never saw than twice the known ones: a reset or swapped DB, not leftovers
   if (unknown.size > 0 && unknown.size > 2 * read(knownIds).size) {
@@ -152,9 +163,13 @@ function agentIds(db: Database.Database): ReadonlySet<string> {
  *  Dictation recordings are swept on every run, the start one included */
 export function scheduleHousekeeping(db: Database.Database): void {
   const run = async () => {
-    await sweepRecordings(
-      dictationSettingsOf(getAppSettings(db).dictation).recordingsRetentionDays,
-    );
+    // The defaults of settings that do not parse are not the person's word to delete
+    const readable = !settingsUnreadable(db);
+    if (readable) {
+      await sweepRecordings(
+        dictationSettingsOf(getAppSettings(db).dictation).recordingsRetentionDays,
+      );
+    }
     const last = getJsonSetting<HousekeepingResult | null>(db, HOUSEKEEPING_KEY, null);
     if (last && Date.now() - last.at < MIN_INTERVAL_MS) return;
     optimizeDatabase(db);
@@ -171,9 +186,10 @@ export function scheduleHousekeeping(db: Database.Database): void {
         `[Housekeeping] worktrees: removed ${worktrees.removed}, dropped ${worktrees.droppedRows} row(s) of missing dirs, kept ${worktrees.kept} orphan(s) not clean and pushed`,
       );
     }
-    const janitor = getAppSettings(db).worktreeJanitor
-      ? await runWorktreeJanitor(db, Object.values(WORKTREE_ROOTS))
-      : undefined;
+    const janitor =
+      readable && getAppSettings(db).worktreeJanitor
+        ? await runWorktreeJanitor(db, Object.values(WORKTREE_ROOTS))
+        : undefined;
     setJsonSetting(db, HOUSEKEEPING_KEY, { ...result, worktrees, janitor });
     const heavy = await heavyWorktrees(db, getAppSettings(db).worktreeWarnGb);
     if (heavy) {
