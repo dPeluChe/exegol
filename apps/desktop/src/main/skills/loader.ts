@@ -1,17 +1,11 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import type {
-  Skill,
-  SkillCategory,
-  SkillLockFile,
-  SkillRequirements,
-  SkillSource,
-} from "@exegol/shared";
+import type { Skill, SkillCategory, SkillRequirements, SkillSource } from "@exegol/shared";
 import { SKILL_CATEGORIES } from "@exegol/shared";
 import { commandOnPath } from "../agents/shell-path";
 import { parseFrontmatter } from "../lib/frontmatter";
 import { logger } from "../lib/logger";
-import { readLockFile } from "./installer";
+import { readLockFileCached } from "./installer";
 
 function parseCommaSeparated(value: string | undefined): string[] {
   if (!value) return [];
@@ -115,18 +109,6 @@ function parseSkillContent(
 }
 
 // ─── Lock file source resolution ────────────────────────────────────────────
-
-const lockCache = new Map<string, { lock: SkillLockFile; ts: number }>();
-const LOCK_TTL = 10_000; // 10s cache
-
-function readLockFileCached(skillsDir: string): SkillLockFile {
-  const cached = lockCache.get(skillsDir);
-  if (cached && Date.now() - cached.ts < LOCK_TTL) return cached.lock;
-
-  const lock = readLockFile(skillsDir);
-  lockCache.set(skillsDir, { lock, ts: Date.now() });
-  return lock;
-}
 
 function resolveSource(filePath: string): SkillSource | undefined {
   // filePath is e.g. ~/.agents/skills/my-skill/SKILL.md

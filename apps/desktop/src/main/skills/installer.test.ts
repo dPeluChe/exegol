@@ -111,7 +111,8 @@ describe("skill installer", () => {
   });
 
   it("reads a lock file that is not one as empty, and the next write makes it whole", async () => {
-    clone.into = (dir) => write(join(dir, "good", "SKILL.md"), "# Good");
+    clone.into = (dir) =>
+      write(join(dir, "good", "SKILL.md"), "---\nname: good\ndescription: d\n---\n# Good");
     for (const broken of ['{"version": 1, "ski', "null", '{"version": 1}']) {
       write(join(skills, "skills-lock.json"), broken);
       expect(readLockFile(skills)).toEqual({ version: 1, skills: [] });
@@ -122,6 +123,8 @@ describe("skill installer", () => {
     rmSync(join(skills, "mine"), { recursive: true });
     await install();
     expect(locked()).toEqual(["good"]);
+    const good = loadSkillFromFile(join(skills, "good", "SKILL.md"), "global");
+    expect(good?.source).toMatchObject({ repo: "someone/skills" });
     expect(readdirSync(skills).sort()).toEqual(["good", "skills-lock.json"]);
   });
 

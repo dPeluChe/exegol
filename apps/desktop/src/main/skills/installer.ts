@@ -306,7 +306,20 @@ export function readLockFile(skillsDir: string): SkillLockFile {
   return { version: 1, skills: [] };
 }
 
+const lockCache = new Map<string, { lock: SkillLockFile; at: number }>();
+const LOCK_TTL_MS = 10_000;
+
+/** For discovery, which asks once per skill. Never for a caller that writes the lock back */
+export function readLockFileCached(skillsDir: string): SkillLockFile {
+  const cached = lockCache.get(skillsDir);
+  if (cached && Date.now() - cached.at < LOCK_TTL_MS) return cached.lock;
+  const lock = readLockFile(skillsDir);
+  lockCache.set(skillsDir, { lock, at: Date.now() });
+  return lock;
+}
+
 export function writeLockFile(skillsDir: string, lock: SkillLockFile): void {
+  lockCache.delete(skillsDir);
   writeFileAtomicSync(join(skillsDir, LOCK_FILE_NAME), JSON.stringify(lock, null, 2));
 }
 
