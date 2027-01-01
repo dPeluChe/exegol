@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./spawn-env", () => ({
   coreRust: null,
   slugifyBranchName: (s: string) => s,
-  buildApiKeyEnv: () => ({ ANTHROPIC_API_KEY: "sk-test" }),
+  buildApiKeyEnv: (_db: unknown, cliType: string) => ({ SAVED_KEY: `for ${cliType}` }),
   buildClaudeCodeHooksFile: mocks.buildClaudeCodeHooksFile,
 }));
 vi.mock("./shell-path", () => ({
@@ -166,7 +166,7 @@ describe("buildPtyInvocation", () => {
     expect(inv.env.EXEGOL_AGENT_ID).toBe(agent.id);
     expect(inv.env.DISABLE_AUTO_UPDATE).toBe("true");
     expect(inv.env.DISABLE_UPDATE_PROMPT).toBe("true");
-    expect(inv.env.EXEGOL_MCP_TOKEN).toBeUndefined();
+    expect([inv.env.EXEGOL_MCP_TOKEN, inv.env.SAVED_KEY]).toEqual([undefined, undefined]);
     expect(mocks.writeAgentMcpConfigFor).not.toHaveBeenCalled();
   });
 
@@ -178,7 +178,7 @@ describe("buildPtyInvocation", () => {
     expect(inv.args[0]).toBe("-ic");
     expect(inv.stdinCommand).toBeNull();
     expect(inv.env.DISABLE_AUTO_UPDATE).toBe("true");
-    expect(inv.env.ANTHROPIC_API_KEY).toBe("sk-test");
+    expect(inv.env.SAVED_KEY).toBe("for claude-code");
     expect(inv.env.CLI_EXTRA).toBe("1");
     expect(inv.env.PATH).toBe(`/usr/local/bin:/usr/bin${delimiter}${AGENT_BIN_DIR}`);
     expect(inv.env.EXEGOL_AGENT_ID).toBe(agent.id);

@@ -21,6 +21,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Messages between agents cost the receiver less: up to 5,000 characters arrive whole in Claude Code (2,500 before, then a pointer to fetch), `agent_send` is ready without a tool search, and its description asks for concrete requests and reviews by diff
 - Idle sessions are suspended after 12 hours by default (was 7 days), set in hours in Settings > General (Off, 6 h, 12 h, 1 to 14 days); a value chosen before carries over
 - The window opens reading a third less code: the Markdown formatter of chats, inbox and notes loads a moment later
+- A session gets only the API keys its CLI can use, not every key saved: Claude Code the Anthropic one, Codex the OpenAI one, Gemini and Antigravity the Google one; Aider, Goose, OpenCode, Kilo Code, Crush, Droid and CLIs you added still get all, and the CLIs that use their own account get none
 
 ### Added
 
@@ -49,6 +50,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Tasks board: archiving never overwrites a `docs/tasks_completed.md` it could not read whole, Create TODO.md opens an existing `docs/TODO.md` instead of replacing it with the template, and both show an error instead of failing silently
 - An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
 - Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
+- An image pasted into a terminal is saved where only you can read it, and removed after a week: those files were never cleaned
 - Git actions in a pane check that their folder belongs to an open project, as file actions did
 - An agent's call to Exegol always counts as the session its token names. When a CLI passes the token of another session in the same folder, the call is refused and says what to do, instead of guessing who is calling
 - Installing a skill copies only the files of its repository, and one with links inside, more than 1,000 files or more than 25 MB is refused with the reason

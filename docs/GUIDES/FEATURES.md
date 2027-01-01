@@ -350,7 +350,8 @@ or All sessions.
   space, open folder, clear screenshots, clear old logs), Speech models (download, set as default,
   delete), Browser (per-project size, clear cache), Worktrees (size, project, branch, dirty or
   clean; cleanup from the Dashboard) and Other (the largest uncounted files and folders, open each).
-- **API keys** are encrypted with the system keychain.
+- **API keys** are encrypted with the system keychain, and a session gets only those its CLI can use
+  (Settings > API Keys says which).
 - **Updates**: the title-bar button checks GitHub releases, installs the new version and shows
   what's new.
 - **Welcome tour** after the first-run setup; reopen it from the command palette.

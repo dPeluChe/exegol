@@ -4,6 +4,8 @@ import {
   type AgentCliType,
   type AgentSignalType,
   type AgentStatus,
+  API_KEY_PROVIDERS,
+  apiKeysFor,
   CLAUDE_ATTENTION_NOTIFICATIONS,
   CLAUDE_IDLE_NOTIFICATIONS,
   CLAUDE_SESSION_READY_SOURCES,
@@ -317,19 +319,13 @@ export function slugifyBranchName(description: string): string {
 
 // ─── API key injection ──────────────────────────────────────────────────
 
-const API_KEY_MAPPINGS = [
-  { provider: "anthropic", envVar: "ANTHROPIC_API_KEY" },
-  { provider: "openai", envVar: "OPENAI_API_KEY" },
-  { provider: "google", envVar: "GOOGLE_API_KEY" },
-] as const;
-
-/**
- * Build an env-var map of API keys from the keystore.
- */
-export function buildApiKeyEnv(db: Database.Database): Record<string, string> {
+/** The saved keys a session of this CLI gets (`CLI_API_KEYS`), by variable name */
+export function buildApiKeyEnv(db: Database.Database, cliType: string): Record<string, string> {
   const apiKeyEnv: Record<string, string> = {};
-  for (const { provider, envVar } of API_KEY_MAPPINGS) {
-    const key = getApiKey(db, provider);
+  const granted = apiKeysFor(cliType);
+  for (const { id, envVar } of API_KEY_PROVIDERS) {
+    if (!granted.includes(id)) continue;
+    const key = getApiKey(db, id);
     if (key) {
       apiKeyEnv[envVar] = key;
     }
