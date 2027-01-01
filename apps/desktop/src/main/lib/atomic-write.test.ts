@@ -7,6 +7,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -64,6 +65,29 @@ describe("writeConfigAtomicSync", () => {
     expect(readFileSync(real, "utf-8")).toBe("new");
     expect(statSync(real).mode & 0o777).toBe(0o640);
     expect(leftovers()).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32")("writes what a dangling link names", () => {
+    const real = join(dir, "not-yet.toml");
+    const link = join(dir, "dangling.toml");
+    symlinkSync("not-yet.toml", link);
+    writeConfigAtomicSync(link, "new");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, "utf-8")).toBe("new");
+  });
+
+  it("removes the old temp files of this config, and only those", () => {
+    const path = join(dir, "mcp.json");
+    const old = new Date(Date.now() - 2 * 86_400_000);
+    const files = ["mcp.json.0123456789ab.tmp", "mcp.json.backup.tmp", "b.json.0123456789ab.tmp"];
+    for (const f of files) {
+      writeFileSync(join(dir, f), "x");
+      utimesSync(join(dir, f), old, old);
+    }
+    writeFileSync(join(dir, "mcp.json.ba9876543210.tmp"), "being written now");
+    writeConfigAtomicSync(path, "{}");
+    expect(leftovers().sort()).toEqual([files[2], "mcp.json.ba9876543210.tmp", files[1]]);
+    for (const f of leftovers()) rmSync(join(dir, f));
   });
 
   it("refuses a read-only file, which a rename alone would replace", () => {

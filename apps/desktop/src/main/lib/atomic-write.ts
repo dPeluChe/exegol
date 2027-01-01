@@ -3,12 +3,16 @@ import {
   accessSync,
   chmodSync,
   constants,
+  lstatSync,
+  readdirSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { renameSyncWithRetry, renameWithRetry } from "./rename-retry";
 
 /** Readers see the old file or the new one whole: an async write to the final path yields while
@@ -24,11 +28,36 @@ export async function writeFileAtomic(path: string, content: string): Promise<vo
   }
 }
 
+const STALE_TEMP_MS = 24 * 3_600_000;
+
+/** What a write that died left beside the file: a copy of it, keys included. Nothing else cleans
+ *  the person's own folders */
+function removeStaleTemps(target: string): void {
+  const name = basename(target);
+  try {
+    for (const entry of readdirSync(dirname(target))) {
+      if (!entry.startsWith(`${name}.`)) continue;
+      if (!/^[0-9a-f]{12}\.tmp$/.test(entry.slice(name.length + 1))) continue;
+      const temp = join(dirname(target), entry);
+      if (Date.now() - lstatSync(temp).mtimeMs > STALE_TEMP_MS) rmSync(temp, { force: true });
+    }
+  } catch {
+    // The write itself reports a folder it cannot use
+  }
+}
+
+/** A link whose target does not exist yet is still a link: what it names is written */
+function linkTarget(path: string): string {
+  const link = lstatSync(path, { throwIfNoEntry: false });
+  return link?.isSymbolicLink() ? resolve(dirname(path), readlinkSync(path)) : path;
+}
+
 /** The same, synchronous, for a config file the person also owns: an existing one keeps its mode, a
  *  symlink (a dotfiles folder) stays a link, and a read-only file is refused, which a rename is not */
 export function writeConfigAtomicSync(path: string, content: string): void {
   const current = statSync(path, { throwIfNoEntry: false });
-  const target = current ? realpathSync(path) : path;
+  const target = current ? realpathSync(path) : linkTarget(path);
+  removeStaleTemps(target);
   if (current) accessSync(target, constants.W_OK);
   const tmp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
   try {

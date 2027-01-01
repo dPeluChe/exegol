@@ -138,7 +138,12 @@ app.whenReady().then(async () => {
   registerSettingsIpcHandlers();
   registerDictationIpc();
   registerSpeechIpc();
-  applyDictationSettings(getDb(), dictationSettings(getDb()));
+  // Not with defaults: their retention would delete dictations the person keeps for longer
+  try {
+    applyDictationSettings(getDb(), dictationSettings(getDb()));
+  } catch (err) {
+    logger.warn("[Dictation] settings not applied at startup", err);
+  }
   installSessionPermissions();
   installPreviewSession(getDb());
   installAgentBrowser(getDb());

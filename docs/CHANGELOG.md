@@ -34,7 +34,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Settings are never replaced by the defaults after a failed read: if the database does not answer, a change fails and says so, and settings that cannot be read keep a copy before anything is written
+- Settings are never replaced by the defaults after a failed read: if the database does not answer, the change is refused, and settings that cannot be read keep a copy before anything is written
 - Exegol's entries in `~/.codex/config.toml` and the MCP files of each CLI are written whole or not at all: a crash or a full disk in the middle leaves the file as it was
 - A Dashboard card that sizes its session uses its whole width after A- or A+: at some sizes the text wrapped one column early until the next change
 - History, the parallel run comparator and Scoring show the tokens and cost of each session: they always said 0. A resumed session shows in each run only what that run spent, a model with no known price says unpriced instead of $0.00, and tokens count the cache, as the Usage page does
