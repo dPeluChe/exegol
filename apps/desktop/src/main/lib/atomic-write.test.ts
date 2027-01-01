@@ -1,6 +1,7 @@
 import {
   chmodSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -67,13 +68,18 @@ describe("writeConfigAtomicSync", () => {
     expect(leftovers()).toEqual([]);
   });
 
-  it.skipIf(process.platform === "win32")("writes what a dangling link names", () => {
-    const real = join(dir, "not-yet.toml");
-    const link = join(dir, "dangling.toml");
+  it.skipIf(process.platform === "win32")("writes what a chain of dangling links names", () => {
+    // ~/.codex -> dotfiles/codex, whose config.toml -> ../shared/link -> not-yet.toml
+    mkdirSync(join(dir, "dotfiles/codex"), { recursive: true });
+    mkdirSync(join(dir, "dotfiles/shared"));
+    symlinkSync(join(dir, "dotfiles/codex"), join(dir, "home-codex"));
+    const config = join(dir, "dotfiles/codex/config.toml");
+    const link = join(dir, "dotfiles/shared/link.toml");
+    symlinkSync("../shared/link.toml", config);
     symlinkSync("not-yet.toml", link);
-    writeConfigAtomicSync(link, "new");
-    expect(lstatSync(link).isSymbolicLink()).toBe(true);
-    expect(readFileSync(real, "utf-8")).toBe("new");
+    writeConfigAtomicSync(join(dir, "home-codex/config.toml"), "new");
+    for (const l of [config, link]) expect(lstatSync(l).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(dir, "dotfiles/shared/not-yet.toml"), "utf-8")).toBe("new");
   });
 
   it("removes the old temp files of this config, and only those", () => {

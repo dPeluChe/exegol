@@ -38,6 +38,13 @@ export function getAppSettings(db: Database.Database): Settings {
   return { ...DEFAULT_SETTINGS, ...saved, idleSuspendHours: idleSuspendHoursOf(saved) };
 }
 
+/** The saved settings do not parse, so `getAppSettings` gives defaults: whoever deletes by a limit
+ *  the person may have raised asks first */
+export function settingsUnreadable(db: Database.Database): boolean {
+  const value = settingsRow(db);
+  return value !== null && !parseSettings(value);
+}
+
 /** Startup only: a failed read must not stop the app from opening. Never save what this returns */
 export function getAppSettingsOrDefaults(db: Database.Database): Settings {
   try {

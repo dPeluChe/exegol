@@ -21,6 +21,15 @@ describe("dictation history", () => {
     db.prepare("INSERT INTO projects (id, name, path) VALUES ('p1', 'Proj', '/repo')").run();
   });
 
+  it("deletes nothing while the saved settings do not parse: the limits are the defaults", () => {
+    for (const at of [3, 2, 1]) add(`d${at}`, NOW - at * DAY);
+    const save = db.prepare("INSERT OR REPLACE INTO settings VALUES ('app_settings', ?)");
+    save.run("{broken");
+    expect(pruneDictations(db, { days: 30, max: 1 }, NOW)).toBe(0);
+    save.run("{}");
+    expect(pruneDictations(db, { days: 30, max: 1 }, NOW)).toBe(2);
+  });
+
   it("lists newest first and keeps a deleted project out of the row", () => {
     add("first", NOW - 2000, "p1");
     add("second", NOW - 1000, "gone");

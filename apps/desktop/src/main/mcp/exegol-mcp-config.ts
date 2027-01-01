@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { writeConfigAtomicSync } from "../lib/atomic-write";
+import { removeStaleTemps, writeConfigAtomicSync } from "../lib/atomic-write";
 import { EXEGOL_HOME, OWNS_USER_CONFIG } from "../lib/data-dir";
 import { excludeFromGit } from "../lib/git-exclude";
 import { logger } from "../lib/logger";
@@ -168,6 +168,7 @@ function ensureCodexGlobalConfig(shimPath: string): void {
   const existing = existsSync(configPath) ? readFileSync(configPath, "utf-8") : "";
   const updated = withCodexExegolBlock(existing, block);
   if (updated !== existing) writeConfigAtomicSync(configPath, updated);
+  else removeStaleTemps(configPath);
 }
 
 /**

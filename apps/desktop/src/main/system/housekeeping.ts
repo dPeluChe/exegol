@@ -7,7 +7,12 @@ import { WORKTREE_ROOTS } from "../agents/worktrees";
 import { HOOKS_DIR } from "../agents/wrappers";
 import { optimizeDatabase } from "../db/client";
 import { listLiveAgentFolders, listLiveOrRecentAgentIds } from "../db/queries/agent-live";
-import { getAppSettings, getJsonSetting, setJsonSetting } from "../db/queries/settings";
+import {
+  getAppSettings,
+  getJsonSetting,
+  setJsonSetting,
+  settingsUnreadable,
+} from "../db/queries/settings";
 import { sweepRecordings } from "../dictation/recordings";
 import { broadcast } from "../lib/event-bus";
 import { logger } from "../lib/logger";
@@ -158,9 +163,13 @@ function agentIds(db: Database.Database): ReadonlySet<string> {
  *  Dictation recordings are swept on every run, the start one included */
 export function scheduleHousekeeping(db: Database.Database): void {
   const run = async () => {
-    await sweepRecordings(
-      dictationSettingsOf(getAppSettings(db).dictation).recordingsRetentionDays,
-    );
+    // The defaults of settings that do not parse are not the person's word to delete
+    const readable = !settingsUnreadable(db);
+    if (readable) {
+      await sweepRecordings(
+        dictationSettingsOf(getAppSettings(db).dictation).recordingsRetentionDays,
+      );
+    }
     const last = getJsonSetting<HousekeepingResult | null>(db, HOUSEKEEPING_KEY, null);
     if (last && Date.now() - last.at < MIN_INTERVAL_MS) return;
     optimizeDatabase(db);
@@ -177,9 +186,10 @@ export function scheduleHousekeeping(db: Database.Database): void {
         `[Housekeeping] worktrees: removed ${worktrees.removed}, dropped ${worktrees.droppedRows} row(s) of missing dirs, kept ${worktrees.kept} orphan(s) not clean and pushed`,
       );
     }
-    const janitor = getAppSettings(db).worktreeJanitor
-      ? await runWorktreeJanitor(db, Object.values(WORKTREE_ROOTS))
-      : undefined;
+    const janitor =
+      readable && getAppSettings(db).worktreeJanitor
+        ? await runWorktreeJanitor(db, Object.values(WORKTREE_ROOTS))
+        : undefined;
     setJsonSetting(db, HOUSEKEEPING_KEY, { ...result, worktrees, janitor });
     const heavy = await heavyWorktrees(db, getAppSettings(db).worktreeWarnGb);
     if (heavy) {

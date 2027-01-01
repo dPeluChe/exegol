@@ -51,7 +51,7 @@ files that outlive a launch name the app (MCP configs, per-agent hook settings, 
 
 ## Settings row and the person's config files
 
-- `getAppSettings` throws when the database does not answer, so `saveAppSettings` never writes defaults over the person's values; only startup uses `getAppSettingsOrDefaults`. A row that does not parse gives defaults, is logged once without its content, and the next save first keeps it under `app_settings_unreadable`
+- `getAppSettings` throws when the database does not answer, so `saveAppSettings` never writes defaults over the person's values; only startup uses `getAppSettingsOrDefaults`. A row that does not parse gives defaults, is logged once without its content, and the next save first keeps it under `app_settings_unreadable`; until then nothing is deleted by a limit read from it (dictations, recordings, the worktree janitor: `settingsUnreadable`)
 - Files of other programs (`~/.codex/config.toml`, each CLI's MCP JSON) go through `writeConfigAtomicSync` (`lib/atomic-write.ts`): temp file and rename, same mode, a link's target is written, a read-only file is refused. What a write that died left beside the file (a copy, keys included) goes with the next write once older than a day; in Exegol's own folders the daily cleanup removes it
 
 ## Startup instrumentation
