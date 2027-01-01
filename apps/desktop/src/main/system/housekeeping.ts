@@ -15,6 +15,7 @@ import { trackTask } from "../lib/main-stalls";
 import { untilQuit } from "../lib/until-quit";
 import { MCP_CONFIG_DIR } from "../mcp/exegol-mcp-config";
 import { MCP_TOKENS_DIR, tokenKeyFor } from "../mcp/exegol-mcp-token-file";
+import { sweepPastedImages } from "../terminal/pasted-images";
 import { heavyWorktrees } from "./worktree-cleanup";
 import { sweepOrphanWorktrees, type WorktreeSweepResult } from "./worktree-housekeeping";
 import { type JanitorResult, runWorktreeJanitor } from "./worktree-janitor";
@@ -155,12 +156,13 @@ function agentIds(db: Database.Database): ReadonlySet<string> {
 }
 
 /** At most once a day: a couple of minutes after startup, then daily while the app stays open.
- *  Dictation recordings are swept on every run, the start one included */
+ *  Dictation recordings and pasted images are swept on every run, the start one included */
 export function scheduleHousekeeping(db: Database.Database): void {
   const run = async () => {
     await sweepRecordings(
       dictationSettingsOf(getAppSettings(db).dictation).recordingsRetentionDays,
     );
+    await sweepPastedImages();
     const last = getJsonSetting<HousekeepingResult | null>(db, HOUSEKEEPING_KEY, null);
     if (last && Date.now() - last.at < MIN_INTERVAL_MS) return;
     optimizeDatabase(db);

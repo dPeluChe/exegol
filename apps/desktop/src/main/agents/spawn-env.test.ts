@@ -1,10 +1,41 @@
+import { CLI_API_KEYS } from "@exegol/shared";
 import { describe, expect, it, vi } from "vitest";
 
 const fs = vi.hoisted(() => ({ mkdirSync: vi.fn(), writeFileSync: vi.fn() }));
 vi.mock("node:fs", () => fs);
 vi.mock("../mcp/exegol-mcp-config", () => ({ resolveClaimGuardPath: () => "/bundle/guard.js" }));
 
-import { buildClaudeCodeHooksFile, deriveStatusFromSignal, slugifyBranchName } from "./spawn-env";
+vi.mock("../security/keystore", () => ({
+  getApiKey: (_db: unknown, provider: string) => (provider === "google" ? null : `${provider}-key`),
+}));
+
+import { BUILTIN_PROVIDERS } from "./builtin-providers";
+import {
+  buildApiKeyEnv,
+  buildClaudeCodeHooksFile,
+  deriveStatusFromSignal,
+  slugifyBranchName,
+} from "./spawn-env";
+
+describe("buildApiKeyEnv", () => {
+  const env = (cliType: string) => buildApiKeyEnv({} as never, cliType);
+  const all = { ANTHROPIC_API_KEY: "anthropic-key", OPENAI_API_KEY: "openai-key" };
+
+  it("gives a session only the keys its CLI can use", () => {
+    expect(env("claude-code")).toEqual({ ANTHROPIC_API_KEY: "anthropic-key" });
+    expect(env("codex")).toEqual({ OPENAI_API_KEY: "openai-key" });
+    // No Google key was saved
+    expect(env("gemini")).toEqual({});
+    expect(env("devin")).toEqual({});
+    expect(env("shell")).toEqual({});
+    expect(env("opencode")).toEqual(all);
+    expect(env("a-cli-the-person-added")).toEqual(all);
+  });
+
+  it("has an answer for every built-in CLI: one left out would get every key", () => {
+    expect(Object.keys(CLI_API_KEYS).sort()).toEqual(BUILTIN_PROVIDERS.map((p) => p.id).sort());
+  });
+});
 
 describe("slugifyBranchName", () => {
   it("should slugify a simple description", () => {

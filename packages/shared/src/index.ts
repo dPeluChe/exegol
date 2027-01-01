@@ -1,4 +1,10 @@
 export {
+  API_KEY_PROVIDERS,
+  type ApiKeyProvider,
+  apiKeysFor,
+  CLI_API_KEYS,
+} from "./lib/api-keys";
+export {
   paneZoomKey,
   screenshotFileName,
   stepZoom,
