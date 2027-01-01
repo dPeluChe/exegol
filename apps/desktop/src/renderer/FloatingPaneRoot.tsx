@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { LoadingSpinner } from "./components/common";
+import { LinkMenuHost } from "./components/common/LinkMenuHost";
 import { ToastStack } from "./components/common/ToastStack";
 import { FloatingBrowser } from "./FloatingBrowser";
 import { FloatingChat } from "./FloatingChat";
@@ -90,6 +91,7 @@ export function FloatingPaneRoot() {
         {params.type === "ui" && <FloatingGenUi />}
       </div>
       <ToastStack />
+      <LinkMenuHost />
     </div>
   );
 }

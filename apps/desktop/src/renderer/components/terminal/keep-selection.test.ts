@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  inSelection,
   isMenuClick,
   selectionLength,
   shouldRestore,
@@ -12,6 +13,21 @@ describe("selectionLength", () => {
   it("counts cells across rows", () => {
     expect(selectionLength(range, 80)).toBe(2 * 80 - 2);
     expect(selectionLength({ start: { x: 3, y: 5 }, end: { x: 9, y: 5 } }, 80)).toBe(6);
+  });
+});
+
+describe("inSelection", () => {
+  it("holds the cells from start to end, end excluded, across rows", () => {
+    const range = { start: { x: 5, y: 1 }, end: { x: 3, y: 3 } };
+    const held = (col: number, y: number) => inSelection(range, { col, y });
+    expect([held(4, 2), held(5, 2), held(0, 3), held(2, 4), held(3, 4)]).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect([held(9, 1), held(0, 5)]).toEqual([false, false]);
   });
 });
 

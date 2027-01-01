@@ -49,6 +49,9 @@ function workspaceTarget(agentId: string) {
   return where;
 }
 
+/** Whether a URL of this session can open in a pane of Exegol (`openTerminalUrl`) */
+export const canOpenInPane = (agentId: string) => !inFloatingWindow() && !!locateAgentPane(agentId);
+
 /** The tab's browser pane (its link preview one first) is reused and navigated, else a preview
  *  pane splits beside the terminal */
 function showInPreviewPane(tabId: string, paneId: string, projectId: string, url: string): void {

@@ -9,6 +9,14 @@ export function selectionLength(range: IBufferRange, cols: number): number {
   return (range.end.y - range.start.y) * cols + (range.end.x - range.start.x);
 }
 
+/** Whether a cell (0-based column, 1-based buffer line) is in a selection (0-based, end excluded) */
+export function inSelection(range: IBufferRange, cell: { col: number; y: number }): boolean {
+  const { start, end } = range;
+  const row = cell.y - 1;
+  if (row < start.y || row > end.y) return false;
+  return (row > start.y || cell.col >= start.x) && (row < end.y || cell.col < end.x);
+}
+
 /** A press that opens the context menu: the right button, or Ctrl+click on macOS */
 export function isMenuClick(e: { button: number; ctrlKey: boolean }, mac = IS_MAC): boolean {
   return e.button === 2 || (mac && e.button === 0 && e.ctrlKey);

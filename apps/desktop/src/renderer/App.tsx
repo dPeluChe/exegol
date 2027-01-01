@@ -3,6 +3,7 @@ import { lazy, Suspense } from "react";
 import { Panel, PanelGroup } from "react-resizable-panels";
 import { LoadingSpinner } from "./components/common";
 import { CloseConfirmHost } from "./components/common/CloseConfirmHost";
+import { LinkMenuHost } from "./components/common/LinkMenuHost";
 import { PanelDivider } from "./components/common/PanelDivider";
 import { RestartTerminalsHost } from "./components/common/RestartTerminalsDialog";
 import { SidecarHealthBanner } from "./components/common/SidecarHealthBanner";
@@ -177,6 +178,7 @@ export default function App() {
         <ToastStack />
         <PaneSwitcher />
         <TerminalFileWindow />
+        <LinkMenuHost />
         <CaptureDialog />
         <RepoCommandsReview />
         <DictationOverlay />

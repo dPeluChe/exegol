@@ -1,9 +1,17 @@
 import type { IBufferRange, IDisposable, ILink, ILinkHandler, Terminal } from "@xterm/xterm";
 import { IS_MAC } from "../../lib/keymap";
 import { trpcInvoke } from "../../lib/trpc-client";
+import { openLinkMenu } from "../../stores/link-menu";
+import { inSelection, isMenuClick } from "./keep-selection";
 import { openTerminalFile, openTerminalUrl, sessionCwd } from "./terminal-link-actions";
 import { LinkPathResolver, type ResolvedRow } from "./terminal-link-resolver";
-import { dropCovered, inCell, type LinkRow, wrappedFileMatches } from "./terminal-link-wrap";
+import {
+  dropCovered,
+  inCell,
+  type LinkRow,
+  wrappedFileMatches,
+  wrappedUrlMatches,
+} from "./terminal-link-wrap";
 import {
   cellAt,
   findFileMatches,
@@ -54,6 +62,14 @@ function pathMatches(terminal: Terminal, y: number): LinkMatch[] {
   ];
 }
 
+/** URLs on a row, whole when xterm wrapped one over its neighbours */
+function urlMatches(terminal: Terminal, y: number): LinkMatch[] {
+  const text = rowAt(terminal, y)?.text;
+  if (!text) return [];
+  const wrapped = wrappedUrlMatches(y, (row) => rowAt(terminal, row));
+  return dropCovered([...wrapped, ...findUrlMatches(text)], y);
+}
+
 /** What the OSC 8 link shows on screen, which may not be where it goes */
 function rangeText(terminal: Terminal, range: IBufferRange): string {
   let out = "";
@@ -90,7 +106,8 @@ function viewportCandidates(terminal: Terminal): string[] {
 /**
  * URLs and file paths in a terminal open inside Exegol: URLs in the tab's preview pane, files
  * read-only in the floating file window. Cmd+click: URL to the browser, file to the IDE;
- * Cmd+Shift: Finder. Scheme'd, bare and OSC 8 URLs all go through `openTerminalUrl`.
+ * Cmd+Shift: Finder. Scheme'd, bare and OSC 8 URLs all go through `openTerminalUrl`, and a
+ * right-click on one opens the link menu (common/LinkMenuHost).
  */
 export function registerTerminalLinkProviders(terminal: Terminal, agentId: string): IDisposable {
   const tooltip = createTooltip(terminal);
@@ -129,31 +146,40 @@ export function registerTerminalLinkProviders(terminal: Terminal, agentId: strin
       end: { x: match.index + match.length, y },
     },
     text: match.text,
-    activate,
+    // xterm activates on the release of any button
+    activate: (event) => {
+      if (!isMenuClick(event)) activate(event);
+    },
     hover: (event) => tooltip.show(event, hint),
     leave: tooltip.hide,
   });
 
+  // Its text may not be an address, so a right-click cannot find it by reading the row
+  let osc8Under: string | null = null;
   const osc8: ILinkHandler = {
-    activate: (event, uri) => openTerminalUrl(agentId, uri, linkClick(event)),
-    hover: (event, uri, range) =>
-      tooltip.show(event, linkHint("url", uri, osc8Label(terminal, uri, range))),
-    leave: tooltip.hide,
+    activate: (event, uri) => {
+      if (!isMenuClick(event)) openTerminalUrl(agentId, uri, linkClick(event));
+    },
+    hover: (event, uri, range) => {
+      osc8Under = uri;
+      tooltip.show(event, linkHint("url", uri, osc8Label(terminal, uri, range)));
+    },
+    leave: () => {
+      osc8Under = null;
+      tooltip.hide();
+    },
     allowNonHttpProtocols: false,
   };
   terminal.options.linkHandler = osc8;
 
   const urls = terminal.registerLinkProvider({
     provideLinks(y, callback) {
-      const text = rowAt(terminal, y)?.text;
-      const links = text
-        ? findUrlMatches(text).map((m) => {
-            const url = m.url ?? m.text;
-            return toLink(m, y, linkHint("url", url), (event) =>
-              openTerminalUrl(agentId, url, linkClick(event)),
-            );
-          })
-        : [];
+      const links = urlMatches(terminal, y).map((m) => {
+        const url = m.url ?? m.text;
+        return toLink(m, y, linkHint("url", url), (event) =>
+          openTerminalUrl(agentId, url, linkClick(event)),
+        );
+      });
       callback(links.length ? links : undefined);
     },
   });
@@ -176,28 +202,32 @@ export function registerTerminalLinkProviders(terminal: Terminal, agentId: strin
     },
   });
 
-  // A TUI tracking the mouse (Claude) takes the press before xterm's links see a click, so a link
-  // under the pointer is opened here first; Option (Shift off macOS) still selects
   let screen: Element | null = null;
-  const onPress = (event: MouseEvent) => {
-    if (event.button !== 0 || terminal.modes.mouseTrackingMode === "none") return;
-    if (IS_MAC ? event.altKey : event.shiftKey) return;
+  const cellUnder = (event: MouseEvent) => {
     if (!screen?.isConnected) screen = terminal.element?.querySelector(".xterm-screen") ?? null;
-    if (!screen) return;
-    const cell = cellAt(
+    if (!screen) return null;
+    return cellAt(
       screen.getBoundingClientRect(),
       terminal.cols,
       terminal.rows,
       terminal.buffer.active.viewportY,
       { x: event.clientX, y: event.clientY },
     );
-    const text = cell && rowAt(terminal, cell.y)?.text;
-    if (!cell || !text) return;
+  };
+
+  // A TUI tracking the mouse (Claude) takes the press before xterm's links see a click, so a link
+  // under the pointer is opened here first; Option (Shift off macOS) still selects
+  const onPress = (event: MouseEvent) => {
+    if (event.button !== 0 || isMenuClick(event)) return;
+    if (terminal.modes.mouseTrackingMode === "none") return;
+    if (IS_MAC ? event.altKey : event.shiftKey) return;
+    const cell = cellUnder(event);
+    if (!cell) return;
     const claim = () => {
       event.preventDefault();
       event.stopImmediatePropagation();
     };
-    const url = findUrlMatches(text).find((m) => inCell(m, cell.col, cell.y));
+    const url = urlMatches(terminal, cell.y).find((m) => inCell(m, cell.col, cell.y));
     if (url) {
       claim();
       openTerminalUrl(agentId, url.url ?? url.text, linkClick(event));
@@ -215,10 +245,27 @@ export function registerTerminalLinkProviders(terminal: Terminal, agentId: strin
   };
   terminal.element?.addEventListener("mousedown", onPress, true);
 
+  // Capture: before xterm selects the word under the pointer and the pane opens its own menu
+  const onMenu = (event: MouseEvent) => {
+    const cell = cellUnder(event);
+    if (!cell) return;
+    // A selection of several words is for the pane's menu (Copy, Send selection to)
+    const selected = terminal.getSelectionPosition();
+    if (selected && inSelection(selected, cell) && /\s/.test(terminal.getSelection().trim()))
+      return;
+    const match = urlMatches(terminal, cell.y).find((m) => inCell(m, cell.col, cell.y));
+    const url = osc8Under ?? match?.url;
+    if (!url) return;
+    tooltip.hide();
+    openLinkMenu(event, url, agentId);
+  };
+  terminal.element?.addEventListener("contextmenu", onMenu, true);
+
   return {
     dispose: () => {
       tooltip.hide();
       terminal.element?.removeEventListener("mousedown", onPress, true);
+      terminal.element?.removeEventListener("contextmenu", onMenu, true);
       urls.dispose();
       files.dispose();
     },

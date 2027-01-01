@@ -1,4 +1,4 @@
-import { findFileMatches, type LinkMatch, NAME_CHAR } from "./terminal-links";
+import { findFileMatches, findUrlMatches, type LinkMatch, NAME_CHAR } from "./terminal-links";
 
 export interface LinkRow {
   text: string;
@@ -7,6 +7,8 @@ export interface LinkRow {
 }
 
 const MAX_ROWS = 8;
+/** A login URL runs over many rows of a narrow pane */
+const MAX_URL_ROWS = 40;
 /** A TUI wraps inside its padding, short of the last column */
 const NEAR_EDGE = 12;
 const PATH_TAIL = /(?:^|\s)\S*[\\/]\S*$/;
@@ -18,25 +20,39 @@ function continues(prev: LinkRow, next: LinkRow, cols: number): boolean {
   return end.length >= cols - NEAR_EDGE && PATH_TAIL.test(end) && PATH_HEAD.test(next.text);
 }
 
+type RowAt = (y: number) => LinkRow | null;
+
 /**
  * Paths that run over the edge of row `y` into its neighbours. A guess by shape: nothing becomes
  * a link until main confirms the joined path exists.
  */
-export function wrappedFileMatches(
+export function wrappedFileMatches(y: number, rowAt: RowAt, cols: number): LinkMatch[] {
+  const joins = (prev: LinkRow, here: LinkRow) => continues(prev, here, cols);
+  return wrappedMatches(y, rowAt, joins, findFileMatches, MAX_ROWS);
+}
+
+/** URLs over the edge of row `y`: only where xterm wrapped the line, since nothing confirms one */
+export function wrappedUrlMatches(y: number, rowAt: RowAt): LinkMatch[] {
+  return wrappedMatches(y, rowAt, (_, here) => here.wrapped, findUrlMatches, MAX_URL_ROWS);
+}
+
+function wrappedMatches(
   y: number,
-  rowAt: (y: number) => LinkRow | null,
-  cols: number,
+  rowAt: RowAt,
+  continuesIn: (prev: LinkRow, here: LinkRow) => boolean,
+  find: (text: string) => LinkMatch[],
+  maxRows: number,
 ): LinkMatch[] {
   const joins = (row: number) => {
     const prev = rowAt(row - 1);
     const here = rowAt(row);
-    return !!prev && !!here && continues(prev, here, cols);
+    return !!prev && !!here && continuesIn(prev, here);
   };
   let first = y;
-  while (y - first < MAX_ROWS - 1 && joins(first)) first--;
+  while (y - first < maxRows - 1 && joins(first)) first--;
   const spans: Array<{ y: number; at: number; col: number }> = [];
   let joined = "";
-  for (let row = first; row - first < MAX_ROWS && (row === first || joins(row)); row++) {
+  for (let row = first; row - first < maxRows && (row === first || joins(row)); row++) {
     const here = rowAt(row);
     if (!here) break;
     const col = here.wrapped || row === first ? 0 : here.text.length - here.text.trimStart().length;
@@ -48,7 +64,7 @@ export function wrappedFileMatches(
     const span = spans.findLast((s) => s.at <= index) as (typeof spans)[number];
     return { x: span.col + index - span.at + 1, y: span.y };
   };
-  return findFileMatches(joined).flatMap((m) => {
+  return find(joined).flatMap((m) => {
     const start = cell(m.index);
     const end = cell(m.index + m.length - 1);
     const crosses = start.y !== end.y && start.y <= y && y <= end.y;
@@ -69,7 +85,7 @@ export function inCell(m: LinkMatch, col: number, y: number): boolean {
   return col >= from && col < to;
 }
 
-/** A piece of a wrapped path can be a real folder by itself: the whole path wins */
+/** A piece of a wrapped path or URL can be a link by itself: the whole one wins */
 export function dropCovered(matches: LinkMatch[], y: number): LinkMatch[] {
   const claimed = matches.filter((m) => m.range).map((m) => columnsOn(m, y));
   return matches.filter(

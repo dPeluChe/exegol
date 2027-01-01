@@ -148,8 +148,8 @@ export function linkAction(kind: LinkKind, click: LinkClick, path = ""): LinkAct
 }
 
 const ACTION_LABEL: Record<LinkAction, (mac: boolean) => string> = {
-  pane: () => "open in the preview pane",
-  browser: () => "open in the system browser",
+  pane: () => "open in Exegol",
+  browser: () => "open in the default browser",
   peek: () => "open in a floating viewer",
   system: () => "open with the default app",
   ide: () => "open in the IDE",
@@ -161,7 +161,7 @@ export function linkHint(kind: LinkKind, target: string, label = target, mac = I
   const say = (click: LinkClick) => ACTION_LABEL[linkAction(kind, click, target)](mac);
   if (kind === "reveal") return `${label}\nClick: ${say("plain")}`;
   const hint = `${label}\nClick: ${say("plain")} · ${editKeys("Cmd+click", mac)}: ${say("mod")}`;
-  if (kind === "url") return hint;
+  if (kind === "url") return `${hint} · Right-click: copy and more`;
   return `${hint} · ${editKeys("Cmd+Shift+click", mac)}: ${say("modShift")}`;
 }
 

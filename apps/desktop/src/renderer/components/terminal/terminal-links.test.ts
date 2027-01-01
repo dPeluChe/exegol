@@ -133,7 +133,7 @@ describe("linkAction", () => {
 describe("linkHint", () => {
   it("names the target and the modifiers per platform", () => {
     expect(linkHint("url", "https://a.com", "https://a.com", true)).toBe(
-      "https://a.com\nClick: open in the preview pane · Cmd+click: open in the system browser",
+      "https://a.com\nClick: open in Exegol · Cmd+click: open in the default browser · Right-click: copy and more",
     );
     expect(linkHint("file", "a/b.ts", "a/b.ts:4", false)).toBe(
       "a/b.ts:4\nClick: open in a floating viewer · Ctrl+click: open in the IDE · Ctrl+Shift+click: show in the file manager",
