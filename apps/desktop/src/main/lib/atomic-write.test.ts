@@ -68,6 +68,20 @@ describe("writeConfigAtomicSync", () => {
     expect(leftovers()).toEqual([]);
   });
 
+  it.skipIf(process.platform === "win32")(
+    "writes the file the system opens, past a linked folder",
+    () => {
+      mkdirSync(join(dir, "other/dir"), { recursive: true });
+      mkdirSync(join(dir, "cfg"));
+      for (const folder of ["other", "cfg"]) writeFileSync(join(dir, folder, "c.toml"), "old");
+      symlinkSync("../other/dir", join(dir, "cfg/alias"));
+      symlinkSync("alias/../c.toml", join(dir, "cfg/config.toml"));
+      writeConfigAtomicSync(join(dir, "cfg/config.toml"), "new");
+      expect(readFileSync(join(dir, "other/c.toml"), "utf-8")).toBe("new");
+      expect(readFileSync(join(dir, "cfg/c.toml"), "utf-8")).toBe("old");
+    },
+  );
+
   it.skipIf(process.platform === "win32")("writes what a chain of dangling links names", () => {
     // ~/.codex -> dotfiles/codex, whose config.toml -> ../shared/link -> not-yet.toml
     mkdirSync(join(dir, "dotfiles/codex"), { recursive: true });

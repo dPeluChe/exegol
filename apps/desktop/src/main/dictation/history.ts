@@ -5,7 +5,6 @@ import {
 } from "@exegol/shared";
 import type Database from "libsql";
 import { nanoid } from "../db/queries/helpers";
-import { settingsUnreadable } from "../db/queries/settings";
 
 const DAY_MS = 86_400_000;
 
@@ -67,8 +66,6 @@ export function pruneDictations(
   retention: { days: number; max: number },
   now = Date.now(),
 ): number {
-  // Then the limits are the defaults, and the person may have raised them
-  if (settingsUnreadable(db)) return 0;
   const old = db
     .prepare("DELETE FROM dictation_history WHERE created_at < ?")
     .run(now - retention.days * DAY_MS);

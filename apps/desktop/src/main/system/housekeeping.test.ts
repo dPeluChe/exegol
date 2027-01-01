@@ -198,7 +198,6 @@ async function loadSchedule() {
     listLiveAgentFolders: () => [],
   }));
   vi.doMock("../db/queries/settings", () => ({
-    settingsUnreadable: () => false,
     getAppSettings: () => ({ dictation: {}, worktreeJanitor: false, worktreeWarnGb: 0 }),
     getJsonSetting: (_db: unknown, key: string, fallback: unknown) => store.get(key) ?? fallback,
     setJsonSetting: (_db: unknown, key: string, value: unknown) => store.set(key, value),
