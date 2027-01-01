@@ -34,6 +34,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The Command Palette says when the projects could not be loaded, instead of finding none
+- The file tree says 2 KB where it said 1.5K, and a pipeline step over an hour says 1h 5m instead of 65m 0s
 - A failed read of the running processes no longer leaves their command lines in the log
 - A Dashboard card that sizes its session uses its whole width after A- or A+: at some sizes the text wrapped one column early until the next change
 - History, the parallel run comparator and Scoring show the tokens and cost of each session: they always said 0. A resumed session shows in each run only what that run spent, a model with no known price says unpriced instead of $0.00, and tokens count the cache, as the Usage page does

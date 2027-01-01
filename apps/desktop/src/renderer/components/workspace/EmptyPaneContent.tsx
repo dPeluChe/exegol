@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePaneProject } from "../../contexts/ProjectScope";
 import { useCliInstalls } from "../../hooks/use-cli-updates";
 import { isLaunchable, useEnabledProviders } from "../../hooks/use-providers";
+import { formatTimeAgo } from "../../lib/format";
 import { fileManagerLabel } from "../../lib/keymap";
 import { pastSessionLabel } from "../../lib/launch-form";
 import { launcherActions, launcherFolder, orderedCommands } from "../../lib/launcher";
@@ -20,17 +21,6 @@ import { useLauncherActions, useProjectDetect, useRunPins } from "./use-launcher
 import { useLauncherKeys } from "./use-launcher-keys";
 
 // ─── Empty Pane (launcher) ──────────────────────────────────────────────────
-
-function relativeTime(epoch: number | null): string {
-  if (!epoch) return "";
-  const ms = epoch > 1e12 ? epoch : epoch * 1000;
-  const mins = Math.round((Date.now() - ms) / 60_000);
-  if (mins < 1) return "now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.round(hours / 24)}d`;
-}
 
 type PaneSize = "full" | "compact" | "narrow" | "mini";
 
@@ -403,7 +393,7 @@ function RecentSessions({
                 {pastSessionLabel(s, cliNames[s.agentId])}
               </span>
               <span className="shrink-0 text-[9px] tabular-nums text-text-muted">
-                {relativeTime(s.endedAt)}
+                {formatTimeAgo(s.endedAt)}
               </span>
             </button>
           ))}

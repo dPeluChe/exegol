@@ -1,3 +1,4 @@
+import type { QaTest } from "@exegol/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type { QaRecording } from "../../lib/qa-recorder";
@@ -61,14 +62,13 @@ export function useBrowserQa({
     if (!qaRecording || !projectId || !testName.trim()) return;
     setSavingTest(true);
     try {
-      // biome-ignore lint/suspicious/noExplicitAny: tRPC dynamic shape
-      const saved = await trpcMutate<any>("qaTests.save", {
+      const saved = await trpcMutate<QaTest>("qaTests.save", {
         projectId,
         name: testName.trim(),
         startUrl: qaRecording.startUrl,
         actions: JSON.stringify(qaRecording.actions),
       });
-      setSavedTestId(saved?.id ?? null);
+      setSavedTestId(saved.id);
       setQaRecording(null);
       setReplayResult(null);
       setTestName("");
