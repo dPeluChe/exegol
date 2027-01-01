@@ -8,7 +8,7 @@ export function formatBytes(bytes: number): string {
 }
 
 export function formatUptime(seconds: number): string {
-  if (seconds < 60) return `${Math.max(0, seconds)}s`;
+  if (seconds < 60) return `${Math.max(0, Math.floor(seconds))}s`;
   const d = Math.floor(seconds / 86400);
   const h = Math.floor((seconds % 86400) / 3600);
   const m = Math.floor((seconds % 3600) / 60);
