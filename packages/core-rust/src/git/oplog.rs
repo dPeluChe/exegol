@@ -84,6 +84,12 @@ pub fn revert_to_snapshot(
     return Err(Error::from_reason("HEAD moved while reverting"));
   }
 
+  // Files a failed checkout may be put back from HEAD: with edits in the tree, that would lose them
+  let clean = !remove_untracked
+    && repo
+      .statuses(Some(git2::StatusOptions::new().include_untracked(false)))
+      .is_ok_and(|changes| changes.is_empty());
+
   let mut checkout = git2::build::CheckoutBuilder::new();
   checkout.force();
   if remove_untracked {
@@ -95,9 +101,16 @@ pub fn revert_to_snapshot(
     .checkout_tree(target_tree.as_object(), Some(&mut checkout))
     .and_then(|()| tx.commit());
   if let Err(e) = moved {
-    // Best effort: the files go back to the commit HEAD still names
-    let _ = repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()));
-    return Err(Error::from_reason(format!("Failed to revert: {e}")));
+    let restored = clean
+      && repo
+        .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .is_ok();
+    let left = if restored {
+      ""
+    } else {
+      " (some files may already be changed)"
+    };
+    return Err(Error::from_reason(format!("Failed to revert: {e}{left}")));
   }
 
   Ok(new_oid.to_string())
@@ -383,7 +396,7 @@ pub fn restore_oplog_snapshot(repo_path: String, sha: String) -> Result<String, 
   // Safety snapshot of the current state so the restore itself is undoable.
   let short: String = sha.chars().take(8).collect();
   let prepared = prepare_turn_snapshot(repo_path.clone())?;
-  commit_turn_snapshot(
+  let before = commit_turn_snapshot(
     repo_path.clone(),
     prepared.tree_sha,
     "PreRestore".into(),
@@ -393,7 +406,13 @@ pub fn restore_oplog_snapshot(repo_path: String, sha: String) -> Result<String, 
     format!("State before restoring snapshot {short}"),
   )?;
 
-  revert_to_snapshot(repo_path, sha, Some(true))
+  revert_to_snapshot(repo_path, sha, Some(true)).map_err(|e| {
+    let saved: String = before.sha.chars().take(8).collect();
+    Error::from_reason(format!(
+      "{}. The state before it is snapshot {saved}",
+      e.reason
+    ))
+  })
 }
 
 #[cfg(test)]
