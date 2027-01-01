@@ -50,6 +50,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
 - Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
 - Git actions in a pane check that their folder belongs to an open project, as file actions did
+- An agent's call to Exegol always counts as the session its token names. When a CLI passes the token of another session in the same folder, the call is refused and says what to do, instead of guessing who is calling
 - Installing a skill copies only the files of its repository, and one with links inside, more than 1,000 files or more than 25 MB is refused with the reason
 - Importing skills from your other CLIs copies only those the import list shows
 - Reading a CLI's version runs its binary directly instead of through a shell, so an unusual folder name on PATH is never interpreted

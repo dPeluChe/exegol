@@ -139,9 +139,9 @@ describe("exegol MCP server token lifecycle", () => {
     expect(res.error?.code).toBe(-32001);
   });
 
-  it("resolves identity by parent process when two agents share a config file", async () => {
-    // opencode/gemini/devin write ONE config per directory, so a sibling
-    // session's token can be the one on disk. The OS knows who the caller is.
+  it("refuses a token whose caller says it is another session", async () => {
+    // One config per directory: a sibling session's token can be the one on disk. The pid is the
+    // caller's word, so it must not give it the sibling's identity, nor let it act as the token's
     db.prepare(
       `INSERT INTO agents (id, project_id, cli_type, status, task_description, started_at, pid, access_mode)
        VALUES ('twin', 'p1', 'opencode', 'running', 'second opencode', unixepoch(), 4242, 'write')`,
@@ -155,11 +155,9 @@ describe("exegol MCP server token lifecycle", () => {
       ppid: 4242,
     });
 
-    expect(res.error).toBeUndefined();
-    const row = db.prepare("SELECT agent_id FROM inbox_messages").get() as
-      | { agent_id?: string }
-      | undefined;
-    expect(row?.agent_id).toBe("twin");
+    expect(res.error?.code).toBe(-32003);
+    expect(res.error?.message).toContain("token of another one");
+    expect(db.prepare("SELECT agent_id FROM inbox_messages").all()).toEqual([]);
     revokeAgentMcpToken("writer");
   });
 
