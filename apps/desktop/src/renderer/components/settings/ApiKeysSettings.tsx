@@ -154,9 +154,9 @@ export function ApiKeysSettings() {
       <p className="text-xs text-text-muted">
         Keys are encrypted using your OS keychain. A session gets only the key of its CLI's provider
         as an environment variable (Claude Code: Anthropic, Codex: OpenAI, Gemini and Antigravity:
-        Google). Aider, Goose, OpenCode, Kilo Code, Crush and the CLIs you added get all of them,
-        since any model can be picked there. Terminals and the other CLIs get none. Only Exegol's
-        own gh calls use the GitHub token, in place of gh's login.
+        Google). Aider, Goose, OpenCode, Kilo Code, Crush, Droid and the CLIs you added get all of
+        them, since any model can be picked there. Terminals and the other CLIs get none. Only
+        Exegol's own gh calls use the GitHub token, in place of gh's login.
       </p>
 
       {encryptionAvailable === false && (

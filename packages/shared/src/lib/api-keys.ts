@@ -21,10 +21,11 @@ export const CLI_API_KEYS: Readonly<Record<string, readonly ApiKeyProvider[]>> =
   opencode: EVERY_KEY,
   kilocode: EVERY_KEY,
   crush: EVERY_KEY,
+  // Its own account, and models of the person whose key can name a variable
+  "factory-droid": EVERY_KEY,
   devin: [],
   amp: [],
   kiro: [],
-  "factory-droid": [],
   grok: [],
   cursor: [],
   shell: [],

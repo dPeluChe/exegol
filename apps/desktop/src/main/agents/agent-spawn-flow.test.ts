@@ -166,8 +166,7 @@ describe("buildPtyInvocation", () => {
     expect(inv.env.EXEGOL_AGENT_ID).toBe(agent.id);
     expect(inv.env.DISABLE_AUTO_UPDATE).toBe("true");
     expect(inv.env.DISABLE_UPDATE_PROMPT).toBe("true");
-    expect(inv.env.EXEGOL_MCP_TOKEN).toBeUndefined();
-    expect(inv.env.SAVED_KEY).toBeUndefined();
+    expect([inv.env.EXEGOL_MCP_TOKEN, inv.env.SAVED_KEY]).toEqual([undefined, undefined]);
     expect(mocks.writeAgentMcpConfigFor).not.toHaveBeenCalled();
   });
 

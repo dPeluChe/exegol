@@ -45,13 +45,17 @@ describe("pasted images", () => {
     writeFileSync(loose, "from an older build");
     mkdirSync(join(root, "exegol-paste-of-mine"));
     writeFileSync(join(root, "notes.png"), "");
+    mkdirSync(join(root, "exegol-paste-backup"));
+    writeFileSync(join(root, "exegol-paste-backup", "image.png"), "");
+    writeFileSync(join(root, "exegol-paste-backup", "more.png"), "");
     for (const name of readdirSync(root)) age(join(root, name), 8);
     age(fresh, 6);
 
     expect(await sweepPastedImages(root, now)).toBe(2);
     expect(existsSync(old)).toBe(false);
     expect(existsSync(loose)).toBe(false);
-    expect(readdirSync(root)).toHaveLength(3);
+    expect(readdirSync(root)).toHaveLength(4);
+    expect(readdirSync(join(root, "exegol-paste-backup"))).toHaveLength(2);
     expect(await sweepPastedImages(join(root, "missing"), now)).toBe(0);
   });
 });
