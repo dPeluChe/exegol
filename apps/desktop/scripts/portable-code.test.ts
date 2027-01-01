@@ -10,6 +10,14 @@ const BANNED: { pattern: RegExp; use: string }[] = [
   { pattern: /\/dev\/null/g, use: "execFileAsync with no shell: cmd.exe has no /dev/null" },
   { pattern: /\bcommand -v\b/g, use: "commandOnPath from agents/shell-path" },
   { pattern: /promisify\(execFile\)/g, use: "execFileAsync from lib/exec-file: it hides consoles" },
+  {
+    pattern: /\b(?:execFile(?:Async|Sync)?|spawn(?:Sync)?)\(\s*"ps"/g,
+    use: "a read from system/process-table: Windows has no ps",
+  },
+  {
+    pattern: /\b(?:execFile(?:Async|Sync)?|spawn(?:Sync)?)\(\s*"[^"]+\.cmd"/g,
+    use: "cliLaunch: Node refuses to start a bare .cmd",
+  },
 ];
 
 /** Hits that are fine, with why. A count, so a new hit in a listed file still fails */
@@ -23,7 +31,7 @@ const ALLOWED: Record<string, { hits: number; why: string }> = {
   "src/main/lib/worktree-janitor-rule.ts": { hits: 2, why: "git's relative paths" },
   "src/main/lib/worktree-safety.ts": { hits: 1, why: "git's relative paths" },
   "src/main/skills/installer.ts": { hits: 1, why: "an owner/repo name" },
-  "src/main/system/dev-servers.ts": { hits: 1, why: "lsof output, off on Windows" },
+  "src/main/system/process-table.ts": { hits: 2, why: "the one place that runs ps" },
   "src/main/files-preview/preview-paths.ts": { hits: 1, why: "a URL pathname" },
   "src/main/dictation/media-pause.ts": { hits: 1, why: "Linux playerctl script" },
   "src/renderer/components/workspace/HtmlPreview.tsx": { hits: 1, why: "a URL" },

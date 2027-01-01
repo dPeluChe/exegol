@@ -45,6 +45,10 @@ main uses `node:path`; what handles a path as text, or two spellings of one fold
 
 files that outlive a launch name the app (MCP configs, per-agent hook settings, the codex block, the CLI link); a packaged launch from another bundle root than the last (`~/.exegol/app-location.json`) rewrites Exegol's entries in them (`system/app-relocation.ts`, pure parts in `app-location.ts`, `[ExecPath] moved`), and one off a DMG or translocated offers the move to Applications. Every command that runs a bundled script as Node (sidecar spawn, MCP configs, claim guard) comes from `system/node-launch.ts`: on an AppImage it is `$APPIMAGE -e <code>`, which mounts the image again, so it outlives this launch's `/tmp/.mount_*`; the AppImage's root for relocation is the `.AppImage` file
 
+## Process reads
+
+Every `ps` is in `system/process-table.ts`, with its Windows counterpart where there is one: the whole table (`readProcessTable`), owners, parents and ages (`readProcessSummaries`), command lines by pid (`readCommandLines`), start time, CPU and memory. An error never carries the command's output, which holds other processes' arguments. `scripts/portable-code.test.ts` fails on a `ps` anywhere else, and `scripts/file-size.test.ts` on a source file over 500 lines
+
 ## Data folder
 
 (T241, `lib/data-dir.ts`): every `~/.exegol` path is `EXEGOL_HOME`; `EXEGOL_DATA_DIR` moves it and `userData` for a side instance, which leaves global CLI hooks and configs, `exegol://` and app relocation to the installed app (`OWNS_USER_CONFIG`). Guide: `docs/GUIDES/SIDE_INSTANCE.md`

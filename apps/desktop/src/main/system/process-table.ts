@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { loadCoreRust } from "../lib/core-rust";
 import { execFileAsync } from "../lib/exec-file";
+import { parseEtime } from "../lib/ps-etime";
 
 export interface ProcRow {
   pid: number;
@@ -25,6 +27,15 @@ export interface ProcRow {
 function readFailure(err: unknown): Error {
   const { killed, code } = err as { killed?: boolean; code?: unknown };
   return new Error(`process table: ${killed ? "timed out" : `failed (${code ?? "unknown"})`}`);
+}
+
+/** Every `ps` of the app but `parentPidSync`'s */
+async function ps(args: string[], timeout = 5000): Promise<string> {
+  try {
+    return (await execFileAsync("ps", args, { timeout, maxBuffer: 8 * 1024 * 1024 })).stdout;
+  } catch (err) {
+    throw readFailure(err);
+  }
 }
 
 /** Reads the table through `read`: callers at the same time share one read, and one that passes
@@ -71,16 +82,9 @@ export const readProcessTablePatiently = createProcessTableReader(() =>
   process.platform === "win32" ? readWin32Table(PATIENT_MS) : readTable(PATIENT_MS),
 );
 
-async function readTable(timeout = 5000): Promise<ProcRow[]> {
-  const { stdout } = await execFileAsync(
-    "ps",
-    ["-A", "-o", "pid=,ppid=,pgid=,tpgid=,tty=,rss=,%cpu=,time=,args="],
-    {
-      timeout,
-      maxBuffer: 8 * 1024 * 1024,
-    },
-  );
-  return withFootprints(parsePsTable(stdout));
+async function readTable(timeout?: number): Promise<ProcRow[]> {
+  const columns = "pid=,ppid=,pgid=,tpgid=,tty=,rss=,%cpu=,time=,args=";
+  return withFootprints(parsePsTable(await ps(["-A", "-o", columns], timeout)));
 }
 
 /** macOS: each row's footprint replaces ps's resident size; a pid it cannot read keeps it */
@@ -112,10 +116,7 @@ function withFootprints(rows: ProcRow[]): ProcRow[] {
 /** pid, ppid, rss and %cpu of every process: no `args`, a few KB where the full table is
  *  hundreds. For callers that only sum usage and find no recent full table */
 export async function readProcessUsage(): Promise<ProcRow[]> {
-  const { stdout } = await execFileAsync("ps", ["-A", "-o", "pid=,ppid=,rss=,%cpu="], {
-    timeout: 5000,
-  });
-  return withFootprints(parsePsUsage(stdout));
+  return withFootprints(parsePsUsage(await ps(["-A", "-o", "pid=,ppid=,rss=,%cpu="])));
 }
 
 export function parsePsUsage(stdout: string): ProcRow[] {
@@ -167,6 +168,94 @@ export function parsePsTable(stdout: string): ProcRow[] {
     }
   }
   return rows;
+}
+
+/** A process without its command line. `comm` is the executable: its path on macOS */
+export interface ProcSummary {
+  uid: number;
+  pid: number;
+  ppid: number;
+  ageSec: number | null;
+  comm: string;
+}
+
+export function parsePsSummaries(stdout: string): ProcSummary[] {
+  return stdout.split("\n").flatMap((line) => {
+    // comm last: it may contain spaces
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+    if (!m) return [];
+    const [uid, pid, ppid] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    return [{ uid, pid, ppid, ageSec: parseEtime(m[4] ?? ""), comm: m[5] ?? "" }];
+  });
+}
+
+/** Every process's owner, parent, age and executable. macOS and Linux */
+export const readProcessSummaries = async (): Promise<ProcSummary[]> =>
+  parsePsSummaries(await ps(["-A", "-o", "uid=,pid=,ppid=,etime=,comm="]));
+
+/** The command lines of these processes only, by pid; a pid that is gone has none */
+export async function readCommandLines(pids: number[]): Promise<Map<number, string>> {
+  if (process.platform === "win32") {
+    const rows = await readProcessTable();
+    return new Map(rows.filter((r) => pids.includes(r.pid)).map((r) => [r.pid, r.args]));
+  }
+  const lines = new Map<number, string>();
+  for (const line of (await ps(["-o", "pid=,args=", "-p", pids.join(",")])).split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+(.*)$/);
+    if (m?.[1] && m[2]) lines.set(Number(m[1]), m[2]);
+  }
+  return lines;
+}
+
+/** When it started, as `ps` prints it: the same pid with another start is another process. Null
+ *  when it is gone, and on Windows */
+export const readStartTime = (pid: number): Promise<string | null> =>
+  ps(["-o", "lstart=", "-p", String(pid)], 3000).then(
+    (out) => out.trim() || null,
+    () => null,
+  );
+
+export interface ProcessMetrics {
+  cpu: number;
+  /** RSS in bytes */
+  memory: number;
+}
+
+/** `ps -o pid=,pcpu=,rss=` output, by pid */
+export function parsePsMetrics(stdout: string): Map<number, ProcessMetrics> {
+  const metrics = new Map<number, ProcessMetrics>();
+  for (const line of stdout.trim().split("\n")) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 3) continue;
+    const pid = Number.parseInt(parts[0] ?? "0", 10);
+    const cpu = Number.parseFloat(parts[1] ?? "0");
+    const rss = Number.parseInt(parts[2] ?? "0", 10) * 1024;
+    if (pid > 0) metrics.set(pid, { cpu, memory: rss });
+  }
+  return metrics;
+}
+
+/** One `ps` for every pid; throws when ps fails (exit 1 when none of them runs) */
+export async function readProcessMetrics(pids: number[]): Promise<Map<number, ProcessMetrics>> {
+  // No ps on Windows: per-process CPU there needs two samples; not measured yet
+  if (process.platform === "win32") return new Map();
+  return parsePsMetrics(await ps(["-o", "pid=,pcpu=,rss=", "-p", pids.join(",")], 3000));
+}
+
+/** One parent hop that blocks the main process, so its limit is short: for a caller that must
+ *  answer in the same call. Null on Windows, where PowerShell would block for seconds */
+export function parentPidSync(pid: number): number | null {
+  if (process.platform === "win32") return null;
+  try {
+    const out = execFileSync("ps", ["-o", "ppid=", "-p", String(pid)], {
+      encoding: "utf-8",
+      timeout: 500,
+    });
+    const parsed = Number.parseInt(out.trim(), 10);
+    return Number.isFinite(parsed) && parsed > 1 ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 // Windows has no ps; tasklist has no parent pid. CIM has both (and the command line)

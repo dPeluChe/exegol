@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   applyFootprints,
   createProcessTableReader,
+  parsePsMetrics,
+  parsePsSummaries,
   parsePsTable,
   parsePsUsage,
   parseWin32Processes,
@@ -151,5 +153,31 @@ describe("parseWin32Processes", () => {
     ]);
     expect(parseWin32Processes("")).toEqual([]);
     expect(parseWin32Processes("Get-CimInstance : Access denied")).toEqual([]);
+  });
+});
+
+describe("parsePsSummaries", () => {
+  it("keeps an executable path with spaces whole and reads the age", () => {
+    const rows = parsePsSummaries(
+      "  501  42  1 01-00:00:05 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n junk\n",
+    );
+    expect(rows).toEqual([
+      {
+        uid: 501,
+        pid: 42,
+        ppid: 1,
+        ageSec: 86_405,
+        comm: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      },
+    ]);
+  });
+});
+
+describe("parsePsMetrics", () => {
+  it("reads pid, %CPU and RSS (KB to bytes), skipping short lines", () => {
+    const m = parsePsMetrics("  42  98.7  524288\n 7 0.0 1024\n garbage\n");
+    expect(m.get(42)).toEqual({ cpu: 98.7, memory: 524288 * 1024 });
+    expect(m.get(7)).toEqual({ cpu: 0, memory: 1024 * 1024 });
+    expect(m.size).toBe(2);
   });
 });
