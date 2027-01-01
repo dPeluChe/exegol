@@ -11,7 +11,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useState } from "react";
-import { formatTokens } from "../../../lib/format";
+import { formatSeconds, formatTokens } from "../../../lib/format";
 import { switchSection } from "../../../lib/switch-section";
 import { trpcInvoke, trpcMutate } from "../../../lib/trpc-client";
 import { AgentIcon } from "../../common/AgentIcon";
@@ -256,7 +256,7 @@ function ColumnStats({ column }: { column: ColumnCardProps["column"] }) {
       />
       <Stat
         label="Duration"
-        value={durationSeconds != null ? formatDuration(durationSeconds) : "—"}
+        value={durationSeconds != null ? formatSeconds(durationSeconds) : "—"}
         detail={score ? `${score.turnsUsed} turns` : undefined}
       />
     </div>
@@ -329,13 +329,4 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
       {detail && <p className="text-[9px] text-text-muted">{detail}</p>}
     </div>
   );
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  if (m < 60) return s > 0 ? `${m}m ${s}s` : `${m}m`;
-  const h = Math.floor(m / 60);
-  return `${h}h ${m % 60}m`;
 }

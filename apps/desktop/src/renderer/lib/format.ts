@@ -43,6 +43,14 @@ export function formatDuration(from: number | null, to: number | null): string |
   return `${Math.floor(mins / 60)}h ${mins % 60}m`;
 }
 
+/** A length in seconds, to the second while it is under an hour: "42s", "3m 5s", "1h 5m" */
+export function formatSeconds(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  if (mins >= 60) return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+  return seconds % 60 > 0 ? `${mins}m ${seconds % 60}s` : `${mins}m`;
+}
+
 /** Last few segments: enough to recognise the repo without wrapping. */
 export function tailPath(path: string | undefined, segments = 3): string {
   if (!path) return "…";
