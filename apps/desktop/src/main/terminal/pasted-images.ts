@@ -36,7 +36,8 @@ export async function sweepPastedImages(root = tmpdir(), now = Date.now()): Prom
     if (!info || now - info.mtimeMs < KEEP_MS || (uid !== undefined && info.uid !== uid)) continue;
     try {
       if (info.isDirectory()) await removePasteFolder(path);
-      else await unlink(path);
+      else if (info.isFile() && name.endsWith(".png")) await unlink(path);
+      else continue;
       removed++;
     } catch {
       // Another program's folder, or a file in use: the next sweep tries again
