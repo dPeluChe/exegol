@@ -2,6 +2,7 @@ import type { DiffComment } from "@exegol/shared";
 import { cn } from "@exegol/ui";
 import { Check, MessageSquare, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
+import { formatTimeAgoLong } from "../../../../lib/format";
 import { editKeys } from "../../../../lib/keymap";
 
 // ─── Comment input ──────────────────────────────────────────────────────────
@@ -89,7 +90,7 @@ interface CommentCardProps {
 }
 
 export function CommentCard({ comment, onDelete, onToggleResolve }: CommentCardProps) {
-  const timeAgo = formatTimeAgo(comment.createdAt);
+  const timeAgo = formatTimeAgoLong(comment.createdAt);
 
   return (
     <div
@@ -143,12 +144,4 @@ export function CommentCard({ comment, onDelete, onToggleResolve }: CommentCardP
       </div>
     </div>
   );
-}
-
-function formatTimeAgo(unixSeconds: number): string {
-  const diff = Math.floor(Date.now() / 1000) - unixSeconds;
-  if (diff < 60) return "just now";
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
 }

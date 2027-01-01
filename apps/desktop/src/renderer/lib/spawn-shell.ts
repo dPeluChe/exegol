@@ -7,6 +7,13 @@ import { dispatchRefitTerminals } from "./dispatch-refit";
 import type { CustomLayoutSlot, SlotAgent } from "./layout-presets";
 import { trpcMutate } from "./trpc-client";
 
+/** A session just spawned, in `paneId` of the active project */
+export function showInPane(agent: Agent, paneId: string): void {
+  useAgentStore.getState().addAgent(toAgentState(agent));
+  useTerminalStore.getState().createTerminal(agent.id);
+  useWorkspaceStore.getState().updatePane(paneId, { type: "terminal", agentId: agent.id });
+}
+
 /** Start a shell in the project's folder (or `cwd` inside it) and show it in `paneId` */
 export async function spawnShellIntoPane(
   projectId: string,
@@ -21,9 +28,7 @@ export async function spawnShellIntoPane(
     taskDescription,
     ...(cwd ? { cwdOverride: cwd } : {}),
   });
-  useAgentStore.getState().addAgent(toAgentState(agent));
-  useTerminalStore.getState().createTerminal(agent.id);
-  useWorkspaceStore.getState().updatePane(paneId, { type: "terminal", agentId: agent.id });
+  showInPane(agent, paneId);
   return agent.id;
 }
 

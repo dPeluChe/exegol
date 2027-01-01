@@ -23,6 +23,7 @@ import {
   usePipelineTemplate,
   useResumePipelineRun,
 } from "../../../../hooks/use-trpc-pipeline";
+import { formatSeconds } from "../../../../lib/format";
 import { switchSection } from "../../../../lib/switch-section";
 import { useAgentStore } from "../../../../stores/agents";
 import { useTerminalStore } from "../../../../stores/terminals";
@@ -55,13 +56,10 @@ function StepStatusIcon({ status }: { status: PipelineStepResult["status"] }) {
   }
 }
 
-function formatDuration(startedAt: number | null, completedAt: number | null): string {
+/** A step still running counts up to now */
+function stepDuration({ startedAt, completedAt }: PipelineStepResult): string {
   if (!startedAt) return "";
-  const end = completedAt ?? Math.floor(Date.now() / 1000);
-  const secs = end - startedAt;
-  if (secs < 60) return `${secs}s`;
-  const mins = Math.floor(secs / 60);
-  return `${mins}m ${secs % 60}s`;
+  return formatSeconds((completedAt ?? Math.floor(Date.now() / 1000)) - startedAt);
 }
 
 function RunStatusBadge({ status }: { status: PipelineRun["status"] }) {
@@ -283,9 +281,7 @@ export function PipelineRunView({ runId, onClose }: { runId: string; onClose: ()
                         </span>
                       )}
                       {result && (
-                        <span className="text-[9px] text-text-muted">
-                          {formatDuration(result.startedAt, result.completedAt)}
-                        </span>
+                        <span className="text-[9px] text-text-muted">{stepDuration(result)}</span>
                       )}
                     </div>
                   </div>
