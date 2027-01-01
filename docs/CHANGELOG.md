@@ -25,6 +25,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Simulator pane (macOS with Xcode): see and drive an iOS Simulator inside Exegol. Pick a device, boot it, and the pane shows its screen live; click to tap, drag to swipe, and type while the pane has the focus. The toolbar has Home, copy or save a screenshot, Open in Simulator.app, and boot or shut down. Open it from the launcher's Simulator button (key S), right-click a pane > Split with Simulator, or the Command Palette; the pane reopens on the same device after a restart. It needs AXe, a free open-source tool: install it with `brew install cameroncooke/axe/axe` (the pane shows the command to copy when it is missing, and never installs it for you)
 - Right-click on a URL, in any terminal or chat, to pick where it goes: Open in Exegol Browser, Open in Default Browser or Copy URL
 - Settings > Terminal > Links: what a click on a URL in a terminal does. Exegol's browser as until now, the default browser, or ask each time with that same menu; Cmd+click goes to the other browser
 - The Projects view filters by live agents, waiting on you, suspended sessions or group, and sorts by last active or name; it combines with the search, starts in the order the sidebar shows, and after a search or filter Enter opens the first project shown. Esc in its filter menu, or any menu like it, closes only the menu

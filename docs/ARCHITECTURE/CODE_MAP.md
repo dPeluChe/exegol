@@ -16,7 +16,7 @@ apps/desktop/src/
                     (driver/take-over/wait), page-scripts, needs-user, log-ring, request-guard
     db/             client, migrations + migration-sets/ (36 base in base.ts + base-late.ts, per-group wave files),
                     queries/ (22 domain modules + helpers)
-    ipc/            router (43 routers), procedures/ (54 modules incl. history, notes, doctor, models, storage)
+    ipc/            router (45 routers), procedures/ (57 modules incl. history, notes, doctor, models, storage, simulator)
     history/        T181 session history: merged timeline + per-CLI local store readers
                     (claude-code, codex, droid, goose, gemini, grok) and CLI listings run in the
                     folder (devin, opencode, kilocode: `cli-list.ts`);
@@ -64,6 +64,10 @@ apps/desktop/src/
                     (sessions, model pick), history (dictation_history + retention), mic
                     (macOS permission), keys (chord forwarded from browser pane pages)
     ide/            catalog (launch facts + line syntax per IDE), detect (installed apps/CLIs, cached 10 min), opener
+    simulator/      T203 iOS Simulator: simctl (devices, boot, screenshot), axe (detect, tap, swipe,
+                    `type --stdin`, key, button, describe-ui size), mjpeg (multipart parser), stream
+                    (one `axe stream-video` per visible pane, latest JPEG on `simulator:frame` to its
+                    window only, no port; SIGSTOP while hidden, killed after 10 s, on close and quit)
     windows/        floating (T84 PiP), settings (T120 standalone window), app-menu (macOS custom menu + Preferences entry + Cmd+W router, Reset Zoom on Cmd+Shift+0)
   renderer/
     components/

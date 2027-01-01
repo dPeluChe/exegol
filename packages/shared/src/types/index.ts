@@ -34,6 +34,7 @@ export * from "./search";
 export * from "./session-recovery";
 export * from "./settings";
 export * from "./sidecar-health";
+export * from "./simulator";
 export * from "./skill";
 export * from "./speech";
 export * from "./terminal";

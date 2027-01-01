@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePaneProject } from "../../contexts/ProjectScope";
 import { useCliInstalls } from "../../hooks/use-cli-updates";
 import { isLaunchable, useEnabledProviders } from "../../hooks/use-providers";
+import { useSimulatorAvailable } from "../../hooks/use-simulator";
 import { formatTimeAgo } from "../../lib/format";
 import { fileManagerLabel } from "../../lib/keymap";
 import { pastSessionLabel } from "../../lib/launch-form";
@@ -129,7 +130,13 @@ export function EmptyPane({ paneId, folder: remembered }: { paneId: string; fold
   });
   const { pins } = useRunPins(projectId ?? "");
   const commands = folder ? orderedCommands(folder.scripts, pins, folder.rel) : [];
-  const actions = launcherActions({ atRoot, git: !!folder?.git, editor: !!detect?.editor });
+  const simulator = useSimulatorAvailable();
+  const actions = launcherActions({
+    atRoot,
+    git: !!folder?.git,
+    editor: !!detect?.editor,
+    simulator,
+  });
   const layout = SIZE_LAYOUT[size];
   const fileManager = detect?.fileManager || fileManagerLabel();
 

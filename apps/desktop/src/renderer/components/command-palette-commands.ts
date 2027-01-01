@@ -11,12 +11,14 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  Smartphone,
   Split,
   Square,
   Terminal,
   X,
 } from "lucide-react";
 import { useMemo, useRef } from "react";
+import { useSimulatorAvailable } from "../hooks/use-simulator";
 import { closeActivePane, reopenClosed } from "../lib/close-target";
 import { movePane, paneMoveTargets } from "../lib/move-pane";
 import { perfMonitorOn, setPerfMonitor } from "../lib/perf-monitor";
@@ -24,6 +26,7 @@ import { openRestartTerminals } from "../lib/restart-terminals";
 import { SIDEBAR_VIEW_META } from "../lib/sidebar-views";
 import {
   addTabAndFocus,
+  openSimulatorForActivePane,
   openTerminalHere,
   splitActivePane,
   splitActiveWithTerminal,
@@ -80,6 +83,7 @@ export function useCommands(close: () => void, open: boolean): Command[] {
     const paneId = selectActivePaneId(s);
     return !!paneId && selectPanes(s)[paneId]?.type === "empty";
   });
+  const simulator = useSimulatorAvailable();
 
   return useMemo(() => {
     const run = (fn: () => void) => () => {
@@ -211,6 +215,17 @@ export function useCommands(close: () => void, open: boolean): Command[] {
             },
           ]
         : []),
+      ...(simulator
+        ? [
+            {
+              id: "ws:simulator",
+              label: emptyPane ? "Open Simulator Here" : "New Simulator in Split",
+              category: "workspace" as const,
+              icon: Smartphone,
+              action: run(openSimulatorForActivePane),
+            },
+          ]
+        : []),
       ...(open ? movePaneCommands(run) : []),
       {
         id: "ws:restart-terminals",
@@ -251,5 +266,5 @@ export function useCommands(close: () => void, open: boolean): Command[] {
     ];
 
     return cmds;
-  }, [agents, close, emptyPane, open]);
+  }, [agents, close, emptyPane, open, simulator]);
 }

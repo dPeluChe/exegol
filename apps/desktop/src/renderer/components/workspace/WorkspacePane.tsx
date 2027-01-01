@@ -32,6 +32,7 @@ import { EmptyPane } from "./EmptyPaneContent";
 import { PaneContextMenu } from "./PaneContextMenu";
 import { PANE_DRAG_TYPE, readPaneDrag } from "./PaneDragHandle";
 import { PaneToolbar } from "./PaneToolbar";
+import { SimulatorPane } from "./SimulatorPane";
 
 // Lazy: xterm + addons (~470KB) only load when a terminal pane mounts
 const TerminalPanel = lazy(() =>
@@ -214,6 +215,7 @@ const PANE_CONTENT: Record<Pane["type"], (props: PaneContentProps) => React.Reac
     <FilesPaneContent key={pane.filePath ?? "default"} pane={pane} paneId={paneId} />
   ),
   git: ({ pane }) => <GitPane key={pane.filePath ?? "default"} overridePath={pane.filePath} />,
+  simulator: ({ pane, paneId }) => <SimulatorPane pane={pane} paneId={paneId} />,
   views: ({ paneId }) => <ViewsPane paneId={paneId} />,
   empty: ({ pane, paneId }) => <EmptyPane paneId={paneId} folder={pane.launcherFolder} />,
 };

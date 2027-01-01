@@ -1,4 +1,13 @@
-import { FolderTree, GitBranch, Globe, Terminal } from "lucide-react";
+import {
+  FolderTree,
+  GitBranch,
+  Globe,
+  LayoutDashboard,
+  LayoutGrid,
+  type LucideIcon,
+  Smartphone,
+  Terminal,
+} from "lucide-react";
 import { needsYou } from "../../lib/agent-groups";
 import type { AgentState, AttentionItem } from "../../stores/agents";
 import {
@@ -6,6 +15,7 @@ import {
   findFirstPaneId,
   type LayoutNode,
   type Pane,
+  type PaneType,
 } from "../../stores/workspace";
 
 // ─── T70: Activity dot for tab chrome ───────────────────────────────────────
@@ -55,14 +65,15 @@ export function tabLabel(tab: { label: string }, index: number): string {
   return tab.label || `Tab ${index + 1}`;
 }
 
-export const PANE_TYPE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  terminal: Terminal,
-  browser: Globe,
-  files: FolderTree,
-  git: GitBranch,
+export const PANE_META: Record<PaneType, { label: string; Icon: LucideIcon }> = {
+  terminal: { label: "Terminal", Icon: Terminal },
+  browser: { label: "Browser", Icon: Globe },
+  files: { label: "Files", Icon: FolderTree },
+  git: { label: "Git", Icon: GitBranch },
+  views: { label: "Views", Icon: LayoutDashboard },
+  simulator: { label: "Simulator", Icon: Smartphone },
+  empty: { label: "Launcher", Icon: LayoutGrid },
 };
-
-const PANE_TYPE_NAMES: Record<string, string> = { browser: "Browser", git: "Git", files: "Files" };
 
 type TabAgent = { cliType: string; alias?: string | null };
 
@@ -126,7 +137,8 @@ export function getTabMeta(
   const sessions = tabSessions(tabLayout, panes, agents);
   const lead = sessions[0];
   const agentCliType = lead?.cliType ?? null;
-  const Icon = lead ? Terminal : firstPane ? (PANE_TYPE_ICONS[firstPane.type] ?? null) : null;
+  const shown = firstPane && firstPane.type !== "empty" ? PANE_META[firstPane.type] : null;
+  const Icon = lead ? Terminal : (shown?.Icon ?? null);
   const names = sessions.length > 1 ? sessions.map(sessionName) : null;
 
   const isDefault =
@@ -143,8 +155,7 @@ export function getTabMeta(
     const displayName = more > 0 ? `${sessionName(lead)} +${more}` : sessionName(lead);
     return { displayName, Icon, agentCliType, sessions: names };
   }
-  const name = firstAgent
-    ? sessionName(firstAgent)
-    : (PANE_TYPE_NAMES[firstPane?.type ?? ""] ?? (tabLabel || "Tab"));
+  const typeName = firstPane?.type === "terminal" ? undefined : shown?.label;
+  const name = firstAgent ? sessionName(firstAgent) : (typeName ?? (tabLabel || "Tab"));
   return { displayName: name, Icon, agentCliType, sessions: null };
 }

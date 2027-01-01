@@ -35,6 +35,7 @@ import { registerGenUiWindows } from "./gen-ui/window";
 import { startInboxNotices } from "./inbox/notice-sweep";
 import { startPrWatch, stopPrWatch } from "./integrations/github/pr-watch";
 import { registerDictationIpc } from "./ipc/procedures/dictation";
+import { registerSimulatorIpc } from "./ipc/procedures/simulator";
 import { registerTrpcIpcHandler } from "./ipc/trpc-ipc";
 import { DATA_DIR_OVERRIDE, OWNS_USER_CONFIG } from "./lib/data-dir";
 import { broadcast } from "./lib/event-bus";
@@ -55,6 +56,7 @@ import { setDesktopChannelDb } from "./notifications/channels/desktop";
 import { installSessionPermissions } from "./permissions/session";
 import { getPipelineExecutor } from "./pipeline/executor";
 import { getSchedulerEngine } from "./scheduler/engine";
+import { stopAllStreams } from "./simulator/stream";
 import { ensureDefaultSkills } from "./skills/discovery";
 import { ensureCanonicalPaths } from "./skills/paths";
 import { registerSpeechIpc } from "./speech/ipc";
@@ -137,6 +139,7 @@ app.whenReady().then(async () => {
   registerGenUiWindows();
   registerSettingsIpcHandlers();
   registerDictationIpc();
+  registerSimulatorIpc();
   registerSpeechIpc();
   // Not with defaults: their retention would delete dictations the person keeps for longer
   try {
@@ -319,6 +322,7 @@ function teardownSteps() {
     { name: "dictationEngine", run: stopEngine },
     { name: "speechEngine", run: stopSpeechEngine },
     { name: "dictationMedia", run: releaseMediaNow },
+    { name: "simulatorStreams", run: stopAllStreams },
     { name: "viewThumbnails", run: clearAllViews },
     // T145: close the MCP socket + revoke all tokens so shim calls fail fast
     // instead of hanging, and the socket file doesn't go stale on disk.
