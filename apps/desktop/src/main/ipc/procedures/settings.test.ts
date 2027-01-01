@@ -43,8 +43,16 @@ describe("settings.update", () => {
     "[]",
   ])("keeps a copy of settings that do not parse (%s)", async (broken) => {
     store(broken);
-    expect(getAppSettings(db)).toEqual(DEFAULT_SETTINGS);
+    // What the person may have raised deletes nothing, before the change and once it is saved
+    const keepAll = {
+      idleSuspendHours: 0,
+      keepBrowserCache: true,
+      worktreeJanitor: false,
+      dictation: { retentionDays: 365, retentionMax: 5000, recordingsRetentionDays: 30 },
+    };
+    expect(getAppSettings(db)).toMatchObject(keepAll);
     await update();
+    expect(getAppSettings(db)).toMatchObject(keepAll);
     expect(rowOf(UNREADABLE_SETTINGS_KEY)).toBe(broken);
     expect(getAppSettings(db).notificationsEnabled).toBe(false);
   });

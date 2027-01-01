@@ -214,3 +214,32 @@ fn a_checkout_that_fails_half_way_keeps_uncommitted_edits() {
   assert_eq!(fs::read_to_string(file("m/x.txt")).unwrap(), "new\n");
   assert_eq!(fs::read_to_string(file("z.txt")).unwrap(), "my edit\n");
 }
+
+#[test]
+fn a_file_ignored_since_is_not_overwritten() {
+  let tmp = init_repo();
+  let path = tmp.path().to_string_lossy().into_owned();
+  let env = tmp.path().join(".env");
+  fs::write(&env, "old\n").unwrap();
+  let target = commit_all(&path);
+  let repo = open_repo(&path).unwrap();
+  let mut index = repo.index().unwrap();
+  index.remove_path(Path::new(".env")).unwrap();
+  index.write().unwrap();
+  fs::write(tmp.path().join(".gitignore"), ".env\n").unwrap();
+  let before = commit_all(&path);
+
+  fs::write(&env, "mine\n").unwrap();
+  for result in [
+    revert_to_snapshot(path.clone(), target.clone(), None),
+    restore_oplog_snapshot(path.clone(), target.clone()),
+  ] {
+    assert!(result.unwrap_err().reason.starts_with(".env is ignored"));
+  }
+  assert_eq!(fs::read_to_string(&env).unwrap(), "mine\n");
+  assert_eq!(get_repo_snapshot(path.clone()).unwrap().head_sha, before);
+
+  // The same content is not lost by writing it again
+  fs::write(&env, "old\n").unwrap();
+  revert_to_snapshot(path, target, None).unwrap();
+}

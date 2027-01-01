@@ -1,6 +1,6 @@
 use super::open_repo;
 use super::types::{OplogSnapshotInfo, PreparedTurnSnapshot, RepoSnapshot};
-use git2::{IndexAddOption, Oid, Repository, Signature};
+use git2::{Delta, IndexAddOption, Oid, Repository, Signature};
 use napi::Error;
 use napi_derive::napi;
 
@@ -61,6 +61,8 @@ pub fn revert_to_snapshot(
     .peel_to_commit()
     .map_err(|e| Error::from_reason(format!("Failed to peel HEAD: {e}")))?;
 
+  ensure_ignored_files_kept(&repo, &head_commit, &target_tree)?;
+
   let sig = repo
     .signature()
     .or_else(|_| git2::Signature::now("Exegol", "exegol@local"))
@@ -114,6 +116,40 @@ pub fn revert_to_snapshot(
   }
 
   Ok(new_oid.to_string())
+}
+
+/// A file the target has and HEAD does not can be an ignored one by now (a `.env` taken out of git):
+/// no snapshot holds the person's copy, so overwriting it would lose it
+fn ensure_ignored_files_kept(
+  repo: &Repository,
+  head: &git2::Commit,
+  target: &git2::Tree,
+) -> Result<(), Error> {
+  let Some(root) = repo.workdir() else {
+    return Ok(());
+  };
+  let diff = head
+    .tree()
+    .and_then(|tree| repo.diff_tree_to_tree(Some(&tree), Some(target), None))
+    .map_err(|e| Error::from_reason(format!("Failed to compare with HEAD: {e}")))?;
+  for delta in diff.deltas() {
+    let file = delta.new_file();
+    let Some(path) = file.path().filter(|_| delta.status() == Delta::Added) else {
+      continue;
+    };
+    let on_disk = root.join(path);
+    if on_disk.symlink_metadata().is_err() || !repo.status_should_ignore(path).unwrap_or(true) {
+      continue;
+    }
+    let same = Oid::hash_file(git2::ObjectType::Blob, &on_disk).is_ok_and(|oid| oid == file.id());
+    if !same {
+      return Err(Error::from_reason(format!(
+        "{} is ignored by git now and would be overwritten. Move it away and try again",
+        path.display()
+      )));
+    }
+  }
+  Ok(())
 }
 
 /// A checkout writes every file and the index last: with another git holding it, it would fail with
