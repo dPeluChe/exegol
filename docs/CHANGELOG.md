@@ -51,6 +51,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
 - Git actions in a pane check that their folder belongs to an open project, as file actions did
 - Installing a skill copies only the files of its repository
+- An agent's call to Exegol always counts as the session its token names. When a CLI passes the token of another session in the same folder, the call is refused and says what to do, instead of guessing who is calling
 - Reading a CLI's version runs its binary directly instead of through a shell, so an unusual folder name on PATH is never interpreted
 - The daily cleanup runs every day (it skipped some), and removes the config files Exegol writes for each session once it ended over a day ago: they were kept forever, and the MCP one holds the session's token
 - Resuming a session shows its name in Exegol and in its CLI everywhere: the launcher's chips, Continue last (all CLIs), "Resume a session by name" and Recent sessions. Claude's own titles were missed in most sessions and the first message shown instead

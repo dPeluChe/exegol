@@ -173,9 +173,9 @@ export function resolveContext(
       ok: false,
       code: -32003,
       message:
-        "This session called with the token of another one: its CLI did not pass its own and read " +
-        "the folder's shared MCP config. Ask the user to give it its own worktree, or use a CLI " +
-        "that supports per-session MCP config.",
+        "This session called with the token of another one, read from the folder's shared MCP " +
+        "config: its CLI did not pass its own, or was typed in a terminal and has none. Ask the " +
+        "user to launch it as an agent from Exegol, in its own worktree if this happens again.",
     };
   }
 
