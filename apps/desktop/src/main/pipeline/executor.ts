@@ -52,6 +52,8 @@ export function getPipelineExecutor(): PipelineExecutor {
 export class PipelineExecutor {
   private activeAgents: Map<string, string> = new Map();
   private turns = new RunTurns();
+  /** Agents whose spawn has not returned: a stop then would find nothing to stop */
+  private starting: Map<string, Promise<void>> = new Map();
   /** Agents being stopped, and those that did not stop: their exit is not the step's result */
   private stopping: Map<string, Promise<boolean>> = new Map();
   private refused: Set<string> = new Set();
@@ -229,7 +231,7 @@ export class PipelineExecutor {
     const provider = registry.get(stepDef.cliType);
 
     try {
-      await manager.spawn(db, agent, {
+      const spawned = manager.spawn(db, agent, {
         projectId: run.projectId,
         cliType: stepDef.cliType as AgentCliType,
         taskDescription: prompt,
@@ -242,15 +244,15 @@ export class PipelineExecutor {
         // without the global mutation.
         yolo: true,
       });
+      const settled = spawned.catch(() => {}).finally(() => this.starting.delete(agent.id));
+      this.starting.set(agent.id, settled);
+      await spawned;
     } catch (err) {
       logger.error("[Pipeline] Failed to spawn agent for step:", err);
+      // Paused or cancelled meanwhile: that decides the run, not this failure
+      if (this.stopping.has(agent.id)) return;
       handleStepComplete(this.getStepDeps(), db, runId, stepIndex, agent.id, 1, template);
       // No PTY, so no exit would ever remove an idle monitor's data listener and timer
-      return;
-    }
-    if (this.activeAgents.get(runId) !== agent.id) {
-      // Paused or cancelled while it was starting, when there was nothing to stop yet
-      if (getPtyHost().isAlive(agent.id)) await manager.stop(db, agent.id);
       return;
     }
 
@@ -322,8 +324,8 @@ export class PipelineExecutor {
     });
     // Before the stop: an exit can arrive inside it
     this.stopping.set(agentId, attempt);
-    void getAgentManager()
-      .stop(db, agentId)
+    void (this.starting.get(agentId) ?? Promise.resolve())
+      .then(() => getAgentManager().stop(db, agentId))
       .catch((err) => logger.warn("[Pipeline] Stopping the step's agent failed:", err))
       .then(() => {
         this.stopping.delete(agentId);

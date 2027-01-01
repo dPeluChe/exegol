@@ -200,7 +200,7 @@ describe("PipelineExecutor", () => {
     const run = await executor.startRun(db, templateId, projectId, "task", 5, false);
     const agentId = lastAgentId(db, run.id);
 
-    executor.pauseRun(db, run.id, "manual");
+    await executor.pauseRun(db, run.id, "manual");
     expect(getPipelineRun(db, run.id)?.status).toBe("paused");
     expect(mocks.manager.stop).toHaveBeenCalledWith(db, agentId);
 
@@ -329,22 +329,54 @@ describe("PipelineExecutor", () => {
     expect(mocks.manager.spawn).toHaveBeenCalledTimes(1);
   });
 
-  it("a Pause while the step's agent is starting stops it once it is up", async () => {
-    mocks.manager.spawn.mockImplementationOnce(async () => {
-      const run = db.prepare("SELECT id FROM pipeline_runs").get() as { id: string };
-      const agentId = lastAgentId(db, run.id);
-      executor.pauseRun(db, run.id);
+  describe("a Pause while the step's agent is starting", () => {
+    /** Starts a run whose first agent is still coming up, pauses it, and lets the spawn end */
+    async function pauseStarting(end: (agentId: string) => void) {
+      let release = () => {};
+      mocks.manager.spawn.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            release = () => {
+              try {
+                resolve(end(agentId));
+              } catch (err) {
+                reject(err);
+              }
+            };
+          }),
+      );
+      const started = executor.startRun(db, makeTemplate([step()]), projectId, "task", 5, false);
       await settle();
-      mocks.alive.add(agentId);
+      const { id } = db.prepare("SELECT id FROM pipeline_runs").get() as { id: string };
+      const agentId = lastAgentId(db, id);
+      const paused = executor.pauseRun(db, id);
+      await settle();
+      expect(mocks.manager.stop).not.toHaveBeenCalled();
+      const resumed = executor.resumeRun(db, id);
+      release();
+      await Promise.all([started, paused, resumed]);
+      await settle();
+      return { id, agentId };
+    }
+
+    it("stops it once it is up, and Resume starts one agent", async () => {
+      mocks.manager.stop.mockImplementationOnce(async () => mocks.alive.clear());
+      const run = await pauseStarting((agentId) => void mocks.alive.add(agentId));
+      expect(mocks.manager.stop.mock.calls).toEqual([[db, run.agentId]]);
+      expect(getPipelineRun(db, run.id)?.status).toBe("running");
+      expect(mocks.manager.spawn).toHaveBeenCalledTimes(2);
     });
-    const run = await executor.startRun(db, makeTemplate([step()]), projectId, "task", 5, false);
-    const agentId = lastAgentId(db, run.id);
-    mocks.alive.clear();
-    expect(getPipelineRun(db, run.id)?.status).toBe("paused");
-    expect(mocks.manager.stop.mock.calls).toEqual([
-      [db, agentId],
-      [db, agentId],
-    ]);
+
+    it("a spawn that fails then is not the resumed step's result", async () => {
+      const errors = vi.spyOn(logger, "error").mockImplementation(() => {});
+      const run = await pauseStarting(() => {
+        throw new Error("no PTY");
+      });
+      errors.mockRestore();
+      expect(getPipelineRun(db, run.id)?.status).toBe("running");
+      expect(lastAgentId(db, run.id)).not.toBe(run.agentId);
+      expect(mocks.manager.spawn).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("drops the judgement of a gate that was paused and resumed meanwhile", async () => {
