@@ -28,7 +28,7 @@
    case across app quit
 7. T142 worktree hygiene: done (2026-12-04, #644 and the size warning)
 8. T200.1 run-command review (in T174): done
-9. T173 per-session MCP identity: opencode and Gemini done; Devin, agy and the forgery fix left
+9. T173 per-session MCP identity: Gemini left to check live, then drop the process walk
 
 Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
 
@@ -980,19 +980,16 @@ drops env names matching TOKEN, KEY, AUTH, SECRET and the like (`sanitizeEnviron
 bundle, not run live (the probe folder was not trusted).
 
 Left (2026-12-15, #699: each session now logs `[ExegolMcp] <id> (<cli>) calls with its own token` or another session's, read that after using two sessions of one CLI in one folder):
-1. Devin and Antigravity: not measured (Devin showed nothing in the probe; agy is not run from
-   here). Same probe: two sessions in one folder, each with its own token in the env.
+1. Devin and Antigravity: done, read from the environment of their live bridges on 2027-01-01.
 2. Gemini live: two sessions in one trusted folder, each reaches Exegol as itself.
 3. Continue in a shell (`agents-resume.ts`) writes `opencode -s <id>` without `--standalone` and a
    typed CLI has no session token: out of scope for now, decide whether to wire it. Same limit
    when opencode's version cannot be read or the person set `--server`: it starts on the shared
    service, logged as `[Spawn] <id> opencode ... without --standalone`.
-4. Then close the forgery hole (was T182.1): `ppid` is client-supplied, so `resolveContext` can
-   take the identity of a sibling whose CLI pid the caller names (access capped at its own
-   token). Once every wired CLI carries its own token, require `resolveByParentPid` to land inside
-   the token's own bindings and delete the fallback, the multi-binding registry, the `ps` walk and
-   the `-32003` ambiguity path. A CLI that cannot forward: a unique cwd per session, or refuse the
-   second.
+4. A call whose process tree names a session outside its token is refused since 2027-01-01. Left:
+   once item 2 shows Gemini passes its own token, delete the multi-binding registry, the
+   `ps` walk (up to four a connection, on the main thread) and the `-32003` paths. A CLI that cannot
+   forward it: a unique cwd per session.
 
 ---
 

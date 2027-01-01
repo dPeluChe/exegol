@@ -38,7 +38,8 @@ apps/desktop/src/
     lib/            logger, errors (T80: ExegolError hierarchy + withRetry), untrusted-text (`untrustedBlock`,
                     `sanitizeAgentMessage`: outside text pasted to an agent), parse-json
                     (`parseJson(text, schema)`), concurrency (`mapWithConcurrency`)
-    skills/         loader, discovery, defaults (5 personas)
+    skills/         loader, discovery, defaults (5 personas), installer (from GitHub: no links, size and
+                    file limits), importer (from other CLIs' folders: only what its scan lists)
     scheduler/      engine (cron + dependency-aware)
     security/       keystore (safeStorage)
     system/         resources (metrics + threshold alerts), ports (lsof + config), doctor (T148),
