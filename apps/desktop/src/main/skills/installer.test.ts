@@ -75,7 +75,9 @@ describe("skill installer", () => {
       write(join(root, "private", "SKILL.md"), "# Mine");
       clone.into = (dir) => {
         write(join(dir, "good", "SKILL.md"), "# Good");
-        symlinkSync(join(root, "private", "SKILL.md"), join(dir, "good", "notes.md"));
+        write(join(dir, "noted", "SKILL.md"), "# Noted");
+        mkdirSync(join(dir, "noted", "docs"));
+        symlinkSync(join(root, "private", "SKILL.md"), join(dir, "noted", "docs", "notes.md"));
         symlinkSync(join(dir, "gone"), join(dir, "a-dangling-link"));
         symlinkSync(join(dir, "a-loop"), join(dir, "a-loop"));
         symlinkSync(join(root, "private"), join(dir, "linked"));
@@ -84,11 +86,39 @@ describe("skill installer", () => {
         mkdirSync(join(dir, "hollow"));
         symlinkSync(join(root, "private", "SKILL.md"), join(dir, "hollow", "SKILL.md"));
       };
-      expect((await install()).installed.sort()).toEqual(["alias", "good"]);
+      const result = await install();
+      expect(result.installed.sort()).toEqual(["alias", "good"]);
       expect(readFileSync(join(skills, "alias", "SKILL.md"), "utf-8")).toBe("# Good");
-      expect(readdirSync(join(skills, "good"))).toEqual(["SKILL.md"]);
+      expect(result.errors).toContain(`noted: ${join("docs", "notes.md")} is a link, not a file`);
+      expect(existsSync(join(skills, "noted"))).toBe(false);
     },
   );
+
+  it("refuses a folder with too many files or too much in them", async () => {
+    clone.into = (dir) => {
+      write(join(dir, "many", "SKILL.md"), "# Many");
+      for (let i = 0; i < 1000; i++) writeFileSync(join(dir, "many", `${i}.txt`), "");
+      write(join(dir, "heavy", "SKILL.md"), "# Heavy");
+      writeFileSync(join(dir, "heavy", "data.bin"), Buffer.alloc(25 * 1024 * 1024));
+    };
+    const result = await install();
+    expect(result.installed).toEqual([]);
+    expect(result.errors.sort()).toEqual([
+      "heavy: larger than 25 MB",
+      "many: more than 1000 files",
+    ]);
+  });
+
+  it("reads a lock file that is not one as empty, and the next write makes it whole", async () => {
+    clone.into = (dir) => write(join(dir, "good", "SKILL.md"), "# Good");
+    for (const broken of ['{"version": 1, "ski', "null", '{"version": 1}']) {
+      write(join(skills, "skills-lock.json"), broken);
+      expect(readLockFile(skills)).toEqual({ version: 1, skills: [] });
+    }
+    await install();
+    expect(locked()).toEqual(["good"]);
+    expect(readdirSync(skills).sort()).toEqual(["good", "skills-lock.json"]);
+  });
 
   it("leaves an installed skill of the same name as it is", async () => {
     write(join(skills, "good", "SKILL.md"), "# Edited by hand");
@@ -111,8 +141,8 @@ describe("skill installer", () => {
       write(join(dir, "two", "SKILL.md"), "# Two");
     };
     await install();
-    expect(uninstallSkill("one", "global")).toBe(true);
-    expect(uninstallSkill("one", "global")).toBe(false);
+    expect(await uninstallSkill("one", "global")).toBe(true);
+    expect(await uninstallSkill("one", "global")).toBe(false);
     expect(locked()).toEqual(["two"]);
     expect(existsSync(join(skills, "two", "SKILL.md"))).toBe(true);
   });

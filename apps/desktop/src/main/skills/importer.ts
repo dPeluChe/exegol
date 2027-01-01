@@ -81,10 +81,32 @@ export function scanForImportCandidates(): ImportCandidate[] {
 
 // ─── Import ─────────────────────────────────────────────────────────────────
 
-export function importSkills(
-  selections: Array<{ agent: string; sourcePath: string; name: string }>,
+export interface ImportSelection {
+  agent: string;
+  sourcePath: string;
+  name: string;
+}
+
+/** Those the scan does not list now, by agent, folder and name: they are never copied. A skill kept
+ *  elsewhere and linked from an agent's folder is listed, so its real path is not what is compared */
+export function unlistedSelections(
+  selections: ImportSelection[],
+  candidates: ImportCandidate[] = scanForImportCandidates(),
+): ImportSelection[] {
+  return selections.filter(
+    (s) =>
+      !candidates.some(
+        (c) =>
+          c.agent === s.agent &&
+          c.skills.some((skill) => skill.name === s.name && skill.sourcePath === s.sourcePath),
+      ),
+  );
+}
+
+export async function importSkills(
+  selections: ImportSelection[],
   opts?: { force?: boolean },
-): SkillInstallResult {
+): Promise<SkillInstallResult> {
   const result: SkillInstallResult = { installed: [], skipped: [], errors: [] };
   const canonicalDir = getCanonicalSkillsDir();
   const lock = readLockFile(canonicalDir);
@@ -122,6 +144,6 @@ export function importSkills(
     }
   }
 
-  writeLockFile(canonicalDir, lock);
+  await writeLockFile(canonicalDir, lock);
   return result;
 }

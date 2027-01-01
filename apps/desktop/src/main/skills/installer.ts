@@ -10,10 +10,9 @@ import {
   realpathSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import type {
   SkillInstallRequest,
   SkillInstallResult,
@@ -21,6 +20,7 @@ import type {
   SkillLockFile,
   SkillSource,
 } from "@exegol/shared";
+import { writeFileAtomic } from "../lib/atomic-write";
 import { execFileAsync } from "../lib/exec-file";
 import { logger } from "../lib/logger";
 import { isPathInside } from "../security/path-guard";
@@ -30,6 +30,9 @@ import { getCanonicalSkillsDir, getProjectSkillsDir } from "./paths";
 const LOCK_FILE_NAME = "skills-lock.json";
 const NAME_RE = /^[a-z][a-z0-9-]{0,63}$/;
 const MAX_SKILL_SIZE = 100 * 1024; // 100KB
+// The largest skill of the public collections has 156 files and 6 MB (2027-01)
+const MAX_FOLDER_FILES = 1000;
+const MAX_FOLDER_BYTES = 25 * 1024 * 1024;
 
 // ─── Public API ─────────────────────────────────────────────────────────────
 
@@ -95,6 +98,12 @@ export async function installFromGitHub(request: SkillInstallRequest): Promise<S
       }
 
       const name = basename(skillDir);
+      const source = realpathSync(skillDir);
+      const refused = folderRefusal(source);
+      if (refused) {
+        result.errors.push(`${name}: ${refused}`);
+        continue;
+      }
       const destDir = join(targetDir, name);
 
       if (existsSync(destDir)) {
@@ -102,15 +111,11 @@ export async function installFromGitHub(request: SkillInstallRequest): Promise<S
         continue;
       }
 
-      // Files only: a link would end up pointing at the clone, which is deleted, or outside it
-      cpSync(realpathSync(skillDir), destDir, {
-        recursive: true,
-        filter: (source) => !lstatSync(source).isSymbolicLink(),
-      });
+      cpSync(source, destDir, { recursive: true });
 
       // Update lock entry
       const checksum = hashFile(skillFile);
-      const source: SkillSource = {
+      const origin: SkillSource = {
         type: "github",
         repo: `${parsed.owner}/${parsed.repo}`,
         commitSha,
@@ -118,11 +123,11 @@ export async function installFromGitHub(request: SkillInstallRequest): Promise<S
         trust,
       };
 
-      upsertLockEntry(lock, { name, source, checksum });
+      upsertLockEntry(lock, { name, source: origin, checksum });
       result.installed.push(name);
     }
 
-    writeLockFile(targetDir, lock);
+    await writeLockFile(targetDir, lock);
     logger.info(
       `[SkillInstaller] Installed ${result.installed.length} skills from ${parsed.owner}/${parsed.repo}`,
     );
@@ -133,11 +138,11 @@ export async function installFromGitHub(request: SkillInstallRequest): Promise<S
   return result;
 }
 
-export function uninstallSkill(
+export async function uninstallSkill(
   skillName: string,
   scope: "global" | "project",
   projectPath?: string,
-): boolean {
+): Promise<boolean> {
   const targetDir =
     scope === "project" && projectPath ? getProjectSkillsDir(projectPath) : getCanonicalSkillsDir();
 
@@ -148,7 +153,7 @@ export function uninstallSkill(
 
   const lock = readLockFile(targetDir);
   lock.skills = lock.skills.filter((e) => e.name !== skillName);
-  writeLockFile(targetDir, lock);
+  await writeLockFile(targetDir, lock);
 
   logger.info(`[SkillInstaller] Uninstalled skill: ${skillName}`);
   return true;
@@ -259,6 +264,29 @@ function validateSkillFile(filePath: string): { valid: boolean; reason?: string 
   return { valid: true };
 }
 
+/** Why a skill's folder is not copied, or null. Its links are refused, not left out: the skill would
+ *  be installed without the files it names */
+function folderRefusal(root: string): string | null {
+  let files = 0;
+  let bytes = 0;
+  const pending = [root];
+  for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        pending.push(path);
+        continue;
+      }
+      if (!entry.isFile()) return `${relative(root, path)} is a link, not a file`;
+      files++;
+      bytes += lstatSync(path).size;
+      if (files > MAX_FOLDER_FILES) return `more than ${MAX_FOLDER_FILES} files`;
+      if (bytes > MAX_FOLDER_BYTES) return `larger than ${MAX_FOLDER_BYTES / 1024 / 1024} MB`;
+    }
+  }
+  return null;
+}
+
 // ─── Lock file ──────────────────────────────────────────────────────────────
 
 export function readLockFile(skillsDir: string): SkillLockFile {
@@ -267,16 +295,19 @@ export function readLockFile(skillsDir: string): SkillLockFile {
     return { version: 1, skills: [] };
   }
   try {
-    const raw = readFileSync(lockPath, "utf-8");
-    return JSON.parse(raw) as SkillLockFile;
+    const lock = JSON.parse(readFileSync(lockPath, "utf-8")) as SkillLockFile;
+    if (Array.isArray(lock?.skills)) return lock;
   } catch {
-    return { version: 1, skills: [] };
+    // Said below
   }
+  logger.warn(
+    "[SkillInstaller] skills-lock.json is not readable: where its skills came from is lost",
+  );
+  return { version: 1, skills: [] };
 }
 
-export function writeLockFile(skillsDir: string, lock: SkillLockFile): void {
-  const lockPath = join(skillsDir, LOCK_FILE_NAME);
-  writeFileSync(lockPath, JSON.stringify(lock, null, 2), "utf-8");
+export function writeLockFile(skillsDir: string, lock: SkillLockFile): Promise<void> {
+  return writeFileAtomic(join(skillsDir, LOCK_FILE_NAME), JSON.stringify(lock, null, 2));
 }
 
 function upsertLockEntry(lock: SkillLockFile, entry: SkillLockEntry): void {
