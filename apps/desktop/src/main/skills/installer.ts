@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -21,6 +23,7 @@ import type {
 } from "@exegol/shared";
 import { execFileAsync } from "../lib/exec-file";
 import { logger } from "../lib/logger";
+import { isPathInside } from "../security/path-guard";
 import { getTrustLevel } from "./curated-registry";
 import { getCanonicalSkillsDir, getProjectSkillsDir } from "./paths";
 
@@ -99,7 +102,11 @@ export async function installFromGitHub(request: SkillInstallRequest): Promise<S
         continue;
       }
 
-      cpSync(skillDir, destDir, { recursive: true });
+      // Files only: a link would end up pointing at the clone, which is deleted, or outside it
+      cpSync(realpathSync(skillDir), destDir, {
+        recursive: true,
+        filter: (source) => !lstatSync(source).isSymbolicLink(),
+      });
 
       // Update lock entry
       const checksum = hashFile(skillFile);
@@ -171,6 +178,15 @@ function parseRepoIdentifier(input: string): { owner: string; repo: string } | n
 
 // ─── Skill discovery in cloned repo ─────────────────────────────────────────
 
+/** A link to nothing or to itself is no folder, and must not hide the skills after it */
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function discoverSkillDirs(rootDir: string): string[] {
   const dirs: string[] = [];
 
@@ -194,7 +210,7 @@ function discoverSkillDirs(rootDir: string): string[] {
     try {
       for (const entry of readdirSync(searchRoot)) {
         const entryPath = join(searchRoot, entry);
-        if (!statSync(entryPath).isDirectory()) continue;
+        if (!isFolder(entryPath)) continue;
         if (existsSync(join(entryPath, "SKILL.md"))) {
           dirs.push(entryPath);
         }
@@ -204,9 +220,11 @@ function discoverSkillDirs(rootDir: string): string[] {
     }
   }
 
-  // Deduplicate by dir name
+  // Only what is in the clone, links followed, and one per name
+  const clone = realpathSync(rootDir);
   const seen = new Set<string>();
   return dirs.filter((d) => {
+    if (!isPathInside(clone, realpathSync(d))) return false;
     const name = basename(d);
     if (seen.has(name)) return false;
     seen.add(name);
@@ -221,7 +239,8 @@ function validateSkillFile(filePath: string): { valid: boolean; reason?: string 
     return { valid: false, reason: "SKILL.md not found" };
   }
 
-  const stat = statSync(filePath);
+  const stat = lstatSync(filePath);
+  if (!stat.isFile()) return { valid: false, reason: "SKILL.md is not a regular file" };
   if (stat.size > MAX_SKILL_SIZE) {
     return { valid: false, reason: `SKILL.md exceeds ${MAX_SKILL_SIZE / 1024}KB` };
   }

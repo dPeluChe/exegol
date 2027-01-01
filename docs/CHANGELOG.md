@@ -49,6 +49,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Tasks board: archiving never overwrites a `docs/tasks_completed.md` it could not read whole, Create TODO.md opens an existing `docs/TODO.md` instead of replacing it with the template, and both show an error instead of failing silently
 - An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
 - Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
+- Git actions in a pane check that their folder belongs to an open project, as file actions did
+- Installing a skill copies only the files of its repository
 - Reading a CLI's version runs its binary directly instead of through a shell, so an unusual folder name on PATH is never interpreted
 - The daily cleanup runs every day (it skipped some), and removes the config files Exegol writes for each session once it ended over a day ago: they were kept forever, and the MCP one holds the session's token
 - Resuming a session shows its name in Exegol and in its CLI everywhere: the launcher's chips, Continue last (all CLIs), "Resume a session by name" and Recent sessions. Claude's own titles were missed in most sessions and the first message shown instead

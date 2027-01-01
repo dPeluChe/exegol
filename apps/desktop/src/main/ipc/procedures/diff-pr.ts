@@ -3,8 +3,9 @@ import { z } from "zod";
 import { detectGhCli } from "../../integrations/github/gh";
 import { runGh } from "../../integrations/github/gh-gateway";
 import { publicProcedure } from "../trpc";
-import { invalidateProjectDiff, resolveProjectPath } from "./diff-helpers";
+import { invalidateProjectDiff } from "./diff-helpers";
 import { forgetPrState } from "./diff-state";
+import { gitFolder } from "./project-paths";
 
 export const prProcedures = {
   /** Create a GitHub PR via gh CLI. Falls back to error if gh not installed. */
@@ -19,7 +20,7 @@ export const prProcedures = {
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       if (!(await detectGhCli())) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
@@ -58,7 +59,7 @@ export const prProcedures = {
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       if (!(await detectGhCli())) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",

@@ -1,6 +1,6 @@
 import { fstatSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 // patches/node-pty@1.1.0.patch: without it every macOS spawn keeps two ptys and a kqueue open for good
 const openPtys = () =>
@@ -26,12 +26,22 @@ describe.runIf(process.platform === "darwin")("node-pty on macOS", () => {
       new Promise<void>((resolve) => {
         const p = pty.spawn("/bin/sh", ["-c", "exit 0"], { cwd: "/tmp" });
         p.onData(() => {});
-        p.onExit(() => setTimeout(resolve, 300));
+        p.onExit(() => resolve());
       });
     await spawnOnce();
+    // The descriptors close a moment after the exit arrives: wait for them to settle, then compare
+    let last = -1;
+    await vi.waitFor(() => {
+      const now = openFds();
+      const settled = now === last;
+      last = now;
+      expect(settled).toBe(true);
+    });
     const before = { ptys: openPtys(), fds: openFds() };
     for (let i = 0; i < 5; i++) await spawnOnce();
-    expect(openPtys() - before.ptys).toBe(0);
-    expect(openFds() - before.fds).toBe(0);
+    await vi.waitFor(() => {
+      expect(openPtys() - before.ptys).toBeLessThanOrEqual(0);
+      expect(openFds() - before.fds).toBeLessThanOrEqual(0);
+    });
   });
 });

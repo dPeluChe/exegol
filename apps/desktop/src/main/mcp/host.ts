@@ -30,8 +30,7 @@ interface JsonRpcResponse {
 
 // ─── Stdio transport ─────────────────────────────────────────────────────────
 
-// Cap on the un-framed stdout accumulator. A server that streams data without
-// a parseable Content-Length frame would otherwise grow this without bound.
+// Cap on the stdout accumulator: a server that never ends a line would grow it without bound
 const MAX_STDIO_BUFFER_BYTES = 16 * 1024 * 1024;
 
 class StdioTransport {
@@ -56,20 +55,23 @@ class StdioTransport {
       env: { ...process.env },
     });
 
-    this.process.stdout?.on("data", (data: Buffer) => {
-      this.buffer += data.toString();
+    this.process.stdout?.setEncoding("utf-8");
+    this.process.stdout?.on("data", (data: string) => {
+      this.buffer += data;
       this.processBuffer();
       if (this.buffer.length > MAX_STDIO_BUFFER_BYTES) {
         logger.error(
-          `[MCP] stdout buffer exceeded ${MAX_STDIO_BUFFER_BYTES} bytes without a parseable frame — dropping buffer`,
+          `[MCP] stdout buffer exceeded ${MAX_STDIO_BUFFER_BYTES} bytes without a full message — dropping buffer`,
         );
         this.buffer = "";
       }
     });
 
-    this.process.stderr?.on("data", (data: Buffer) => {
-      logger.warn("[MCP] stderr:", data.toString().trim());
-    });
+    // Read so the pipe never fills; its text is the server's and the log is public
+    this.process.stderr?.resume();
+
+    // A server that closed its input: its exit, or the request's timeout, answers the caller
+    this.process.stdin?.on("error", () => {});
 
     this.process.on("error", (err) => {
       logger.error("[MCP] Process error:", err);
@@ -86,6 +88,9 @@ class StdioTransport {
   async request(method: string, params?: Record<string, unknown>): Promise<unknown> {
     if (!this.process?.stdin) {
       throw new Error("MCP transport not started");
+    }
+    if (this.process.exitCode !== null || this.process.signalCode !== null) {
+      throw new TransientError("MCP server is not running", "MCP_DISCONNECT");
     }
 
     const id = this.nextId++;
@@ -113,32 +118,22 @@ class StdioTransport {
         },
       });
 
-      const msg = JSON.stringify(request);
-      this.process?.stdin?.write(`Content-Length: ${Buffer.byteLength(msg)}\r\n\r\n${msg}`);
+      this.process?.stdin?.write(`${JSON.stringify(request)}\n`);
     });
   }
 
+  async notify(method: string): Promise<void> {
+    this.process?.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", method })}\n`);
+  }
+
+  /** MCP over stdio: one JSON message per line */
   private processBuffer(): void {
-    while (true) {
-      const headerEnd = this.buffer.indexOf("\r\n\r\n");
-      if (headerEnd === -1) break;
-
-      const header = this.buffer.slice(0, headerEnd);
-      const lengthMatch = header.match(/Content-Length:\s*(\d+)/i);
-      if (!lengthMatch) {
-        this.buffer = this.buffer.slice(headerEnd + 4);
-        continue;
-      }
-
-      const contentLength = Number.parseInt(lengthMatch[1] ?? "0", 10);
-      const contentStart = headerEnd + 4;
-      if (this.buffer.length < contentStart + contentLength) break;
-
-      const content = this.buffer.slice(contentStart, contentStart + contentLength);
-      this.buffer = this.buffer.slice(contentStart + contentLength);
-
+    const lines = this.buffer.split("\n");
+    this.buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
       try {
-        const response = JSON.parse(content) as JsonRpcResponse;
+        const response = JSON.parse(line) as JsonRpcResponse;
         if (response.id !== undefined) {
           const pending = this.pendingRequests.get(response.id);
           if (pending) {
@@ -150,8 +145,8 @@ class StdioTransport {
             }
           }
         }
-      } catch (err) {
-        logger.warn("[MCP] Failed to parse response:", err);
+      } catch {
+        logger.warn(`[MCP] skipped a line that is not JSON (${line.length} characters)`);
       }
     }
   }
@@ -187,15 +182,7 @@ class HttpTransport {
     // HTTP transport doesn't need an explicit start — session is created on first request
   }
 
-  async request(method: string, params?: Record<string, unknown>): Promise<unknown> {
-    const id = this.nextId++;
-    const request: JsonRpcRequest = {
-      jsonrpc: "2.0",
-      id,
-      method,
-      params,
-    };
-
+  private async post(message: Omit<JsonRpcRequest, "id"> & { id?: number }): Promise<Response> {
     const reqHeaders: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -208,7 +195,7 @@ class HttpTransport {
     const response = await fetch(this.url, {
       method: "POST",
       headers: reqHeaders,
-      body: JSON.stringify(request),
+      body: JSON.stringify(message),
       // Match the stdio transport's 30s per-request timeout — a hung HTTP
       // server would otherwise block callTool forever.
       signal: AbortSignal.timeout(30_000),
@@ -221,12 +208,20 @@ class HttpTransport {
     if (!response.ok) {
       throw new Error(`MCP HTTP error: ${response.status} ${response.statusText}`);
     }
+    return response;
+  }
 
+  async request(method: string, params?: Record<string, unknown>): Promise<unknown> {
+    const response = await this.post({ jsonrpc: "2.0", id: this.nextId++, method, params });
     const json = (await response.json()) as JsonRpcResponse;
     if (json.error) {
       throw new Error(json.error.message);
     }
     return json.result;
+  }
+
+  async notify(method: string): Promise<void> {
+    await this.post({ jsonrpc: "2.0", method });
   }
 
   stop(): void {
@@ -258,9 +253,13 @@ export class McpHost {
   /**
    * Connect to an MCP server and discover its tools.
    */
-  async connect(config: McpServerConfig): Promise<McpServerState> {
-    // Disconnect existing connection if any
-    this.disconnect(config.id);
+  connect(config: McpServerConfig): Promise<McpServerState> {
+    this.reconnectAttempts.delete(config.id);
+    return this.open(config);
+  }
+
+  private async open(config: McpServerConfig): Promise<McpServerState> {
+    this.drop(config.id);
 
     const state: McpServerState = {
       config,
@@ -298,6 +297,7 @@ export class McpHost {
         capabilities: {},
         clientInfo: { name: "exegol", version: "1.0.0" },
       });
+      await transport.notify("notifications/initialized");
 
       // Discover tools
       const toolsResult = (await transport.request("tools/list")) as {
@@ -356,7 +356,7 @@ export class McpHost {
 
     const timer = setTimeout(() => {
       this.reconnectTimers.delete(config.id);
-      this.connect(config).catch(() => {});
+      this.open(config).catch(() => {});
     }, delay);
     this.reconnectTimers.set(config.id, timer);
   }
@@ -365,13 +365,17 @@ export class McpHost {
    * Disconnect from an MCP server.
    */
   disconnect(serverId: string): void {
-    // Cancel any pending reconnect
+    this.reconnectAttempts.delete(serverId);
+    this.drop(serverId);
+  }
+
+  /** The connection, not the count of attempts: a reconnect passes here too */
+  private drop(serverId: string): void {
     const timer = this.reconnectTimers.get(serverId);
     if (timer) {
       clearTimeout(timer);
       this.reconnectTimers.delete(serverId);
     }
-    this.reconnectAttempts.delete(serverId);
 
     const entry = this.servers.get(serverId);
     if (entry) {
