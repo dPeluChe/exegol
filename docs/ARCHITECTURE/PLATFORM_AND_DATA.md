@@ -49,6 +49,11 @@ files that outlive a launch name the app (MCP configs, per-agent hook settings, 
 
 (T241, `lib/data-dir.ts`): every `~/.exegol` path is `EXEGOL_HOME`; `EXEGOL_DATA_DIR` moves it and `userData` for a side instance, which leaves global CLI hooks and configs, `exegol://` and app relocation to the installed app (`OWNS_USER_CONFIG`). Guide: `docs/GUIDES/SIDE_INSTANCE.md`
 
+## Settings row and the person's config files
+
+- `getAppSettings` throws when the database does not answer, so `saveAppSettings` never writes defaults over the person's values; only startup uses `getAppSettingsOrDefaults`. A row that does not parse gives defaults, is logged once without its content, and the next save first keeps it under `app_settings_unreadable`
+- Files of other programs (`~/.codex/config.toml`, each CLI's MCP JSON) go through `writeConfigAtomicSync` (`lib/atomic-write.ts`): temp file and rename, same mode, a link's target is written, a read-only file is refused. A leftover temp file, which can hold a token, goes in the daily cleanup after a day
+
 ## Startup instrumentation
 
 `[Startup] dbInit`, `criticalPath`, `windowCreated`, `firstPaint` log lines (single-log guarded); `[Reattach]` + `[Recovery]` per-agent decisions for diagnosing recovery issues

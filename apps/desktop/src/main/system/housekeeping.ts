@@ -62,7 +62,12 @@ interface Candidate {
   path: string;
   id: string;
   bytes: number;
+  /** Left by a write that died before its rename: nobody reads it, and it may hold a token */
+  temp: boolean;
 }
+
+/** The tails of `writeConfigAtomicSync` and `writeTokenFile` temp files */
+const TEMP_TAIL = /\.(?:[0-9a-f]{12}|\d+\.\d+)\.tmp$/;
 
 async function listCandidates(target: AgentFileTarget, cutoff: number): Promise<Candidate[]> {
   const dirInfo = await lstat(target.dir).catch(() => null);
@@ -71,14 +76,15 @@ async function listCandidates(target: AgentFileTarget, cutoff: number): Promise<
   const out: Candidate[] = [];
   for (const entry of entries) {
     if (!entry.isFile()) continue;
-    const suffix = target.suffixes.find((s) => entry.name.endsWith(s));
+    const name = entry.name.replace(TEMP_TAIL, "");
+    const suffix = target.suffixes.find((s) => name.endsWith(s));
     if (suffix === undefined) continue;
-    const id = entry.name.slice(0, entry.name.length - suffix.length);
+    const id = name.slice(0, name.length - suffix.length);
     if (!(target.id ?? AGENT_ID).test(id)) continue;
     const path = join(target.dir, entry.name);
     const info = await lstat(path).catch(() => null);
     if (!info?.isFile() || info.mtimeMs > cutoff) continue;
-    out.push({ target, path, id, bytes: info.size });
+    out.push({ target, path, id, bytes: info.size, temp: name !== entry.name });
   }
   return out;
 }
@@ -102,9 +108,9 @@ export async function sweepOrphanAgentFiles(
     sets.set(source, set);
     return set;
   };
-  const orphans = candidates.filter((c) => !read(c.target.keep).has(c.id));
+  const orphans = candidates.filter((c) => c.temp || !read(c.target.keep).has(c.id));
   const unknown = new Set(
-    orphans.filter((c) => !c.target.id && !read(knownIds).has(c.id)).map((c) => c.id),
+    orphans.filter((c) => !c.temp && !c.target.id && !read(knownIds).has(c.id)).map((c) => c.id),
   );
   // More ids the DB never saw than twice the known ones: a reset or swapped DB, not leftovers
   if (unknown.size > 0 && unknown.size > 2 * read(knownIds).size) {

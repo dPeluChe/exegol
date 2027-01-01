@@ -1,9 +1,19 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { writeFileAtomic } from "./atomic-write";
+import { writeConfigAtomicSync, writeFileAtomic } from "./atomic-write";
 
 const dir = mkdtempSync(join(tmpdir(), "exegol-atomic-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -38,4 +48,31 @@ describe("writeFileAtomic", () => {
       expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
     },
   );
+});
+
+describe("writeConfigAtomicSync", () => {
+  const leftovers = () => readdirSync(dir).filter((f) => f.endsWith(".tmp"));
+
+  it.skipIf(process.platform === "win32")("keeps the file's mode and a symlink to it", () => {
+    const real = join(dir, "dotfiles.toml");
+    const link = join(dir, "config.toml");
+    writeFileSync(real, "old");
+    chmodSync(real, 0o640);
+    symlinkSync(real, link);
+    writeConfigAtomicSync(link, "new");
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, "utf-8")).toBe("new");
+    expect(statSync(real).mode & 0o777).toBe(0o640);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("refuses a read-only file, which a rename alone would replace", () => {
+    const path = join(dir, "locked.json");
+    writeFileSync(path, "mine");
+    chmodSync(path, 0o444);
+    expect(() => writeConfigAtomicSync(path, "new")).toThrow();
+    expect(readFileSync(path, "utf-8")).toBe("mine");
+    chmodSync(path, 0o644);
+    expect(leftovers()).toEqual([]);
+  });
 });
