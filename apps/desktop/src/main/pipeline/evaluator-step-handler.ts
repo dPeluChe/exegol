@@ -73,10 +73,10 @@ export async function handleEvaluatorStep(
           gatePolicy: evalDef.gatePolicy,
         });
 
-  // Re-fetch after the (up to ~60s) judge await: the user may have cancelled,
-  // and completing/routing from the stale snapshot would bypass T78 guards.
+  // Re-fetch after the (up to ~60s) judge await: the user may have cancelled or paused (Resume
+  // judges again), and routing from the stale snapshot would bypass T78 guards.
   const run = getPipelineRun(db, runId);
-  if (!run || run.status === "cancelled") return;
+  if (!run || run.status === "cancelled" || run.status === "paused") return;
 
   const stepResult: PipelineStepResult = {
     stepIndex,

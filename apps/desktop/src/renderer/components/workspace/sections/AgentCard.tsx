@@ -31,6 +31,7 @@ import { WatchToggle } from "../../common/WatchToggle";
 import { TerminalInstance } from "../../terminal/TerminalInstance";
 import { AgentMessagesPanel, useAgentMessages } from "./AgentMessages";
 import { FleetCardMenu } from "./DashboardMenus";
+import { formatUptime } from "./resource-format";
 
 const STATUS_CONFIG: Record<
   string,
@@ -82,20 +83,13 @@ const DEFAULT_STATUS = {
   label: "Unknown",
 };
 
-function elapsedStr(startedAt: number, now: number): string {
-  const s = Math.floor(now / 1000 - startedAt);
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
-}
-
 /** Leaf timer: only this span re-renders as time passes, not the whole grid. */
 function Elapsed({ startedAt }: { startedAt: number }) {
   const now = useNow();
   return (
     <span className="flex items-center gap-0.5">
       <Clock className="h-2.5 w-2.5" />
-      {elapsedStr(startedAt, now)}
+      {formatUptime(Math.floor(now / 1000 - startedAt))}
     </span>
   );
 }

@@ -2,6 +2,7 @@ import type { InterruptionLevel, NotificationMuteChannel, Settings } from "@exeg
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { trpcInvoke } from "../lib/trpc-client";
+import { toastError } from "./toasts";
 
 /**
  * T155.7 — per-channel notification kill switches.
@@ -24,9 +25,9 @@ interface NotificationPrefsStore {
 }
 
 function pushToMain(update: Partial<Settings>): void {
-  trpcInvoke("settings.update", update).catch((err) => {
-    console.warn("[NotificationPrefs] Failed to sync to main:", err);
-  });
+  trpcInvoke("settings.update", update).catch(
+    toastError("Could not save the notification settings"),
+  );
 }
 
 export const useNotificationPrefsStore = create<NotificationPrefsStore>()(

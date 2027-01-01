@@ -20,7 +20,16 @@ export interface StepHandlerDeps {
     template: PipelineTemplate,
   ): Promise<void>;
   completeRun(db: Database.Database, run: PipelineRun): void;
-  pauseRun(db: Database.Database, runId: string, reason?: string): void;
+  pauseRun(db: Database.Database, runId: string, reason?: string): Promise<boolean>;
+}
+
+export function forgetStepAgent(deps: StepHandlerDeps, runId: string, agentId: string): void {
+  deps.activeAgents.delete(runId);
+  const idleTimer = deps.idleTimers.get(agentId);
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    deps.idleTimers.delete(agentId);
+  }
 }
 
 export async function handleStepComplete(
@@ -32,23 +41,24 @@ export async function handleStepComplete(
   exitCode: number,
   template: PipelineTemplate,
 ): Promise<void> {
-  deps.activeAgents.delete(runId);
-  const idleTimer = deps.idleTimers.get(agentId);
-  if (idleTimer) {
-    clearTimeout(idleTimer);
-    deps.idleTimers.delete(agentId);
-  }
+  forgetStepAgent(deps, runId, agentId);
 
-  const run = getPipelineRun(db, runId);
-  // pauseRun kills the step agent and that exit arrives here as a normal one; resume re-runs the step
-  if (!run || run.status === "cancelled" || run.status === "paused") return;
+  /** A paused run is left as it is: Resume judges this exit then, or runs the step again */
+  const activeRun = () => {
+    const fresh = getPipelineRun(db, runId);
+    return fresh?.status === "cancelled" || fresh?.status === "paused" ? null : fresh;
+  };
+  const exited = activeRun();
+  if (!exited) return;
 
-  const evidencePath = run.evidencePath ?? run.worktreePath;
-  const baseRevision = run.stepResults.find((r) => r.agentId === agentId)?.baseRevision;
+  const evidencePath = exited.evidencePath ?? exited.worktreePath;
+  const baseRevision = exited.stepResults.find((r) => r.agentId === agentId)?.baseRevision;
   const [outputSummary, diffSummary] = await Promise.all([
     readScrollbackSummary(agentId),
     evidencePath ? captureGitDiff(evidencePath, baseRevision) : Promise.resolve(""),
   ]);
+  const run = activeRun();
+  if (!run) return;
 
   const stepDef = template.steps[stepIndex];
   // T130 — evidence: agent score attaches synchronously; the AI diff summary
