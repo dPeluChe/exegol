@@ -34,7 +34,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- The Command Palette shows a project created while it was open, and one that cannot be listed no longer fails unseen
+- The Command Palette says when the projects could not be loaded, instead of finding none
+- Sizes, ages and durations read the same everywhere: the file tree says 2 KB where it said 1.5K, and a pipeline step over an hour 1h 5m where it said 65m 0s
 - A Dashboard card that sizes its session uses its whole width after A- or A+: at some sizes the text wrapped one column early until the next change
 - History, the parallel run comparator and Scoring show the tokens and cost of each session: they always said 0. A resumed session shows in each run only what that run spent, a model with no known price says unpriced instead of $0.00, and tokens count the cache, as the Usage page does
 - The log no longer reports `[Stall]` lines while the machine sleeps

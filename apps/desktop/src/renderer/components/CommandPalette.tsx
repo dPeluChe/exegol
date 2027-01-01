@@ -28,10 +28,10 @@ function fuzzyMatch(query: string, text: string): boolean {
 
 // ─── Project Search (async) ��────────────────────────────────────────────────
 
-function useProjectSearch(query: string, close: () => void): Command[] {
-  const { data: projects } = useProjects();
+function useProjectSearch(query: string, close: () => void) {
+  const { data: projects, isError } = useProjects();
 
-  return useMemo(() => {
+  const results = useMemo((): Command[] => {
     if (!projects || query.length < 2) return [];
     return projects
       .filter(
@@ -49,6 +49,7 @@ function useProjectSearch(query: string, close: () => void): Command[] {
         },
       }));
   }, [projects, query, close]);
+  return { results, failed: isError && !projects };
 }
 
 // ─── Component ───────────────────────────────────────��──────────────────────
@@ -77,7 +78,7 @@ export function CommandPalette() {
   }, [open]);
 
   const commands = useCommands(close, open);
-  const projectResults = useProjectSearch(query, close);
+  const { results: projectResults, failed: noProjects } = useProjectSearch(query, close);
 
   const filtered = useMemo(() => {
     const all = [...commands, ...projectResults];
@@ -215,7 +216,9 @@ export function CommandPalette() {
           <div ref={listRef} className="max-h-72 overflow-y-auto p-1">
             {filtered.length === 0 && !isBangCommand && (
               <div className="px-3 py-6 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-                No results found
+                {noProjects
+                  ? "No commands found, and the projects could not be loaded"
+                  : "No results found"}
               </div>
             )}
 
