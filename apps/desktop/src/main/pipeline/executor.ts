@@ -335,6 +335,18 @@ export class PipelineExecutor {
     return attempt;
   }
 
+  /** An agent that would not stop went later: the pause the person asked for, and a step that Resume
+   *  runs again, whatever its exit said */
+  private pauseAfterAll(db: Database.Database, runId: string, agentId: string): void {
+    const run = getPipelineRun(db, runId);
+    if (!run) return;
+    const stepResults = run.stepResults.map((r) =>
+      r.agentId === agentId ? { ...r, status: "skipped" as const, completedAt: now() } : r,
+    );
+    updatePipelineRun(db, runId, { stepResults });
+    void this.pauseRun(db, runId, "Its agent stopped after you asked");
+  }
+
   /** A pause whose agent did not stop: the run shows what is true, an agent still working */
   private unpause(db: Database.Database, runId: string): void {
     const run = getPipelineRun(db, runId);
@@ -371,8 +383,7 @@ export class PipelineExecutor {
     getAgentManager().onAgentComplete(agentId, (exitCode) => {
       if (this.stopping.has(agentId) || this.refused.has(agentId)) {
         forgetStepAgent(this.getStepDeps(), runId, agentId);
-        // It went after all, later than the person was told: the pause they asked for
-        if (this.refused.delete(agentId)) void this.pauseRun(db, runId);
+        if (this.refused.delete(agentId)) this.pauseAfterAll(db, runId, agentId);
         return;
       }
       handleStepComplete(this.getStepDeps(), db, runId, stepIndex, agentId, exitCode, template);
@@ -434,9 +445,12 @@ export class PipelineExecutor {
     if (!run) return;
     if (!assertTransition(run.status, "cancelled")) return;
 
-    const activeAgentId = this.activeAgents.get(runId);
+    // After a restart nobody tracks the step's agent, and it can still be working
+    const current = run.stepResults.at(-1);
+    const left = current?.status === "running" ? current.agentId : null;
+    const activeAgentId =
+      this.activeAgents.get(runId) ?? (left && getPtyHost().isAlive(left) ? left : null);
     if (activeAgentId && !(await this.stopStepAgent(db, runId, activeAgentId))) {
-      this.unpause(db, runId);
       throw new Error("The step's agent did not stop, so the run was not cancelled. Try again");
     }
 

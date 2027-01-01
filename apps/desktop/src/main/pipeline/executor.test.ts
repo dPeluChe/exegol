@@ -248,6 +248,20 @@ describe("PipelineExecutor", () => {
       await exit(run.agentId, 0);
       expect(run.status()).toBe("paused");
       expect(mocks.manager.spawn).toHaveBeenCalledTimes(1);
+
+      // Interrupted, not done: Resume runs the same step again
+      db.prepare("UPDATE agents SET status = 'completed' WHERE id = ?").run(run.agentId);
+      await executor.resumeRun(db, run.id);
+      expect(getPipelineRun(db, run.id)?.currentStepIndex).toBe(0);
+      expect(mocks.manager.spawn).toHaveBeenCalledTimes(2);
+    });
+
+    it("is not cancelled after a restart either, when nobody tracks it", async () => {
+      const run = await startAlive();
+      db.prepare("UPDATE pipeline_runs SET status = 'paused' WHERE id = ?").run(run.id);
+      const restarted = new PipelineExecutor();
+      await expect(restarted.cancelRun(db, run.id)).rejects.toThrow("did not stop");
+      expect(run.status()).toBe("paused");
     });
 
     it("is not cancelled, and keeps its worktree", async () => {
@@ -284,6 +298,23 @@ describe("PipelineExecutor", () => {
       expect(run.status()).toBe("running");
       expect(mocks.manager.spawn).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("a Pause while a step's result is read stops there, and Resume takes it up", async () => {
+    const templateId = makeTemplate([step(), step()]);
+    const run = await executor.startRun(db, templateId, projectId, "task", 5, false);
+    const agentId = lastAgentId(db, run.id);
+    db.prepare("UPDATE agents SET status = 'completed' WHERE id = ?").run(agentId);
+    mocks.completionCallbacks.get(agentId)?.(0);
+    executor.pauseRun(db, run.id);
+    await settle();
+    expect(getPipelineRun(db, run.id)?.status).toBe("paused");
+    expect(mocks.manager.spawn).toHaveBeenCalledTimes(1);
+
+    await executor.resumeRun(db, run.id);
+    await settle();
+    expect(getPipelineRun(db, run.id)?.currentStepIndex).toBe(1);
+    expect(mocks.manager.spawn).toHaveBeenCalledTimes(2);
   });
 
   it("after a restart, resume re-attaches to the step's live agent instead of spawning another", async () => {
