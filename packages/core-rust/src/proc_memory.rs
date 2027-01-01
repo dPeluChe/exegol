@@ -46,7 +46,11 @@ mod imp {
     let mut info = RusageInfoV2::default();
     // SAFETY: the buffer is a rusage_info_v2 the kernel fills for that flavor
     let rc = unsafe {
-      proc_pid_rusage(pid, RUSAGE_INFO_V2, std::ptr::addr_of_mut!(info).cast::<c_void>())
+      proc_pid_rusage(
+        pid,
+        RUSAGE_INFO_V2,
+        std::ptr::addr_of_mut!(info).cast::<c_void>(),
+      )
     };
     if rc == 0 {
       i64::try_from(info.phys_footprint).unwrap_or(i64::MAX)
