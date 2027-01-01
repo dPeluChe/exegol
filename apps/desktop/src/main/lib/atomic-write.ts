@@ -49,6 +49,9 @@ export function removeStaleTemps(path: string): void {
 
 /** A link whose target does not exist yet is still a link: what it names is written */
 function linkTarget(path: string): string {
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) return path;
+  // The system's answer: `alias/../file` in a link goes through the folder alias names
+  if (statSync(path, { throwIfNoEntry: false })) return realpathSync.native(path);
   let target = path;
   for (let hops = 0; hops < 40; hops++) {
     if (!lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) return target;
