@@ -24,7 +24,7 @@ Sequential agent orchestration in shared worktrees. Exegol controls everything �
 4. `onAgentComplete` callback → capture git diff + scrollback → evaluate: advance / loop-back / pause
 5. Loop mechanism: review→fix cycle with `loopBackTo` + max iterations guard
 6. On complete/cancel: cleanup worktree if clean, preserve if dirty
-7. Crash recovery: `recoverStalePipelineRuns()` marks running pipelines as paused on startup. A pause whose agent did not stop goes back to `running` while the agent lives (`onStopFailed` in `executor.ts`), so it is never shown as paused with an agent working
+7. Crash recovery: `recoverStalePipelineRuns()` marks running pipelines as paused on startup. `AgentManager.stop` returns after its wait even with the agent alive, so the executor asks (`stopStepAgent`): a run whose agent stays goes back to `running` and is not cancelled, a resume waits for a stop in progress, and the exit of an agent asked to stop is never the step's result
 8. **State machine** (T78): `state-machine.ts` defines `PIPELINE_TRANSITIONS` map, `canTransition()`, `assertTransition()` — guards in executor reject invalid transitions with warning log
 9. **Evaluator gate** (T88v2): step type with `evaluator` def — N two-pass Haiku judge calls → score distribution → ship/hold/retry policy. Gate-cycle guard, all-judges-failed → hold, resume-after-hold = human approval, `{{retryFeedback}}` template var
 10. **Evidence** (T130): per-step score + background AI diff summary in `stepResults`; `pipeline.exportRunReport` builds a markdown report

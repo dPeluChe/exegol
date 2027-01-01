@@ -30,8 +30,12 @@ export function createPtyWriteQueue(
   const flush = (): void => {
     const pty = target();
     const buf = queue[0];
-    if (!pty || !buf) {
+    if (!buf) {
       flushing = false;
+      return;
+    }
+    if (!pty) {
+      drop({ code: "PTY_GONE" });
       return;
     }
     if (pty.fd !== null && pty.fd > 0) {

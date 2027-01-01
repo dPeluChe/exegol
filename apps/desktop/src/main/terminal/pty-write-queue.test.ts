@@ -50,4 +50,19 @@ describe("createPtyWriteQueue", () => {
     send(Buffer.from("abc"));
     expect(dropped).toHaveBeenCalledWith("unknown", 3);
   });
+
+  it("reports what was waiting when the terminal went away", async () => {
+    const dropped = vi.fn();
+    let alive = true;
+    const full = (_f: number, _b: Buffer, _o: number, _l: number, _p: null, done: Done) => {
+      alive = false;
+      done(failure("EAGAIN"), 0);
+    };
+    createPtyWriteQueue(
+      () => (alive ? { fd: 9, write: () => {} } : null),
+      dropped,
+      full as never,
+    )(Buffer.from("abc"));
+    await vi.waitFor(() => expect(dropped).toHaveBeenCalledWith("PTY_GONE", 3));
+  });
 });

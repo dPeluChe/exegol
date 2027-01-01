@@ -144,10 +144,13 @@ export async function confirmUpdateRestart(): Promise<boolean> {
  * own. A manual sleep still sleeps; only idle sleep is held.
  */
 export function startWorkGuard(db: Database.Database): () => void {
+  let unknown = 0;
   const sync = () => {
     const counts = agentSessionCounts(db);
-    if (!counts) return;
-    const working = counts.working > 0;
+    unknown = counts ? 0 : unknown + 1;
+    // One failed read changes nothing; a database that stays down must not hold the Mac awake
+    if (!counts && unknown < 3) return;
+    const working = (counts?.working ?? 0) > 0;
     if (working && blockerId === null) {
       blockerId = powerSaveBlocker.start("prevent-app-suspension");
       logger.info("[WorkGuard] agents working: holding idle sleep");

@@ -20,7 +20,16 @@ export interface StepHandlerDeps {
     template: PipelineTemplate,
   ): Promise<void>;
   completeRun(db: Database.Database, run: PipelineRun): void;
-  pauseRun(db: Database.Database, runId: string, reason?: string): void;
+  pauseRun(db: Database.Database, runId: string, reason?: string): Promise<boolean>;
+}
+
+export function forgetStepAgent(deps: StepHandlerDeps, runId: string, agentId: string): void {
+  deps.activeAgents.delete(runId);
+  const idleTimer = deps.idleTimers.get(agentId);
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    deps.idleTimers.delete(agentId);
+  }
 }
 
 export async function handleStepComplete(
@@ -32,12 +41,7 @@ export async function handleStepComplete(
   exitCode: number,
   template: PipelineTemplate,
 ): Promise<void> {
-  deps.activeAgents.delete(runId);
-  const idleTimer = deps.idleTimers.get(agentId);
-  if (idleTimer) {
-    clearTimeout(idleTimer);
-    deps.idleTimers.delete(agentId);
-  }
+  forgetStepAgent(deps, runId, agentId);
 
   const run = getPipelineRun(db, runId);
   // pauseRun kills the step agent and that exit arrives here as a normal one; resume re-runs the step
