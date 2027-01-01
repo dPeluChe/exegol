@@ -13,10 +13,7 @@ pub fn get_repo_snapshot(repo_path: String) -> Result<RepoSnapshot, Error> {
     .head()
     .map_err(|e| Error::from_reason(format!("Failed to get HEAD: {e}")))?;
 
-  let branch = head
-    .shorthand()
-    .unwrap_or("HEAD (detached)")
-    .to_string();
+  let branch = head.shorthand().unwrap_or("HEAD (detached)").to_string();
 
   let commit = head
     .peel_to_commit()
@@ -64,37 +61,71 @@ pub fn revert_to_snapshot(
     .peel_to_commit()
     .map_err(|e| Error::from_reason(format!("Failed to peel HEAD: {e}")))?;
 
-  // Create signature
   let sig = repo
     .signature()
     .or_else(|_| git2::Signature::now("Exegol", "exegol@local"))
     .map_err(|e| Error::from_reason(format!("Failed to create signature: {e}")))?;
-
-  // Create a new commit with the target tree on top of current HEAD
   let short_sha: String = target_sha.chars().take(8).collect();
   let message = format!("Revert to {short_sha}");
+  // No branch points at it yet
   let new_oid = repo
-    .commit(
-      Some("HEAD"),
-      &sig,
-      &sig,
-      &message,
-      &target_tree,
-      &[&head_commit],
-    )
+    .commit(None, &sig, &sig, &message, &target_tree, &[&head_commit])
     .map_err(|e| Error::from_reason(format!("Failed to create revert commit: {e}")))?;
 
-  // Checkout the new tree to update working directory
+  // Everything that can refuse goes before the first file: the index, then the branch
+  ensure_index_free(&repo)?;
+  let branch = head.name().unwrap_or("HEAD").to_string();
+  let mut tx = repo
+    .transaction()
+    .map_err(|e| Error::from_reason(format!("Failed to lock {branch}: {e}")))?;
+  tx.lock_ref(&branch)
+    .map_err(|e| Error::from_reason(format!("Failed to lock {branch}: {e}")))?;
+  if repo.refname_to_id("HEAD").ok() != Some(head_commit.id()) {
+    return Err(Error::from_reason("HEAD moved while reverting"));
+  }
+
+  // Files a failed checkout may be put back from HEAD: with edits in the tree, that would lose them
+  let clean = !remove_untracked
+    && repo
+      .statuses(Some(git2::StatusOptions::new().include_untracked(false)))
+      .is_ok_and(|changes| changes.is_empty());
+
   let mut checkout = git2::build::CheckoutBuilder::new();
   checkout.force();
   if remove_untracked {
     checkout.remove_untracked(true);
   }
-  repo
+  tx.set_target(&branch, new_oid, Some(&sig), &message)
+    .map_err(|e| Error::from_reason(format!("Failed to move {branch}: {e}")))?;
+  let moved = repo
     .checkout_tree(target_tree.as_object(), Some(&mut checkout))
-    .map_err(|e| Error::from_reason(format!("Failed to checkout tree: {e}")))?;
+    .and_then(|()| tx.commit());
+  if let Err(e) = moved {
+    let restored = clean
+      && repo
+        .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .is_ok();
+    let left = if restored {
+      ""
+    } else {
+      " (some files may already be changed)"
+    };
+    return Err(Error::from_reason(format!("Failed to revert: {e}{left}")));
+  }
 
   Ok(new_oid.to_string())
+}
+
+/// A checkout writes every file and the index last: with another git holding it, it would fail with
+/// the files already changed
+fn ensure_index_free(repo: &Repository) -> Result<(), Error> {
+  repo
+    .index()
+    .and_then(|mut index| {
+      index.read(true)?;
+      index.write()
+    })
+    .map_err(|e| Error::from_reason(format!("The index is in use by another git command: {e}")))
 }
 
 // ─── Oplog v2 (T129) ────────────────────────────────────────────────────────
@@ -284,7 +315,10 @@ fn parse_snapshot_message(message: &str) -> (String, String, String, i64, String
 
 /// Walk the hidden oplog chain from its tip, most recent first.
 #[napi]
-pub fn list_oplog_snapshots(repo_path: String, limit: u32) -> Result<Vec<OplogSnapshotInfo>, Error> {
+pub fn list_oplog_snapshots(
+  repo_path: String,
+  limit: u32,
+) -> Result<Vec<OplogSnapshotInfo>, Error> {
   let repo = open_repo(&repo_path)?;
 
   let mut result = Vec::new();
@@ -362,7 +396,7 @@ pub fn restore_oplog_snapshot(repo_path: String, sha: String) -> Result<String, 
   // Safety snapshot of the current state so the restore itself is undoable.
   let short: String = sha.chars().take(8).collect();
   let prepared = prepare_turn_snapshot(repo_path.clone())?;
-  commit_turn_snapshot(
+  let before = commit_turn_snapshot(
     repo_path.clone(),
     prepared.tree_sha,
     "PreRestore".into(),
@@ -372,103 +406,15 @@ pub fn restore_oplog_snapshot(repo_path: String, sha: String) -> Result<String, 
     format!("State before restoring snapshot {short}"),
   )?;
 
-  revert_to_snapshot(repo_path, sha, Some(true))
+  revert_to_snapshot(repo_path, sha, Some(true)).map_err(|e| {
+    let saved: String = before.sha.chars().take(8).collect();
+    Error::from_reason(format!(
+      "{}. The state before it is snapshot {saved}",
+      e.reason
+    ))
+  })
 }
 
 #[cfg(test)]
-mod tests {
-  use super::*;
-  use std::fs;
-  use std::path::Path;
-  use tempfile::TempDir;
-
-  fn init_repo() -> TempDir {
-    let tmp = TempDir::new().unwrap();
-    let repo = Repository::init(tmp.path()).unwrap();
-    fs::write(tmp.path().join("a.txt"), "one\n").unwrap();
-    let mut index = repo.index().unwrap();
-    index.add_path(Path::new("a.txt")).unwrap();
-    let tree_oid = index.write_tree().unwrap();
-    index.write().unwrap();
-    let tree = repo.find_tree(tree_oid).unwrap();
-    let sig = Signature::now("Test", "test@local").unwrap();
-    repo
-      .commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[])
-      .unwrap();
-    tmp
-  }
-
-  #[test]
-  fn hidden_ref_never_touches_branches() {
-    let tmp = init_repo();
-    let path = tmp.path().to_string_lossy().into_owned();
-
-    let prepared = prepare_turn_snapshot(path.clone()).unwrap();
-    assert!(prepared.parent_sha.is_none());
-
-    let snap = commit_turn_snapshot(
-      path.clone(),
-      prepared.tree_sha,
-      "AgentTurn".into(),
-      "agent-1".into(),
-      "claude-code".into(),
-      0,
-      "first turn".into(),
-    )
-    .unwrap();
-
-    let repo = open_repo(&path).unwrap();
-    // Never advances HEAD or creates a branch.
-    let head = repo.head().unwrap();
-    assert_ne!(head.peel_to_commit().unwrap().id().to_string(), snap.sha);
-    assert!(repo.find_branch(&snap.sha, git2::BranchType::Local).is_err());
-    assert!(hidden_ref_target(&repo).is_some());
-  }
-
-  #[test]
-  fn chain_links_and_trailers_roundtrip() {
-    let tmp = init_repo();
-    let path = tmp.path().to_string_lossy().into_owned();
-
-    let p1 = prepare_turn_snapshot(path.clone()).unwrap();
-    let s1 = commit_turn_snapshot(
-      path.clone(),
-      p1.tree_sha,
-      "AgentTurn".into(),
-      "agent-1".into(),
-      "claude-code".into(),
-      0,
-      "first".into(),
-    )
-    .unwrap();
-
-    fs::write(Path::new(&path).join("b.txt"), "two\n").unwrap();
-    let p2 = prepare_turn_snapshot(path.clone()).unwrap();
-    assert_eq!(p2.parent_sha.as_deref(), Some(s1.sha.as_str()));
-
-    let s2 = commit_turn_snapshot(
-      path.clone(),
-      p2.tree_sha,
-      "AgentTurn".into(),
-      "agent-1".into(),
-      "claude-code".into(),
-      1,
-      "second".into(),
-    )
-    .unwrap();
-
-    let entries = list_oplog_snapshots(path.clone(), 10).unwrap();
-    assert_eq!(entries.len(), 2);
-    assert_eq!(entries[0].sha, s2.sha);
-    assert_eq!(entries[0].turn_index, 1);
-    assert_eq!(entries[0].parent_sha.as_deref(), Some(s1.sha.as_str()));
-    assert_eq!(entries[1].sha, s1.sha);
-    assert_eq!(entries[1].description, "first");
-
-    // Restoring never force-pushes: it's a brand new commit on the real branch.
-    let new_sha = restore_oplog_snapshot(path.clone(), s1.sha.clone()).unwrap();
-    assert_ne!(new_sha, s1.sha);
-    let content = fs::read_to_string(Path::new(&path).join("b.txt"));
-    assert!(content.is_err(), "b.txt should be gone after restoring to the first snapshot");
-  }
-}
+#[path = "oplog_tests.rs"]
+mod tests;

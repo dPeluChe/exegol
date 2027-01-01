@@ -13,7 +13,8 @@ use std::path::Path;
 
 /// Open a git repository at the given path, returning a napi::Error on failure.
 fn open_repo(path: &str) -> Result<Repository, Error> {
-  Repository::open(path).map_err(|e| Error::from_reason(format!("Failed to open repository at '{path}': {e}")))
+  Repository::open(path)
+    .map_err(|e| Error::from_reason(format!("Failed to open repository at '{path}': {e}")))
 }
 
 /// Get repository information including current branch, remote URL, dirty state, and HEAD commit.
@@ -25,10 +26,7 @@ pub fn get_repo_info(path: String) -> Result<RepoInfo, Error> {
   let head = repo
     .head()
     .map_err(|e| Error::from_reason(format!("Failed to get HEAD: {e}")))?;
-  let current_branch = head
-    .shorthand()
-    .unwrap_or("HEAD (detached)")
-    .to_string();
+  let current_branch = head.shorthand().unwrap_or("HEAD (detached)").to_string();
 
   // Remote URL (try "origin" first)
   let remote_url = repo
@@ -126,8 +124,7 @@ pub fn create_worktree(
     .branch(&branch_name, &base_commit, false)
     .map_err(|e| Error::from_reason(format!("Failed to create branch '{branch_name}': {e}")))?;
 
-  let branch_ref = branch
-    .into_reference();
+  let branch_ref = branch.into_reference();
   let branch_ref_name = branch_ref
     .name()
     .ok_or_else(|| Error::from_reason("Branch reference name is not valid UTF-8"))?;
@@ -291,11 +288,7 @@ pub fn list_worktrees(repo_path: String) -> Result<Vec<WorktreeInfo>, Error> {
       Err(_) => continue,
     };
 
-    let wt_path = wt
-      .path()
-      .to_str()
-      .unwrap_or("")
-      .to_string();
+    let wt_path = wt.path().to_str().unwrap_or("").to_string();
 
     // Try to determine the branch by opening the worktree as a repo
     let branch = Repository::open(&wt_path)
@@ -409,7 +402,9 @@ mod tests {
     assert!(deleted);
 
     let repo = open_repo(&path).unwrap();
-    assert!(repo.find_branch("feature/loser", git2::BranchType::Local).is_err());
+    assert!(repo
+      .find_branch("feature/loser", git2::BranchType::Local)
+      .is_err());
   }
 
   #[test]

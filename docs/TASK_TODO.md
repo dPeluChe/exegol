@@ -208,6 +208,17 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
 - [ ] **Windows CI failed on races**: the causes found are fixed (databases left open crashed the worker, two
       waits were too short). Done when 20 `windows-tests` runs in a row pass on main; if one fails, read its log.
 
+### T261: Undo and Restore can overwrite a file git ignores `added: 2027-01-01`
+**Priority**: P2 | **Effort**: S | **Source**: review of #771 (it was so before that change)
+
+No snapshot holds ignored files, and `revert_to_snapshot` (`packages/core-rust/src/git/oplog.rs`) checks
+out by force, so a `.env` that was in git then and is ignored now loses the person's copy.
+What a check has to cover, compared with the index and not only HEAD:
+
+- [ ] A file ignored now that the target has with other content, committed out of git or only `git rm --cached`
+- [ ] A folder with ignored files where the target has a file, and an ignored file where it has a folder
+- [ ] No refusal when nothing is lost: same content through git's filters (CRLF), symlinks, submodules, and files staged with `git add -f`
+
 ### T255: Agents started without an interactive shell (capture the environment once) `added: 2026-12-16`
 **Priority**: P3, to keep in mind (Antonio, 2026-12-16) | **Effort**: M | **Source**: zsh investigation 2026-12-16
 
@@ -1514,7 +1525,7 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
 - `spark audit` + `bun pm ls` review: prune unused deps, dedupe, license check pre-open-source
 - **knip**: pruned 2026-09-29 (unused exports 66 → 5, knip findings 90 → 8). No knip config is committed: decide between committing it with a `bun run knip` script, or dropping it.
 - Entry chunk to 1 MB (1,518 kB on 2026-12-30, CI fails when it and its preloads pass 2,300): what is left is Exegol's own code, so the next step is lazy Dashboard modes and dialogs; fonts already lazy, verify
-- Rust: `cargo update` + clippy pedantic re-run; napi + memchr versions
+- Rust: `cargo update` + clippy pedantic re-run; napi + memchr versions; `cargo audit` in CI
 - File size: 47 source files are between 400 and 500 lines (2027-01-01, largest 500, `terminal/pty-sidecar-entry.ts`); over 500 fails `apps/desktop/scripts/file-size.test.ts`
 - Dead surface inventory 2026-09-22: see T185.4
 - **MCP HOST** (moved here from the Wave 2 verification list on 2026-10-04): Exegol connecting to

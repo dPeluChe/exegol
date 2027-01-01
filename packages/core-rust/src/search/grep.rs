@@ -65,7 +65,8 @@ pub fn fs_grep(pattern: String, root: String, opts: GrepOptions) -> Result<Vec<G
     .follow_links(false)
     .build_parallel();
 
-  let hits: Arc<Mutex<Vec<GrepHit>>> = Arc::new(Mutex::new(Vec::with_capacity(max_matches.min(64))));
+  let hits: Arc<Mutex<Vec<GrepHit>>> =
+    Arc::new(Mutex::new(Vec::with_capacity(max_matches.min(64))));
   // Hits taken across all workers: each one reserves its slot before it is kept
   let taken = Arc::new(AtomicUsize::new(0));
   let root_owned = root_path.to_path_buf();
@@ -301,7 +302,12 @@ mod tests {
 
     let mut o = opts();
     o.max_file_size_kb = Some(50);
-    let hits = fs_grep("needle".into(), tmp.path().to_string_lossy().into_owned(), o).unwrap();
+    let hits = fs_grep(
+      "needle".into(),
+      tmp.path().to_string_lossy().into_owned(),
+      o,
+    )
+    .unwrap();
     assert!(hits.iter().all(|h| h.relative_path == "small.txt"));
   }
 
@@ -314,7 +320,12 @@ mod tests {
 
     let mut o = opts();
     o.globs = Some(vec!["**/*.ts".into(), "**/*.tsx".into()]);
-    let hits = fs_grep("needle".into(), tmp.path().to_string_lossy().into_owned(), o).unwrap();
+    let hits = fs_grep(
+      "needle".into(),
+      tmp.path().to_string_lossy().into_owned(),
+      o,
+    )
+    .unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].relative_path, "a.ts");
   }

@@ -34,6 +34,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Undoing a past operation, or restoring a snapshot, while another git command holds the repository changes nothing, instead of adding a commit that the files on disk do not match
 - Pausing or cancelling a pipeline whose agent does not stop says so and keeps the run as running, instead of showing it paused or cancelled with the agent still working; and the exit of an agent you stopped never starts the next step
 - Quitting asks first when Exegol cannot check for open agent sessions, instead of quitting as if there were none
 - Settings are never replaced by the defaults after a failed read: if the database does not answer, the change is refused, and settings that cannot be read keep a copy before anything is written
