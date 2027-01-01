@@ -253,7 +253,12 @@ export class McpHost {
   /**
    * Connect to an MCP server and discover its tools.
    */
-  async connect(config: McpServerConfig): Promise<McpServerState> {
+  connect(config: McpServerConfig): Promise<McpServerState> {
+    this.reconnectAttempts.delete(config.id);
+    return this.open(config);
+  }
+
+  private async open(config: McpServerConfig): Promise<McpServerState> {
     this.drop(config.id);
 
     const state: McpServerState = {
@@ -351,7 +356,7 @@ export class McpHost {
 
     const timer = setTimeout(() => {
       this.reconnectTimers.delete(config.id);
-      this.connect(config).catch(() => {});
+      this.open(config).catch(() => {});
     }, delay);
     this.reconnectTimers.set(config.id, timer);
   }

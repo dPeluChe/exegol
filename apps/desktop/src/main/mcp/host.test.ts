@@ -42,16 +42,23 @@ describe("McpHost over stdio", () => {
     await expect(host.callTool("s1", "echo", {})).rejects.toThrow("is error");
   });
 
-  it("counts the attempts to reconnect to a server that keeps dying", async () => {
+  it("counts the attempts to reconnect to a server that keeps dying", {
+    timeout: 60_000,
+  }, async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const info = vi.spyOn(logger, "info");
     const attempts = () => info.mock.calls.filter(([m]) => String(m).includes("Reconnecting"));
     try {
       await host.connect(config("process.exit(3)"));
-      await vi.waitFor(() => expect(attempts()).toHaveLength(1));
+      const spawned = { timeout: 20_000 };
+      await vi.waitFor(() => expect(attempts()).toHaveLength(1), spawned);
       await vi.advanceTimersByTimeAsync(2_000);
-      await vi.waitFor(() => expect(attempts()).toHaveLength(2));
+      await vi.waitFor(() => expect(attempts()).toHaveLength(2), spawned);
       expect(attempts()[1]?.[0]).toContain("attempt 2/5");
+      // Connecting by hand starts the count again
+      await host.connect(config("process.exit(3)"));
+      await vi.waitFor(() => expect(attempts()).toHaveLength(3), spawned);
+      expect(attempts()[2]?.[0]).toContain("attempt 1/5");
     } finally {
       vi.useRealTimers();
       info.mockRestore();

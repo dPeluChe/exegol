@@ -178,6 +178,15 @@ function parseRepoIdentifier(input: string): { owner: string; repo: string } | n
 
 // ─── Skill discovery in cloned repo ─────────────────────────────────────────
 
+/** A link to nothing or to itself is no folder, and must not hide the skills after it */
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function discoverSkillDirs(rootDir: string): string[] {
   const dirs: string[] = [];
 
@@ -201,8 +210,7 @@ function discoverSkillDirs(rootDir: string): string[] {
     try {
       for (const entry of readdirSync(searchRoot)) {
         const entryPath = join(searchRoot, entry);
-        // No entry: a link to nothing, which must not hide the skills after it
-        if (!statSync(entryPath, { throwIfNoEntry: false })?.isDirectory()) continue;
+        if (!isFolder(entryPath)) continue;
         if (existsSync(join(entryPath, "SKILL.md"))) {
           dirs.push(entryPath);
         }
