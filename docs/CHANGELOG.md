@@ -34,6 +34,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Pausing or cancelling a pipeline whose agent does not stop says so and keeps the run as running, instead of showing it paused or cancelled with the agent still working; and the exit of an agent you stopped never starts the next step
+- Quitting asks first when Exegol cannot check for open agent sessions, instead of quitting as if there were none
 - Settings are never replaced by the defaults after a failed read: if the database does not answer, the change is refused, and settings that cannot be read keep a copy before anything is written
 - Exegol's entries in `~/.codex/config.toml` and the MCP files of each CLI are written whole or not at all: a crash or a full disk in the middle leaves the file as it was
 - The Command Palette says when the projects could not be loaded, instead of finding none

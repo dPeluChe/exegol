@@ -14,7 +14,7 @@ import type { StepHandlerDeps } from "./pipeline-step-handler";
  * judge call resolves synchronously within `advanceStep`, so this appends
  * the step result and routes in one pass.
  */
-// Consecutive gate→gate ship hops per run. Two gates pointing onPassNext at
+// Consecutive gate→gate ships per run. Two gates pointing onPassNext at
 // each other would otherwise loop forever, burning N×2 judge calls per hop.
 const shipHops = new Map<string, number>();
 
@@ -26,6 +26,7 @@ export async function handleEvaluatorStep(
   stepDef: PipelineStepDef,
   template: PipelineTemplate,
   diff: string,
+  mine: () => boolean,
 ): Promise<void> {
   const evalDef = stepDef.evaluator;
   if (!evalDef) return;
@@ -33,9 +34,8 @@ export async function handleEvaluatorStep(
   const preRun = getPipelineRun(db, runId);
   if (!preRun || preRun.status === "cancelled") return;
 
-  const hops = (shipHops.get(runId) ?? 0) + 1;
-  shipHops.set(runId, hops);
-  if (hops > template.steps.length) {
+  const hops = shipHops.get(runId) ?? 0;
+  if (hops >= template.steps.length) {
     shipHops.delete(runId);
     deps.pauseRun(db, runId, "Evaluator gate cycle detected (gates routing to each other)");
     return;
@@ -73,10 +73,10 @@ export async function handleEvaluatorStep(
           gatePolicy: evalDef.gatePolicy,
         });
 
-  // Re-fetch after the (up to ~60s) judge await: the user may have cancelled,
-  // and completing/routing from the stale snapshot would bypass T78 guards.
+  // Re-fetch after the (up to ~60s) judge await: the user may have cancelled or paused (Resume
+  // judges again), and routing from the stale snapshot would bypass T78 guards.
   const run = getPipelineRun(db, runId);
-  if (!run || run.status === "cancelled") return;
+  if (!run || !mine()) return;
 
   const stepResult: PipelineStepResult = {
     stepIndex,
@@ -110,7 +110,8 @@ export async function handleEvaluatorStep(
       deps.completeRun(db, { ...run, stepResults: updatedResults });
     } else {
       // Only gate→gate hops count toward the cycle guard.
-      if (!template.steps[nextIndex]?.evaluator) shipHops.delete(runId);
+      if (template.steps[nextIndex]?.evaluator) shipHops.set(runId, hops + 1);
+      else shipHops.delete(runId);
       deps.advanceStep(db, runId, nextIndex, template).catch((err) => {
         logger.error("[Pipeline] Failed to advance after evaluator ship:", err);
         deps.pauseRun(db, runId, `Failed to advance: ${err}`);

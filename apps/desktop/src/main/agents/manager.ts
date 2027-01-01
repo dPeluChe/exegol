@@ -205,7 +205,9 @@ export class AgentManager {
       throw new Error(`Preflight failed: ${msg}`);
     }
 
-    runSetupIfNeeded(project.path).catch(() => {});
+    runSetupIfNeeded(project.path).catch((err) =>
+      logger.warn("[Lifecycle] setup did not run:", err),
+    );
 
     const { cwd, ready } = setupAgentCwd(
       db,

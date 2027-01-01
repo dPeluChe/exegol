@@ -24,6 +24,16 @@ describe("agentSessionCounts", () => {
   });
 });
 
+describe("when the sessions cannot be counted", () => {
+  it("is unknown, not zero, and quitting asks", () => {
+    const counts = agentSessionCounts(new Database(":memory:"));
+    expect(counts).toBeNull();
+    expect(quitPrompt({ working: 0, open: null, unsaved: 0 })?.message).toBe(
+      "Exegol could not check for open agent sessions",
+    );
+  });
+});
+
 describe("quitPrompt", () => {
   it("asks when the window could not be read, with no session open", () => {
     expect(quitPrompt({ working: 0, open: 0, unsaved: null })).toEqual({
