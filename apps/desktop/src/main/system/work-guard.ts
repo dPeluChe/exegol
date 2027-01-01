@@ -8,8 +8,13 @@ const CHECK_MS = 15_000;
 let blockerId: number | null = null;
 let quitAllowed = false;
 
-/** Agent sessions (not plain shells): `working` are mid-turn, `open` also counts the ones at a prompt */
-export function agentSessionCounts(db: Database.Database): { working: number; open: number } {
+let countFailed = false;
+
+/** Agent sessions (not plain shells): `working` are mid-turn, `open` also counts the ones at a
+ *  prompt. Null when the database did not answer: unknown is not "none" */
+export function agentSessionCounts(
+  db: Database.Database,
+): { working: number; open: number } | null {
   try {
     const row = db
       .prepare(
@@ -18,9 +23,12 @@ export function agentSessionCounts(db: Database.Database): { working: number; op
          FROM agents WHERE cli_type != 'shell'`,
       )
       .get() as { working: number; open: number };
+    countFailed = false;
     return { working: Number(row.working), open: Number(row.open) };
-  } catch {
-    return { working: 0, open: 0 };
+  } catch (err) {
+    if (!countFailed) logger.warn("[WorkGuard] could not count the agent sessions:", err);
+    countFailed = true;
+    return null;
   }
 }
 
@@ -47,10 +55,10 @@ async function unsavedFiles(): Promise<number | null> {
 }
 
 /** The quit question, or null when nothing would be lost or left behind. `unsaved` null: the
- *  window could not be read */
+ *  window could not be read; `open` null: the sessions could not be counted */
 export function quitPrompt(c: {
   working: number;
-  open: number;
+  open: number | null;
   unsaved: number | null;
 }): { message: string; detail: string } | null {
   if (c.open === 0 && c.unsaved === 0) return null;
@@ -61,13 +69,15 @@ export function quitPrompt(c: {
   const message =
     c.working > 0
       ? `${c.working} agent${c.working === 1 ? " is" : "s are"} still working`
-      : c.open > 0
-        ? `${c.open} agent session${c.open === 1 ? " is" : "s are"} open`
-        : files;
+      : c.open === null
+        ? "Exegol could not check for open agent sessions"
+        : c.open > 0
+          ? `${c.open} agent session${c.open === 1 ? " is" : "s are"} open`
+          : files;
   const parts: string[] = [];
   if (c.unsaved !== 0) {
     const lost = c.unsaved === null ? "any unsaved edits are lost." : "quitting discards them.";
-    if (c.open > 0) parts.push(`${files}: ${lost}`);
+    if (c.open !== 0) parts.push(`${files}: ${lost}`);
     else
       parts.push(
         c.unsaved === null
@@ -75,7 +85,7 @@ export function quitPrompt(c: {
           : "Quitting discards them.",
       );
   }
-  if (c.open > 0) {
+  if (c.open !== 0) {
     parts.push(
       "Agent sessions keep running in the background and reconnect when you reopen Exegol, but a restart or sleep will stop them.",
     );
@@ -104,13 +114,13 @@ async function confirm(prompt: { message: string; detail: string }, go: string):
 async function askBeforeQuit(db: Database.Database): Promise<void> {
   // Any open session, not only a working one: macOS's auto-logout after inactivity quit Exegol
   // while its agents sat waiting for permission (2026-09-29); an app that asks stops the logout
-  const { working, open } = agentSessionCounts(db);
+  const { working, open } = agentSessionCounts(db) ?? { working: 0, open: null };
   const unsaved = await unsavedFiles();
   const prompt = quitPrompt({ working, open, unsaved });
   const go = !prompt || (await confirm(prompt, "Quit Exegol"));
   if (prompt) {
     logger.info(
-      `[WorkGuard] quit with ${open} open agent session(s), ${working} working, ${unsaved ?? "unknown"} unsaved file(s): ${go ? "confirmed" : "kept"}`,
+      `[WorkGuard] quit with ${open ?? "unknown"} open agent session(s), ${working} working, ${unsaved ?? "unknown"} unsaved file(s): ${go ? "confirmed" : "kept"}`,
     );
   }
   if (go) {
@@ -135,7 +145,9 @@ export async function confirmUpdateRestart(): Promise<boolean> {
  */
 export function startWorkGuard(db: Database.Database): () => void {
   const sync = () => {
-    const working = agentSessionCounts(db).working > 0;
+    const counts = agentSessionCounts(db);
+    if (!counts) return;
+    const working = counts.working > 0;
     if (working && blockerId === null) {
       blockerId = powerSaveBlocker.start("prevent-app-suspension");
       logger.info("[WorkGuard] agents working: holding idle sleep");

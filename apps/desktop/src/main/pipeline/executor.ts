@@ -281,8 +281,9 @@ export class PipelineExecutor {
 
     const activeAgentId = this.activeAgents.get(runId);
     if (activeAgentId) {
-      const manager = getAgentManager();
-      manager.stop(db, activeAgentId).catch(() => {});
+      getAgentManager()
+        .stop(db, activeAgentId)
+        .catch((err) => this.onStopFailed(db, runId, activeAgentId, err));
       this.activeAgents.delete(runId);
     }
 
@@ -298,6 +299,24 @@ export class PipelineExecutor {
     });
 
     logger.info("[Pipeline] Run paused:", { runId, reason });
+  }
+
+  /** A pause whose agent would not stop: still alive, the run is not paused. It shows as running
+   *  again, its exit still counts, and Pause or Cancel can be tried once more */
+  private onStopFailed(db: Database.Database, runId: string, agentId: string, err: unknown): void {
+    logger.warn("[Pipeline] The step's agent could not be stopped:", { runId, agentId }, err);
+    const run = getPipelineRun(db, runId);
+    if (run?.status !== "paused" || !getPtyHost().isAlive(agentId)) return;
+    this.activeAgents.set(runId, agentId);
+    updatePipelineRun(db, runId, { status: "running" });
+    broadcastPipelineStatus({
+      runId,
+      projectId: run.projectId,
+      status: "running",
+      currentStepIndex: run.currentStepIndex,
+      stepLabel: null,
+      timestamp: Date.now(),
+    });
   }
 
   /** The step's agent is this run's: track it, announce it, and judge its exit */

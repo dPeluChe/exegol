@@ -210,6 +210,30 @@ describe("PipelineExecutor", () => {
     expect(mocks.manager.spawn).toHaveBeenCalledTimes(2);
   });
 
+  it("goes back to running when the paused step's agent could not be stopped", async () => {
+    const run = await executor.startRun(db, makeTemplate([step()]), projectId, "task", 5, false);
+    const agentId = lastAgentId(db, run.id);
+    mocks.alive.add(agentId);
+    mocks.manager.stop.mockRejectedValueOnce(new Error("sidecar gone"));
+
+    executor.pauseRun(db, run.id);
+    await settle();
+    expect(getPipelineRun(db, run.id)?.status).toBe("running");
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("could not be stopped"),
+      { runId: run.id, agentId },
+      expect.any(Error),
+    );
+
+    // Tracked again: a second Pause reaches the same agent
+    mocks.manager.stop.mockClear();
+    executor.pauseRun(db, run.id);
+    await settle();
+    expect(mocks.manager.stop).toHaveBeenCalledWith(db, agentId);
+    expect(getPipelineRun(db, run.id)?.status).toBe("paused");
+    mocks.alive.delete(agentId);
+  });
+
   it("after a restart, resume re-attaches to the step's live agent instead of spawning another", async () => {
     const templateId = makeTemplate([step()]);
     const run = await executor.startRun(db, templateId, projectId, "task", 5, false);
