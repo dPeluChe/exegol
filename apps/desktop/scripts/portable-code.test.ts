@@ -11,11 +11,11 @@ const BANNED: { pattern: RegExp; use: string }[] = [
   { pattern: /\bcommand -v\b/g, use: "commandOnPath from agents/shell-path" },
   { pattern: /promisify\(execFile\)/g, use: "execFileAsync from lib/exec-file: it hides consoles" },
   {
-    pattern: /\b(?:execFile(?:Async|Sync)?|spawn(?:Sync)?)\(\s*"ps"/g,
+    pattern: /\b(?:exec(?:File)?(?:Async|Sync)?|spawn(?:Sync)?)\(\s*["'`](?:\/bin\/)?ps\b/g,
     use: "a read from system/process-table: Windows has no ps",
   },
   {
-    pattern: /\b(?:execFile(?:Async|Sync)?|spawn(?:Sync)?)\(\s*"[^"]+\.cmd"/g,
+    pattern: /\b(?:exec(?:File)?(?:Async|Sync)?|spawn(?:Sync)?)\([^"'`\n]*["'`][^"'`\n]+\.cmd\b/g,
     use: "cliLaunch: Node refuses to start a bare .cmd",
   },
 ];

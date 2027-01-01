@@ -23,10 +23,14 @@ export interface ProcRow {
   args: string;
 }
 
+class ProcessReadError extends Error {}
+
 /** Never the exec error itself: it carries the output of `ps`, every process's command line */
 function readFailure(err: unknown): Error {
+  if (err instanceof ProcessReadError) return err;
   const { killed, code } = err as { killed?: boolean; code?: unknown };
-  return new Error(`process table: ${killed ? "timed out" : `failed (${code ?? "unknown"})`}`);
+  const why = killed ? "timed out" : `failed (${code ?? "unknown"})`;
+  return new ProcessReadError(`process table: ${why}`);
 }
 
 /** Every `ps` of the app but `parentPidSync`'s */
@@ -181,8 +185,8 @@ export interface ProcSummary {
 
 export function parsePsSummaries(stdout: string): ProcSummary[] {
   return stdout.split("\n").flatMap((line) => {
-    // comm last: it may contain spaces
-    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+    // comm last: it may contain spaces. macOS prints nobody's uid as -2
+    const m = line.trim().match(/^(-?\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
     if (!m) return [];
     const [uid, pid, ppid] = [Number(m[1]), Number(m[2]), Number(m[3])];
     return [{ uid, pid, ppid, ageSec: parseEtime(m[4] ?? ""), comm: m[5] ?? "" }];

@@ -47,7 +47,7 @@ files that outlive a launch name the app (MCP configs, per-agent hook settings, 
 
 ## Process reads
 
-Every `ps` is in `system/process-table.ts`, with its Windows counterpart where there is one: the whole table (`readProcessTable`), owners, parents and ages (`readProcessSummaries`), command lines by pid (`readCommandLines`), start time, CPU and memory. An error never carries the command's output, which holds other processes' arguments. `scripts/portable-code.test.ts` fails on a `ps` anywhere else, and `scripts/file-size.test.ts` on a source file over 500 lines
+Every `ps` of the app (`src/`) is in `system/process-table.ts`, with its Windows counterpart where there is one: the whole table (`readProcessTable`), owners, parents and ages (`readProcessSummaries`), command lines by pid (`readCommandLines`), start time, CPU and memory. An error never carries the command's output, which holds other processes' arguments. `apps/desktop/scripts/portable-code.test.ts` fails on a direct `ps` launch anywhere else, and `apps/desktop/scripts/file-size.test.ts` on a source file over 500 lines
 
 ## Data folder
 

@@ -100,6 +100,7 @@ describe("a failed read", () => {
     const error = await reader().catch((err: Error) => err);
     expect(error).toMatchObject({ message: "process table: timed out" });
     expect(error).not.toHaveProperty("stdout");
+    await expect(createProcessTableReader(() => reader())()).rejects.toThrow("timed out");
   });
 });
 
@@ -170,6 +171,13 @@ describe("parsePsSummaries", () => {
         comm: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
       },
     ]);
+  });
+
+  it("keeps a process of nobody, whose uid macOS prints as -2", () => {
+    expect(parsePsSummaries("   -2 99521 1 10:00 /usr/libexec/dhcp6d\n")[0]).toMatchObject({
+      uid: -2,
+      pid: 99_521,
+    });
   });
 });
 
