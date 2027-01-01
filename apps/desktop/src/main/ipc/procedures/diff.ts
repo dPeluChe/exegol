@@ -23,6 +23,7 @@ import { prProcedures } from "./diff-pr";
 import { buildReviewSummary } from "./diff-review";
 import { buildGitState } from "./diff-state";
 import { readGitStatus } from "./git-status";
+import { gitFolder } from "./project-paths";
 
 // Network failure phrases in git stderr — only these are safe to retry;
 // rejections (non-fast-forward, auth, no-upstream) must fail immediately.
@@ -131,7 +132,7 @@ export const diffRouter = router({
   projectDiff: publicProcedure
     .input(z.object({ projectId: z.string(), pathOverride: z.string().optional() }))
     .query(async ({ ctx, input }) => {
-      const projectPath = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const projectPath = await gitFolder(ctx, input);
       const key = `${input.projectId}|project|false|${input.pathOverride ?? ""}`;
       return diffCache.getOrCompute(key, async () => {
         if (coreRust) {
@@ -169,7 +170,7 @@ export const diffRouter = router({
   stagedDiff: publicProcedure
     .input(z.object({ projectId: z.string(), pathOverride: z.string().optional() }))
     .query(async ({ ctx, input }) => {
-      const projectPath = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const projectPath = await gitFolder(ctx, input);
       const key = `${input.projectId}|staged|true|${input.pathOverride ?? ""}`;
       return diffCache.getOrCompute(key, async () =>
         runGitDiff(projectPath, ["--cached", "--find-renames", "--unified=3"]),
@@ -180,7 +181,7 @@ export const diffRouter = router({
   status: publicProcedure
     .input(z.object({ projectId: z.string(), pathOverride: z.string().optional() }))
     .query(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       return readGitStatus(cwd).catch(() => []);
     }),
 
@@ -194,7 +195,7 @@ export const diffRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       const args =
         input.files && input.files.length > 0 ? ["add", "--", ...input.files] : ["add", "-A"];
       await runGit(cwd, args).finally(() => invalidateProjectDiff(input.projectId));
@@ -211,7 +212,7 @@ export const diffRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       const args =
         input.files && input.files.length > 0
           ? ["reset", "-q", "HEAD", "--", ...input.files]
@@ -231,7 +232,7 @@ export const diffRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       // Only a lock nobody has touched for a minute is stale; an agent's live git op holds a fresh one
       const lockPath = join(cwd, ".git", "index.lock");
       if (existsSync(lockPath) && Date.now() - statSync(lockPath).mtimeMs > 60_000) {
@@ -258,7 +259,7 @@ export const diffRouter = router({
   push: publicProcedure
     .input(z.object({ projectId: z.string(), pathOverride: z.string().optional() }))
     .mutation(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       return push(cwd).finally(() => invalidateProjectDiff(input.projectId));
     }),
 
@@ -266,7 +267,7 @@ export const diffRouter = router({
   branch: publicProcedure
     .input(z.object({ projectId: z.string(), pathOverride: z.string().optional() }))
     .query(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       try {
         const { stdout } = await execFileAsync("git", ["branch", "--show-current"], { cwd });
         return stdout.trim();
@@ -300,7 +301,7 @@ export const diffRouter = router({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       return buildReviewSummary(cwd, input.staged);
     }),
 
@@ -308,7 +309,7 @@ export const diffRouter = router({
   gitState: publicProcedure
     .input(z.object({ projectId: z.string(), pathOverride: z.string().optional() }))
     .query(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       return buildGitState(cwd, getProject(ctx.db, input.projectId)?.defaultBranch ?? undefined);
     }),
 

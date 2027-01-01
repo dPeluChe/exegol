@@ -11,7 +11,8 @@
 - `search/`: fuzzy file finder + grep
 - `git/` — worktree, diff, oplog, repo info via git2
 - `tasks.rs`: `*Async` variants (napi `AsyncTask`, libuv pool) of the git and search calls the main process polls
-- 55 `#[test]` functions, Clippy pedantic clean
+- 71 `#[test]` functions. `rust-toolchain.toml` pins the compiler for every machine and CI (rustup installs it by itself); `rust-version` in `Cargo.toml` is the oldest that builds. CI runs `cargo fmt --check` and clippy with warnings as errors
+- `revert_to_snapshot` checks that the index is free and locks the branch before the first file, and moves the branch last: a repository in use is refused with nothing changed
 
 ## tRPC over IPC
 
@@ -45,9 +46,18 @@ main uses `node:path`; what handles a path as text, or two spellings of one fold
 
 files that outlive a launch name the app (MCP configs, per-agent hook settings, the codex block, the CLI link); a packaged launch from another bundle root than the last (`~/.exegol/app-location.json`) rewrites Exegol's entries in them (`system/app-relocation.ts`, pure parts in `app-location.ts`, `[ExecPath] moved`), and one off a DMG or translocated offers the move to Applications. Every command that runs a bundled script as Node (sidecar spawn, MCP configs, claim guard) comes from `system/node-launch.ts`: on an AppImage it is `$APPIMAGE -e <code>`, which mounts the image again, so it outlives this launch's `/tmp/.mount_*`; the AppImage's root for relocation is the `.AppImage` file
 
+## Process reads
+
+Every `ps` of the app (`src/`) is in `system/process-table.ts`, with its Windows counterpart where there is one: the whole table (`readProcessTable`), owners, parents and ages (`readProcessSummaries`), command lines by pid (`readCommandLines`), start time, CPU and memory. An error never carries the command's output, which holds other processes' arguments. `apps/desktop/scripts/portable-code.test.ts` fails on a direct `ps` launch anywhere else, and `apps/desktop/scripts/file-size.test.ts` on a source file over 500 lines
+
 ## Data folder
 
 (T241, `lib/data-dir.ts`): every `~/.exegol` path is `EXEGOL_HOME`; `EXEGOL_DATA_DIR` moves it and `userData` for a side instance, which leaves global CLI hooks and configs, `exegol://` and app relocation to the installed app (`OWNS_USER_CONFIG`). Guide: `docs/GUIDES/SIDE_INSTANCE.md`
+
+## Settings row and the person's config files
+
+- `getAppSettings` throws when the database does not answer, so `saveAppSettings` never writes defaults over the person's values; only startup uses `getAppSettingsOrDefaults`. A row that does not parse gives defaults, is logged once without its content, and the next save first keeps it under `app_settings_unreadable`; `getAppSettings` then gives `KEEP_ALL_SETTINGS`, the defaults with every limit that deletes, closes or restarts something at its most careful value, and that is what the next change saves
+- Files of other programs (`~/.codex/config.toml`, each CLI's MCP JSON) go through `writeConfigAtomicSync` (`lib/atomic-write.ts`): temp file and rename, same mode, a link's target is written, a read-only file is refused. What a write that died left beside the file (a copy, keys included) goes with the next write once older than a day; in Exegol's own folders the daily cleanup removes it
 
 ## Startup instrumentation
 

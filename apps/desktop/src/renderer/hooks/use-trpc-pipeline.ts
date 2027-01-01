@@ -8,6 +8,7 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { trpcInvoke, trpcMutate } from "../lib/trpc-client";
+import { toastError } from "../stores/toasts";
 
 // ─── Templates ──────────────────────────────────────────────────────────────
 
@@ -119,6 +120,7 @@ export function usePausePipelineRun() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => trpcMutate<void>("pipeline.pauseRun", { id }),
+    onError: toastError("Could not pause the pipeline"),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pipeline", "run"] });
       queryClient.invalidateQueries({ queryKey: ["pipeline", "runs"] });
@@ -130,6 +132,7 @@ export function useResumePipelineRun() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => trpcMutate<void>("pipeline.resumeRun", { id }),
+    onError: toastError("Could not resume the pipeline"),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pipeline", "run"] });
       queryClient.invalidateQueries({ queryKey: ["pipeline", "runs"] });
@@ -141,6 +144,7 @@ export function useCancelPipelineRun() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => trpcMutate<void>("pipeline.cancelRun", { id }),
+    onError: toastError("Could not cancel the pipeline"),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pipeline", "run"] });
       queryClient.invalidateQueries({ queryKey: ["pipeline", "runs"] });

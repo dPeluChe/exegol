@@ -273,8 +273,17 @@ export async function stopDictation(
   );
   if (!sanitizeDictation(text)) logger.info("[Dictation] heard nothing (empty)");
   if (!text) return { text: "" };
-  const settings = dictationSettings(db);
-  const { text: inserted, collapsed } = cleanDictation(text, settings);
+  // What was said is not lost to a failed read: clean it with the defaults, prune nothing
+  let settings: DictationSettings | null = null;
+  try {
+    settings = dictationSettings(db);
+  } catch (err) {
+    logger.warn("[Dictation] settings not read: using the defaults for this one", err);
+  }
+  const { text: inserted, collapsed } = cleanDictation(
+    text,
+    settings ?? dictationSettingsOf(undefined),
+  );
   if (collapsed > 0) logger.info(`[Dictation] collapsed ${collapsed} repeats`);
   const saved = addDictation(db, {
     text,
@@ -283,7 +292,9 @@ export async function stopDictation(
     projectId: input.projectId,
     targetKind: input.targetKind,
   });
-  pruneDictations(db, { days: settings.retentionDays, max: settings.retentionMax });
+  if (settings) {
+    pruneDictations(db, { days: settings.retentionDays, max: settings.retentionMax });
+  }
   broadcast("dictation:done", {});
   if (audio && inserted) {
     const projectName = saved.projectId ? (getProject(db, saved.projectId)?.name ?? null) : null;

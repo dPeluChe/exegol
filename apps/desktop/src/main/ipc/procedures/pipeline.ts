@@ -77,9 +77,10 @@ export const pipelineRouter = router({
     );
   }),
 
-  pauseRun: publicProcedure.input(z.object({ id: z.string() })).mutation(({ ctx, input }) => {
-    const executor = ctx.pipelineExecutor;
-    executor.pauseRun(ctx.db, input.id);
+  pauseRun: publicProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
+    if (!(await ctx.pipelineExecutor.pauseRun(ctx.db, input.id))) {
+      throw new Error("Its agent did not stop, so the run goes on. Try again");
+    }
     return { success: true };
   }),
 

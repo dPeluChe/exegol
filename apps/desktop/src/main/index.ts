@@ -25,7 +25,7 @@ import { installAgentBrowser } from "./browser/electron-host";
 import { plainChromeUserAgent } from "./browser/user-agent";
 import { startCommanderFeed } from "./commander/feed-sweep";
 import { closeDatabase, getDb, initializeDatabase } from "./db/client";
-import { getAppSettings } from "./db/queries/settings";
+import { getAppSettingsOrDefaults } from "./db/queries/settings";
 import { stopEngine } from "./dictation/engine";
 import { forwardDictationEscape, forwardDictationKeys } from "./dictation/keys";
 import { releaseMediaNow } from "./dictation/media-pause";
@@ -128,7 +128,7 @@ app.whenReady().then(async () => {
   ensureExegolMcpServerStarted(getDb()); // T163: the socket belongs to the app
   setMcpStatusListener(() => broadcast("mcp:status", { agents: getMcpAgentStates(getDb()) }));
   seedAgentLinkCache(getDb()); // T162: warm the in-memory has-links set
-  const settings = getAppSettings(getDb());
+  const settings = getAppSettingsOrDefaults(getDb());
   setMcpVerboseLogging(settings.mcpVerboseLogging === true);
   setDesktopChannelDb(getDb()); // T124: NotificationBus desktop channel settings lookup
   setActivityChannelDb(getDb());
@@ -141,7 +141,12 @@ app.whenReady().then(async () => {
   registerDictationIpc();
   registerSimulatorIpc();
   registerSpeechIpc();
-  applyDictationSettings(getDb(), dictationSettings(getDb()));
+  // Not with defaults: their retention would delete dictations the person keeps for longer
+  try {
+    applyDictationSettings(getDb(), dictationSettings(getDb()));
+  } catch (err) {
+    logger.warn("[Dictation] settings not applied at startup", err);
+  }
   installSessionPermissions();
   installPreviewSession(getDb());
   installAgentBrowser(getDb());

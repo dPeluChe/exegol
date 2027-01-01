@@ -44,8 +44,8 @@ Then the release (0.6.1 or 0.7.0, with sidecar 1.7.2).
   shells (M), T235 OSC 7501 details (S)
 
 **C. Resources and performance** (exegolreviewer's proposals, 2026-12-01; estimates, not benchmarks)
-- T185.10 git and PR polls: refresh on turn end, commit and push, share state per repo, PR every 2-5
-  min, pause hidden panes and an unfocused window (M, medium-high with many panes)
+- T185.10 git and PR polls: refresh on turn end, commit and push, share state per repo, pause hidden
+  panes (M, medium-high with many panes). PR polls by project shipped 2026-12-30
 - T227 C3: resume only what is on screen, pinned and the Commander (M, changes behaviour, Antonio decides)
 - T247 performance review phase 2 (M per item)
 - T227 D3: move third-party stdio MCP servers to the projects that use them (Edit project > MCP); they
@@ -207,6 +207,17 @@ Paths are under `apps/desktop/src/main/` unless they start at the root.
 #### Tests
 - [ ] **Windows CI failed on races**: the causes found are fixed (databases left open crashed the worker, two
       waits were too short). Done when 20 `windows-tests` runs in a row pass on main; if one fails, read its log.
+
+### T261: Undo and Restore can overwrite a file git ignores `added: 2027-01-01`
+**Priority**: P2 | **Effort**: S | **Source**: review of #771 (it was so before that change)
+
+No snapshot holds ignored files, and `revert_to_snapshot` (`packages/core-rust/src/git/oplog.rs`) checks
+out by force, so a `.env` that was in git then and is ignored now loses the person's copy.
+What a check has to cover, compared with the index and not only HEAD:
+
+- [ ] A file ignored now that the target has with other content, committed out of git or only `git rm --cached`
+- [ ] A folder with ignored files where the target has a file, and an ignored file where it has a folder
+- [ ] No refusal when nothing is lost: same content through git's filters (CRLF), symlinks, submodules, and files staged with `git add -f`
 
 ### T255: Agents started without an interactive shell (capture the environment once) `added: 2026-12-16`
 **Priority**: P3, to keep in mind (Antonio, 2026-12-16) | **Effort**: M | **Source**: zsh investigation 2026-12-16
@@ -1517,17 +1528,18 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
 - `spark audit` + `bun pm ls` review: prune unused deps, dedupe, license check pre-open-source
 - **knip**: pruned 2026-09-29 (unused exports 66 → 5, knip findings 90 → 8). No knip config is committed: decide between committing it with a `bun run knip` script, or dropping it.
 - Entry chunk to 1 MB (1,518 kB on 2026-12-30, CI fails when it and its preloads pass 2,300): what is left is Exegol's own code, so the next step is lazy Dashboard modes and dialogs; fonts already lazy, verify
-- Rust: `cargo update` + clippy pedantic re-run; napi + memchr versions
-- File size: no source file over 500 LOC since the 2026-11-25 splits (`TASK_COMPLETED/2611.md`, "Size limit"; largest 497, `system/resources.ts`)
+- Rust: `cargo update` + clippy pedantic re-run; napi + memchr versions; `cargo audit` in CI
+- File size: 47 source files are between 400 and 500 lines (2027-01-01, largest 500, `terminal/pty-sidecar-entry.ts`); over 500 fails `apps/desktop/scripts/file-size.test.ts`
 - Dead surface inventory 2026-09-22: see T185.4
 - **MCP HOST** (moved here from the Wave 2 verification list on 2026-10-04): Exegol connecting to
   external servers (`mcp/host.ts`, `registry.ts`, the `mcp.*` connect/tools procedures), kept on
-  purpose (2026-09-29), not usable: it never had a UI and nothing connects it; stdio frames with
-  `Content-Length` (MCP stdio is newline JSON, the shim's old bug), no `notifications/initialized`
-  after `initialize`, protocol pinned to 2024-11-05, no tests. `spawn-context` pastes
-  `buildToolContext()` into agent prompts: empty today, but harmful if a server were connected
-  (agents cannot call tools outside their own MCP config). Rebuild on `@modelcontextprotocol/sdk`
-  when there is a real consumer (e.g. a pipeline step calling a tool without an agent).
+  purpose (2026-09-29), not usable: it never had a UI and nothing connects it, and its protocol is
+  pinned to 2024-11-05 (handshake, tools and calls over stdio work and are tested since 2027-01-01;
+  over HTTP it reads plain JSON answers only, not event streams, which strict servers refuse; a reconnect whose handshake fails is not tried again).
+  `spawn-context` pastes `buildToolContext()` into agent prompts: empty today, but harmful if a
+  server were connected (agents cannot call tools outside their own MCP config). Rebuild on
+  `@modelcontextprotocol/sdk` when there is a real consumer (e.g. a pipeline step calling a tool
+  without an agent).
 - **Orphaned tRPC procedures** (in `preload/capabilities.json`, no caller in `apps/desktop/src`, scan 2026-09-29):
   - Decided: `scheduler.*` (T185.1, no UI, kept until decided); `indexer.*` and `search.*` (T185.2, kept on purpose); `mcp.*` host procedures (MCP HOST note, kept on purpose); `queue.*` (T185.4); `budgets.list/delete` (budgets cannot be deleted from the UI, 2026-09-28 audit; the fix is in T213); `messages.conversation` (kept, read-only)
   - Undecided, wire or delete one by one: `projects.open`, `agents.getStatus/updateStatus/getParallelRun/cancelParallelRun/preflight` (cancel: T185.3), `tokenUsage.history/pipelineRunCost`, `apiKeys.test`, `diff.structuredDiff`, `scrollback.exists`, `oplog.listAgent`, `skills.getContent/getEnabledForSpawn`, `skillInstaller.lockFile`, `qaTests.get`, `fsSearch.fuzzyFind/grep`, `projectGroups.reorder`

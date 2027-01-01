@@ -1,5 +1,5 @@
 use super::open_repo;
-use super::types::{FileDiff, DiffHunk, DiffLine};
+use super::types::{DiffHunk, DiffLine, FileDiff};
 use git2::{Delta, Diff, DiffOptions, Patch};
 use napi::Error;
 
@@ -52,7 +52,10 @@ fn to_hunk(patch: &Patch, idx: usize) -> Result<DiffHunk, git2::Error> {
     old_lines: hh.old_lines(),
     new_start: hh.new_start(),
     new_lines: hh.new_lines(),
-    header: std::str::from_utf8(hh.header()).unwrap_or("").trim().to_string(),
+    header: std::str::from_utf8(hh.header())
+      .unwrap_or("")
+      .trim()
+      .to_string(),
     lines,
   })
 }
@@ -97,22 +100,20 @@ pub fn get_diff(repo_path: String, staged: bool) -> Result<Vec<FileDiff>, Error>
   let repo = open_repo(&repo_path)?;
 
   let mut diff_opts = DiffOptions::new();
-  diff_opts.context_lines(3).max_size(MAX_DIFF_FILE_BYTES as i64);
+  diff_opts
+    .context_lines(3)
+    .max_size(MAX_DIFF_FILE_BYTES as i64);
 
   let diff = if staged {
-    let head_tree = repo
-      .head()
-      .ok()
-      .and_then(|h| h.peel_to_tree().ok());
+    let head_tree = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
     repo
       .diff_tree_to_index(head_tree.as_ref(), None, Some(&mut diff_opts))
       .map_err(|e| Error::from_reason(format!("Failed to compute staged diff: {e}")))?
   } else {
-    diff_opts.include_untracked(true).recurse_untracked_dirs(true);
-    let head_tree = repo
-      .head()
-      .ok()
-      .and_then(|h| h.peel_to_tree().ok());
+    diff_opts
+      .include_untracked(true)
+      .recurse_untracked_dirs(true);
+    let head_tree = repo.head().ok().and_then(|h| h.peel_to_tree().ok());
     repo
       .diff_tree_to_workdir_with_index(head_tree.as_ref(), Some(&mut diff_opts))
       .map_err(|e| Error::from_reason(format!("Failed to compute unstaged diff: {e}")))?
@@ -140,14 +141,21 @@ mod tests {
     index.write().unwrap();
     let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
     let sig = git2::Signature::now("Test", "test@local").unwrap();
-    repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
+    repo
+      .commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[])
+      .unwrap();
     tmp
   }
 
   #[test]
   fn each_file_keeps_its_own_hunks_and_huge_files_are_marked() {
     let big = "line\n".repeat(300_000);
-    let tmp = repo_with(&[("a.txt", "one\ntwo\n"), ("b.txt", "x\n"), ("gone.txt", "bye\n"), ("big.txt", "small\n")]);
+    let tmp = repo_with(&[
+      ("a.txt", "one\ntwo\n"),
+      ("b.txt", "x\n"),
+      ("gone.txt", "bye\n"),
+      ("big.txt", "small\n"),
+    ]);
     fs::write(tmp.path().join("a.txt"), "one\nTWO\n").unwrap();
     fs::write(tmp.path().join("b.txt"), "x\ny\n").unwrap();
     fs::remove_file(tmp.path().join("gone.txt")).unwrap();
@@ -157,16 +165,30 @@ mod tests {
     let diffs = get_diff(tmp.path().to_string_lossy().into_owned(), false).unwrap();
     let by = |p: &str| diffs.iter().find(|d| d.path == p).unwrap();
     let lines = |p: &str| -> Vec<(String, String)> {
-      by(p).hunks.iter().flat_map(|h| &h.lines).map(|l| (l.line_type.clone(), l.content.clone())).collect()
+      by(p)
+        .hunks
+        .iter()
+        .flat_map(|h| &h.lines)
+        .map(|l| (l.line_type.clone(), l.content.clone()))
+        .collect()
     };
 
     assert_eq!(diffs.len(), 5);
     assert!(lines("a.txt").contains(&("deletion".into(), "two".into())));
     assert!(lines("a.txt").contains(&("addition".into(), "TWO".into())));
-    assert_eq!(lines("b.txt").last(), Some(&("addition".into(), "y".into())));
-    assert_eq!((by("gone.txt").status.as_str(), lines("gone.txt")), ("deleted", vec![("deletion".into(), "bye".into())]));
+    assert_eq!(
+      lines("b.txt").last(),
+      Some(&("addition".into(), "y".into()))
+    );
+    assert_eq!(
+      (by("gone.txt").status.as_str(), lines("gone.txt")),
+      ("deleted", vec![("deletion".into(), "bye".into())])
+    );
     assert_eq!(by("new.txt").status, "added");
     assert!(by("big.txt").too_large && by("big.txt").hunks.is_empty());
-    assert!(diffs.iter().filter(|d| d.path != "big.txt").all(|d| !d.too_large && !d.binary));
+    assert!(diffs
+      .iter()
+      .filter(|d| d.path != "big.txt")
+      .all(|d| !d.too_large && !d.binary));
   }
 }

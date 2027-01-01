@@ -53,16 +53,13 @@ export function ParallelSpawnModal({ projectId, onClose }: ParallelSpawnModalPro
     setSpawning(true);
     try {
       const cliTypes = [...selectedCliTypes];
-      // biome-ignore lint/suspicious/noExplicitAny: tRPC proxy returns dynamic shape
-      const result = await trpcMutate<any>("agents.spawnParallel", {
+      const { agentIds } = await trpcMutate<{ agentIds: string[] }>("agents.spawnParallel", {
         projectId,
         taskDescription: task.trim(),
         cliTypes,
         useWorktree: true,
         branchPrefix: branchPrefix.trim() || undefined,
       });
-
-      const { agentIds } = result as { agentIds: string[] };
 
       // Open the comparator so the user can watch all variants side-by-side.
       switchSection("parallel-runs");

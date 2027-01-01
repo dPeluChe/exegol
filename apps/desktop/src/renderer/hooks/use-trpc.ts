@@ -11,6 +11,7 @@ import type {
   Settings,
 } from "@exegol/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { reportRendererError } from "../lib/report-error";
 import { trpcInvoke, trpcMutate } from "../lib/trpc-client";
 import { useNotificationPrefsStore } from "../stores/notification-prefs";
 import { useShortcutStore } from "../stores/shortcuts";
@@ -36,7 +37,11 @@ export * from "./use-trpc-tokens";
 export function useProjects() {
   return useQuery({
     queryKey: ["projects"],
-    queryFn: () => trpcInvoke<Project[]>("projects.list"),
+    queryFn: () =>
+      trpcInvoke<Project[]>("projects.list").catch((err) => {
+        reportRendererError("projects.list", err);
+        throw err;
+      }),
   });
 }
 

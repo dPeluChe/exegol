@@ -16,7 +16,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { execCli, findAllOnPath, findOnPath, hookShell } from "../agents/shell-path";
 import { execFileAsync } from "../lib/exec-file";
 import { checkGitSync } from "../pipeline/pipeline-helpers";
-import { readProcessTable } from "./process-table";
+import { readCommandLines, readProcessSummaries, readProcessTable } from "./process-table";
 
 // No mocks on purpose: each case calls what the system really has, on its own CI runner
 const WINDOWS = process.platform === "win32";
@@ -38,6 +38,17 @@ describe("processes", () => {
   it("reads this process and its parent from the system's table", { timeout: 30_000 }, async () => {
     const rows = await readProcessTable();
     expect(rows.find((r) => r.pid === process.pid)?.ppid).toBe(process.ppid);
+  });
+
+  it("reads one process's command line", { timeout: 30_000 }, async () => {
+    expect((await readCommandLines([process.pid])).get(process.pid)).toMatch(/node/i);
+  });
+
+  it.skipIf(WINDOWS)("reads owners, parents and ages", { timeout: 30_000 }, async () => {
+    const self = (await readProcessSummaries()).find((p) => p.pid === process.pid);
+    expect(self).toMatchObject({ uid: process.getuid?.(), ppid: process.ppid });
+    expect(self?.ageSec).toBeGreaterThanOrEqual(0);
+    expect(self?.comm).not.toBe("");
   });
 
   it.runIf(WINDOWS)("runs a repo hook in PowerShell, with its environment", async () => {

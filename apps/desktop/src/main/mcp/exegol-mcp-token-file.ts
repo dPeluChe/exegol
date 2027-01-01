@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -75,7 +76,7 @@ export function writeTokenFile(cwd: string, token: string, dir = MCP_TOKENS_DIR)
   try {
     renameSyncWithRetry(tmp, path);
   } catch (err) {
-    unlinkSync(tmp);
+    rmSync(tmp, { force: true });
     throw err;
   }
   return path;

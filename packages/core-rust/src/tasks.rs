@@ -80,7 +80,9 @@ mod tests {
     index.write().unwrap();
     let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
     let sig = git2::Signature::now("Test", "test@local").unwrap();
-    repo.commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[]).unwrap();
+    repo
+      .commit(Some("HEAD"), &sig, &sig, "initial", &tree, &[])
+      .unwrap();
     tmp
   }
 
@@ -88,21 +90,53 @@ mod tests {
   fn async_tasks_compute_dirty_state_diffs_and_searches() {
     let tmp = committed_repo();
     let path = tmp.path().to_string_lossy().into_owned();
-    let dirty = || WorktreeHasChangesTask { worktree_path: path.clone() }.compute().unwrap();
+    let dirty = || {
+      WorktreeHasChangesTask {
+        worktree_path: path.clone(),
+      }
+      .compute()
+      .unwrap()
+    };
     assert!(!dirty());
 
     fs::write(tmp.path().join("a.txt"), "two\n").unwrap();
     assert!(dirty());
-    assert!(GetWorktreeDiffTask { worktree_path: path.clone() }.compute().unwrap().contains("+two"));
+    assert!(GetWorktreeDiffTask {
+      worktree_path: path.clone()
+    }
+    .compute()
+    .unwrap()
+    .contains("+two"));
     let staged = false;
-    assert_eq!(GetDiffTask { repo_path: path.clone(), staged }.compute().unwrap().len(), 1);
+    assert_eq!(
+      GetDiffTask {
+        repo_path: path.clone(),
+        staged
+      }
+      .compute()
+      .unwrap()
+      .len(),
+      1
+    );
 
     let opts = GrepOptions::default();
-    let hits = FsGrepTask { pattern: "two".into(), root: path.clone(), opts }.compute().unwrap();
+    let hits = FsGrepTask {
+      pattern: "two".into(),
+      root: path.clone(),
+      opts,
+    }
+    .compute()
+    .unwrap();
     assert_eq!(hits.len(), 1);
 
     let limits = SearchLimits::default();
-    let names = FsSearchTask { query: "a.txt".into(), root: path, limits }.compute().unwrap();
+    let names = FsSearchTask {
+      query: "a.txt".into(),
+      root: path,
+      limits,
+    }
+    .compute()
+    .unwrap();
     assert!(names.iter().any(|r| r.relative_path == "a.txt"));
   }
 }

@@ -16,6 +16,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- PRs and issues are asked for less: every 2 minutes for the project on screen and every 10 for the others (was 2 for all). A click on a project's PR or issue count, or Refresh in the GitHub menu, updates it at once, and both say when it was last checked
 - Sessions with long output slow the app less: their text is saved to disk every 5 to 60 s, by its length, instead of always every 5 s, a fifth of the writing with 15 busy sessions. A session that ends, and every session when you quit, is still saved whole
 - Messages between agents cost the receiver less: up to 5,000 characters arrive whole in Claude Code (2,500 before, then a pointer to fetch), `agent_send` is ready without a tool search, and its description asks for concrete requests and reviews by diff
 - Idle sessions are suspended after 12 hours by default (was 7 days), set in hours in Settings > General (Off, 6 h, 12 h, 1 to 14 days); a value chosen before carries over
@@ -34,12 +35,23 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Undoing a past operation, or restoring a snapshot, while another git command holds the repository changes nothing, instead of adding a commit that the files on disk do not match
+- Pausing or cancelling a pipeline whose agent does not stop says so and keeps the run as running, instead of showing it paused or cancelled with the agent still working; and the exit of an agent you stopped never starts the next step
+- Quitting asks first when Exegol cannot check for open agent sessions, instead of quitting as if there were none
+- Settings are never replaced by the defaults after a failed read: if the database does not answer, the change is refused, and settings that cannot be read keep a copy before anything is written
+- Exegol's entries in `~/.codex/config.toml` and the MCP files of each CLI are written whole or not at all: a crash or a full disk in the middle leaves the file as it was
+- The Command Palette says when the projects could not be loaded, instead of finding none
+- The file tree says 2 KB where it said 1.5K, and a pipeline step over an hour says 1h 5m instead of 65m 0s
+- A failed read of the running processes no longer leaves their command lines in the log
+- A Dashboard card that sizes its session uses its whole width after A- or A+: at some sizes the text wrapped one column early until the next change
 - History, the parallel run comparator and Scoring show the tokens and cost of each session: they always said 0. A resumed session shows in each run only what that run spent, a model with no known price says unpriced instead of $0.00, and tokens count the cache, as the Usage page does
 - The log no longer reports `[Stall]` lines while the machine sleeps
 - Resuming a session whose conversation Claude Code already deleted (after 30 days unused, by default) starts an empty one in the same pane and says why, instead of failing every time. Doctor shows how long yours are kept
 - Tasks board: archiving never overwrites a `docs/tasks_completed.md` it could not read whole, Create TODO.md opens an existing `docs/TODO.md` instead of replacing it with the template, and both show an error instead of failing silently
 - An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
 - Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
+- Git actions in a pane check that their folder belongs to an open project, as file actions did
+- Installing a skill copies only the files of its repository
 - Reading a CLI's version runs its binary directly instead of through a shell, so an unusual folder name on PATH is never interpreted
 - The daily cleanup runs every day (it skipped some), and removes the config files Exegol writes for each session once it ended over a day ago: they were kept forever, and the MCP one holds the session's token
 - Resuming a session shows its name in Exegol and in its CLI everywhere: the launcher's chips, Continue last (all CLIs), "Resume a session by name" and Recent sessions. Claude's own titles were missed in most sessions and the first message shown instead
