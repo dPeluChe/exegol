@@ -81,8 +81,30 @@ export function scanForImportCandidates(): ImportCandidate[] {
 
 // ─── Import ─────────────────────────────────────────────────────────────────
 
+export interface ImportSelection {
+  agent: string;
+  sourcePath: string;
+  name: string;
+}
+
+/** Those the scan does not list now, by agent, folder and name: they are never copied. A skill kept
+ *  elsewhere and linked from an agent's folder is listed, so its real path is not what is compared */
+export function unlistedSelections(
+  selections: ImportSelection[],
+  candidates: ImportCandidate[] = scanForImportCandidates(),
+): ImportSelection[] {
+  return selections.filter(
+    (s) =>
+      !candidates.some(
+        (c) =>
+          c.agent === s.agent &&
+          c.skills.some((skill) => skill.name === s.name && skill.sourcePath === s.sourcePath),
+      ),
+  );
+}
+
 export function importSkills(
-  selections: Array<{ agent: string; sourcePath: string; name: string }>,
+  selections: ImportSelection[],
   opts?: { force?: boolean },
 ): SkillInstallResult {
   const result: SkillInstallResult = { installed: [], skipped: [], errors: [] };
