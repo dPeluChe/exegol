@@ -1,5 +1,5 @@
 // Pure parts of the sidecar health watch: stall detection, ping backoff, log rate limits.
-import type { ProcessMetrics } from "../system/process-metrics";
+import type { ProcessMetrics } from "../system/process-table";
 
 /** Calls pending with no answer this long start the pings */
 export const STALL_AFTER_MS = 3_000;
