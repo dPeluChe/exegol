@@ -28,6 +28,20 @@ export async function writeFileAtomic(path: string, content: string): Promise<vo
   }
 }
 
+/** `writeFileAtomic` for a caller that must not yield between its read and its write. A link at `path`
+ *  is replaced, never followed */
+export function writeFileAtomicSync(path: string, content: string, mode = 0o644): void {
+  const tmp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    writeFileSync(tmp, content, { encoding: "utf-8", mode: 0o600, flag: "wx" });
+    chmodSync(tmp, mode);
+    renameSyncWithRetry(tmp, path);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
 const STALE_TEMP_MS = 24 * 3_600_000;
 
 /** What a write that died left beside the file: a copy of it, keys included. Nothing else cleans
@@ -68,13 +82,5 @@ export function writeConfigAtomicSync(path: string, content: string): void {
   const target = linkTarget(path);
   removeStaleTemps(target);
   if (current) accessSync(target, constants.W_OK);
-  const tmp = `${target}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    writeFileSync(tmp, content, { encoding: "utf-8", mode: 0o600, flag: "wx" });
-    if (current) chmodSync(tmp, current.mode & 0o777);
-    renameSyncWithRetry(tmp, target);
-  } catch (err) {
-    rmSync(tmp, { force: true });
-    throw err;
-  }
+  writeFileAtomicSync(target, content, current ? current.mode & 0o777 : 0o600);
 }

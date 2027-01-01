@@ -6,6 +6,7 @@ import type {
 } from "@exegol/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { trpcInvoke, trpcMutate } from "../lib/trpc-client";
+import { toastError } from "../stores/toasts";
 
 export function useSkills(projectId: string | null, projectPath: string | null) {
   return useQuery({
@@ -74,6 +75,7 @@ export function useImportSkills() {
       skills: Array<{ agent: string; sourcePath: string; name: string }>;
       force?: boolean;
     }) => trpcMutate<SkillInstallResult>("skillInstaller.importSelected", data),
+    onError: toastError("Could not import the skills"),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["skills"] });
       queryClient.invalidateQueries({ queryKey: ["skillInstaller"] });

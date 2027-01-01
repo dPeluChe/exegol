@@ -2,7 +2,7 @@ import type { SkillInstallResult, SkillLockFile, SkillRegistryEntry } from "@exe
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { getRegistryEntries } from "../../skills/curated-registry";
-import { importSkills, scanForImportCandidates } from "../../skills/importer";
+import { importSkills, scanForImportCandidates, unlistedSelections } from "../../skills/importer";
 import { installFromGitHub, readLockFile, uninstallSkill } from "../../skills/installer";
 import { getCanonicalSkillsDir, getProjectSkillsDir } from "../../skills/paths";
 import { publicProcedure, router } from "../trpc";
@@ -46,7 +46,8 @@ export const skillInstallerRouter = router({
         projectPath: z.string().optional(),
       }),
     )
-    .query(({ input }): SkillLockFile => {
+    .query(async ({ ctx, input }): Promise<SkillLockFile> => {
+      await assertProjectScope(input, ctx);
       const dir =
         input.scope === "project" && input.projectPath
           ? getProjectSkillsDir(input.projectPath)
@@ -86,6 +87,13 @@ export const skillInstallerRouter = router({
       }),
     )
     .mutation(({ input }): SkillInstallResult => {
+      const unlisted = unlistedSelections(input.skills);
+      if (unlisted.length > 0) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Not among the skills found to import: ${unlisted.map((s) => s.name).join(", ")}`,
+        });
+      }
       return importSkills(input.skills, { force: input.force });
     }),
 });
