@@ -181,38 +181,42 @@ fn a_locked_branch_changes_nothing() {
   refused_while_locked(|repo| format!("{}.lock", repo.head().unwrap().name().unwrap()));
 }
 
-/// A folder that refuses changes makes the checkout fail half way
-#[cfg(unix)]
+/// An object that is gone makes the checkout fail half way: b.txt is written by then
 #[test]
 fn a_checkout_that_fails_half_way_keeps_uncommitted_edits() {
-  use std::os::unix::fs::PermissionsExt;
   let tmp = init_repo();
   let path = tmp.path().to_string_lossy().into_owned();
   let file = |name: &str| tmp.path().join(name);
-  fs::create_dir(file("m")).unwrap();
-  fs::write(file("m/x.txt"), "old\n").unwrap();
-  fs::write(file("z.txt"), "old\n").unwrap();
+  let read = |name: &str| fs::read_to_string(file(name)).unwrap();
+  for name in ["b.txt", "m.txt", "z.txt"] {
+    fs::write(file(name), format!("old {name}\n")).unwrap();
+  }
   let target = commit_all(&path);
-  fs::write(file("m/x.txt"), "new\n").unwrap();
+  let lost = Oid::hash_file(git2::ObjectType::Blob, file("m.txt"))
+    .unwrap()
+    .to_string();
+  for name in ["b.txt", "m.txt"] {
+    fs::write(file(name), "new\n").unwrap();
+  }
   let before = commit_all(&path);
-  let lock = |mode| fs::set_permissions(file("m"), fs::Permissions::from_mode(mode)).unwrap();
+  let object = file(".git/objects").join(&lost[..2]).join(&lost[2..]);
+  fs::rename(object, file(".git/lost")).unwrap();
 
-  lock(0o555);
-  let clean = revert_to_snapshot(path.clone(), target.clone(), None);
+  assert!(revert_to_snapshot(path.clone(), target.clone(), None).is_err());
+  assert_eq!(read("b.txt"), "new\n");
+  assert_eq!(read("m.txt"), "new\n");
+
   fs::write(file("z.txt"), "my edit\n").unwrap();
-  fs::write(file("mine.txt"), "untracked\n").unwrap();
-  let restore = restore_oplog_snapshot(path.clone(), target);
-  lock(0o755);
-
-  assert!(clean.is_err());
-  let message = restore.unwrap_err().reason.to_string();
+  let message = restore_oplog_snapshot(path.clone(), target)
+    .unwrap_err()
+    .reason
+    .to_string();
   assert!(
     message.contains("The state before it is snapshot"),
     "{message}"
   );
   assert_eq!(get_repo_snapshot(path).unwrap().head_sha, before);
-  assert_eq!(fs::read_to_string(file("m/x.txt")).unwrap(), "new\n");
-  assert_eq!(fs::read_to_string(file("z.txt")).unwrap(), "my edit\n");
+  assert_eq!(read("z.txt"), "my edit\n");
 }
 
 #[test]
