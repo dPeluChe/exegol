@@ -49,7 +49,7 @@ function useProjectSearch(query: string, close: () => void) {
         },
       }));
   }, [projects, query, close]);
-  return { results, failed: isError && !projects };
+  return { results, failed: isError && !projects && query.length >= 2 };
 }
 
 // ─── Component ───────────────────────────────────────��──────────────────────
@@ -214,11 +214,14 @@ export function CommandPalette() {
 
           {/* Results */}
           <div ref={listRef} className="max-h-72 overflow-y-auto p-1">
+            {noProjects && !isBangCommand && (
+              <p className="px-3 py-2 text-[11px] text-text-muted">
+                The projects could not be loaded, so none are listed
+              </p>
+            )}
             {filtered.length === 0 && !isBangCommand && (
               <div className="px-3 py-6 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-                {noProjects
-                  ? "No commands found, and the projects could not be loaded"
-                  : "No results found"}
+                No results found
               </div>
             )}
 
