@@ -1,12 +1,17 @@
 import { userInfo } from "node:os";
+import { basename } from "node:path";
 import type { DevServer } from "@exegol/shared";
 import type Database from "libsql";
 import { listLiveSessionProcesses } from "../db/queries/agent-live";
-import { execFileAsync } from "../lib/exec-file";
 import { logger } from "../lib/logger";
-import { parseEtime } from "../lib/ps-etime";
 import { isProcessAlive } from "../terminal/pty-sidecar-discovery";
 import { getProcessCwds, isInside, listTcpListeners } from "./ports";
+import {
+  type ProcSummary,
+  readCommandLines,
+  readProcessSummaries,
+  readStartTime,
+} from "./process-table";
 
 /** Deepest project folder that holds `cwd` */
 export function matchProject<T extends { path: string }>(
@@ -34,29 +39,7 @@ export function findAncestorIn(
   return null;
 }
 
-interface ProcTable {
-  parentOf: Map<number, number>;
-  etimeOf: Map<number, string>;
-  /** Executable name: lsof cuts names at 9 chars ("ControlCe") */
-  nameOf: Map<number, string>;
-}
-
-async function readProcTable(): Promise<ProcTable> {
-  const table: ProcTable = { parentOf: new Map(), etimeOf: new Map(), nameOf: new Map() };
-  const { stdout } = await execFileAsync("ps", ["-A", "-o", "pid=,ppid=,etime=,comm="], {
-    timeout: 5000,
-  });
-  for (const line of stdout.split("\n")) {
-    // comm last: it may contain spaces
-    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
-    if (!m) continue;
-    const pid = Number(m[1]);
-    table.parentOf.set(pid, Number(m[2]));
-    table.etimeOf.set(pid, m[3] ?? "");
-    table.nameOf.set(pid, m[4]?.split("/").pop() ?? "");
-  }
-  return table;
-}
+const parentsIn = (procs: Iterable<ProcSummary>) => new Map([...procs].map((p) => [p.pid, p.ppid]));
 
 /**
  * Every TCP port the user's own processes listen on, with where each one came
@@ -79,20 +62,15 @@ export async function listDevServers(db: Database.Database): Promise<DevServer[]
   const pids = [...portsOf.keys()];
   const lsofName = new Map(listeners.map((l) => [l.pid, l.process]));
 
-  let procs: ProcTable = { parentOf: new Map(), etimeOf: new Map(), nameOf: new Map() };
-  const commandOf = new Map<number, string>();
+  let procs = new Map<number, ProcSummary>();
+  let commandOf = new Map<number, string>();
   try {
-    procs = await readProcTable();
-    const { stdout } = await execFileAsync("ps", ["-o", "pid=,command=", "-p", pids.join(",")], {
-      timeout: 5000,
-    });
-    for (const line of stdout.split("\n")) {
-      const m = line.trim().match(/^(\d+)\s+(.*)$/);
-      if (m?.[1] && m[2]) commandOf.set(Number(m[1]), m[2]);
-    }
+    procs = new Map((await readProcessSummaries()).map((p) => [p.pid, p]));
+    commandOf = await readCommandLines(pids);
   } catch (err) {
     logger.warn("[DevServers] ps failed:", err);
   }
+  const parentOf = parentsIn(procs.values());
 
   const projects = db.prepare("SELECT id, name, path FROM projects").all() as {
     id: string;
@@ -108,15 +86,16 @@ export async function listDevServers(db: Database.Database): Promise<DevServer[]
       const ports = [...(portsOf.get(pid) ?? [])].sort((a, b) => a - b);
       const cwd = cwds.get(pid) ?? null;
       const project = matchProject(cwd, projects);
-      const ancestor = findAncestorIn(pid, procs.parentOf, new Set(agentByPid.keys()));
+      const ancestor = findAncestorIn(pid, parentOf, new Set(agentByPid.keys()));
       const agent = ancestor ? agentByPid.get(ancestor) : undefined;
-      const etime = procs.etimeOf.get(pid);
+      const proc = procs.get(pid);
       return {
         pid,
         ports,
-        process: procs.nameOf.get(pid) || lsofName.get(pid) || "?",
+        // lsof cuts names at 9 chars ("ControlCe")
+        process: (proc && basename(proc.comm)) || lsofName.get(pid) || "?",
         command: commandOf.get(pid) ?? "",
-        uptimeSeconds: etime ? parseEtime(etime) : null,
+        uptimeSeconds: proc?.ageSec ?? null,
         cwd,
         project: project ? { id: project.id, name: project.name } : null,
         agent: agent
@@ -143,24 +122,13 @@ export async function listAgentPorts(db: Database.Database): Promise<Map<string,
   if (listeners.length === 0) return ports;
   const agentOf = new Map(listLiveSessionProcesses(db).map((a) => [a.pid, a.id]));
   const pids = new Set(agentOf.keys());
-  const { parentOf } = await readProcTable();
+  const parentOf = parentsIn(await readProcessSummaries());
   for (const { pid, port } of [...listeners].sort((a, b) => a.port - b.port)) {
     const ancestor = findAncestorIn(pid, parentOf, pids);
     const agentId = ancestor ? agentOf.get(ancestor) : undefined;
     if (agentId && !ports.has(agentId)) ports.set(agentId, port);
   }
   return ports;
-}
-
-async function startTime(pid: number): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync("ps", ["-o", "lstart=", "-p", String(pid)], {
-      timeout: 3000,
-    });
-    return stdout.trim() || null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -178,7 +146,7 @@ export async function killDevServer(
   const listening = (await listTcpListeners(uid, true)).some((l) => l.pid === pid);
   if (!listening) throw new Error(`Process ${pid} is not listening on a port`);
 
-  const { parentOf } = await readProcTable();
+  const parentOf = parentsIn(await readProcessSummaries());
   const ownChain = new Set<number>();
   for (let p: number | undefined = process.pid; p && p > 1; p = parentOf.get(p)) ownChain.add(p);
   if (ownChain.has(pid)) throw new Error("That process runs Exegol itself");
@@ -186,14 +154,14 @@ export async function killDevServer(
     throw new Error("That is an agent's own process: stop the agent instead");
   }
 
-  const started = await startTime(pid);
+  const started = await readStartTime(pid);
   process.kill(pid, "SIGTERM");
   for (let waited = 0; waited < 3000; waited += 100) {
     await new Promise((r) => setTimeout(r, 100));
     if (!isProcessAlive(pid)) return { stopped: true, forced: false };
   }
   // A reused pid is a different process: never SIGKILL that
-  if (started && (await startTime(pid)) !== started) return { stopped: true, forced: false };
+  if (started && (await readStartTime(pid)) !== started) return { stopped: true, forced: false };
   process.kill(pid, "SIGKILL");
   await new Promise((r) => setTimeout(r, 200));
   return { stopped: !isProcessAlive(pid), forced: true };

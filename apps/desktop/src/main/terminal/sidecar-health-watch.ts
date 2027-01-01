@@ -8,7 +8,7 @@ import { broadcast } from "../lib/event-bus";
 import { createLogLimiter, suppressedNote } from "../lib/log-limiter";
 import { logger } from "../lib/logger";
 import { withTimeout } from "../lib/timeout";
-import { readProcessMetrics } from "../system/process-metrics";
+import { readProcessMetrics } from "../system/process-table";
 import { sidecarOutlivedLogin } from "./login-session";
 import type { SidecarClient } from "./pty-sidecar-client";
 import { readPidFile } from "./pty-sidecar-discovery";
