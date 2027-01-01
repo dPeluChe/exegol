@@ -1,4 +1,4 @@
-import { linkFileKind } from "@exegol/shared";
+import { linkFileKind, type UrlClick } from "@exegol/shared";
 import type { IBufferRange } from "@xterm/xterm";
 import { editKeys, hasClickModifier, IS_MAC, PLATFORM } from "../../lib/keymap";
 
@@ -122,7 +122,7 @@ function overlaps(matches: LinkMatch[], index: number, length: number): boolean 
   return matches.some((m) => index < m.index + m.length && m.index < index + length);
 }
 
-export type LinkAction = "pane" | "browser" | "peek" | "system" | "ide" | "reveal";
+export type LinkAction = "pane" | "browser" | "ask" | "peek" | "system" | "ide" | "reveal";
 /** `reveal`: a folder or a file outside the project, Finder on every click */
 export type LinkKind = "url" | "file" | "reveal";
 /** `mod`: Cmd+click (Ctrl+click off macOS); `modShift`: Cmd+Shift+click */
@@ -136,11 +136,19 @@ export function linkClick(
   return e.shiftKey ? "modShift" : "mod";
 }
 
-/** Plain click keeps the user in Exegol; the modifier hands a URL to the browser, a file to the
- *  IDE (Shift: Finder) */
-export function linkAction(kind: LinkKind, click: LinkClick, path = ""): LinkAction {
+/** A plain click on a URL does what the setting says and the modifier goes to the other browser */
+export function urlAction(click: LinkClick, plain: UrlClick): "pane" | "browser" | "ask" {
+  if (click !== "plain") return plain === "browser" ? "pane" : "browser";
+  return plain === "exegol" ? "pane" : plain;
+}
+
+/** A plain click keeps the user in Exegol; the modifier hands the file to the IDE (Shift: Finder) */
+export function linkAction(
+  kind: Exclude<LinkKind, "url">,
+  click: LinkClick,
+  path = "",
+): LinkAction {
   if (kind === "reveal") return "reveal";
-  if (kind === "url") return click === "plain" ? "pane" : "browser";
   if (click === "mod") return "ide";
   if (click === "modShift") return "reveal";
   const fileKind = linkFileKind(path);
@@ -148,21 +156,31 @@ export function linkAction(kind: LinkKind, click: LinkClick, path = ""): LinkAct
 }
 
 const ACTION_LABEL: Record<LinkAction, (mac: boolean) => string> = {
-  pane: () => "open in the preview pane",
-  browser: () => "open in the system browser",
+  pane: () => "open in Exegol",
+  browser: () => "open in the default browser",
+  ask: () => "choose where to open it",
   peek: () => "open in a floating viewer",
   system: () => "open with the default app",
   ide: () => "open in the IDE",
   reveal: (mac) => (mac ? "reveal in Finder" : "show in the file manager"),
 };
 
-/** The hover tooltip: the target, then what each click does */
-export function linkHint(kind: LinkKind, target: string, label = target, mac = IS_MAC): string {
+/** The hover tooltip of a URL */
+export function urlHint(label: string, plain: UrlClick, mac = IS_MAC): string {
+  const say = (click: LinkClick) => ACTION_LABEL[urlAction(click, plain)](mac);
+  return `${label}\nClick: ${say("plain")} · ${editKeys("Cmd+click", mac)}: ${say("mod")} · Right-click: copy and more`;
+}
+
+/** The hover tooltip of a path: the target, then what each click does */
+export function linkHint(
+  kind: Exclude<LinkKind, "url">,
+  target: string,
+  label = target,
+  mac = IS_MAC,
+): string {
   const say = (click: LinkClick) => ACTION_LABEL[linkAction(kind, click, target)](mac);
   if (kind === "reveal") return `${label}\nClick: ${say("plain")}`;
-  const hint = `${label}\nClick: ${say("plain")} · ${editKeys("Cmd+click", mac)}: ${say("mod")}`;
-  if (kind === "url") return hint;
-  return `${hint} · ${editKeys("Cmd+Shift+click", mac)}: ${say("modShift")}`;
+  return `${label}\nClick: ${say("plain")} · ${editKeys("Cmd+click", mac)}: ${say("mod")} · ${editKeys("Cmd+Shift+click", mac)}: ${say("modShift")}`;
 }
 
 /** The 1-based buffer cell under a pointer, from the screen element's box */

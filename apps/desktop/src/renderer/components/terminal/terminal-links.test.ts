@@ -7,6 +7,8 @@ import {
   linkBrowserPane,
   linkClick,
   linkHint,
+  urlAction,
+  urlHint,
 } from "./terminal-links";
 
 describe("findFileMatches", () => {
@@ -108,9 +110,13 @@ describe("URL trimming", () => {
 });
 
 describe("linkAction", () => {
-  it("routes URLs: click to the pane, modifier to the system browser", () => {
-    expect(linkAction("url", "plain")).toBe("pane");
-    expect(linkAction("url", "mod")).toBe("browser");
+  it("routes a URL as the setting says, and the modifier to the other browser", () => {
+    expect([urlAction("plain", "exegol"), urlAction("mod", "exegol")]).toEqual(["pane", "browser"]);
+    expect([urlAction("plain", "browser"), urlAction("mod", "browser")]).toEqual([
+      "browser",
+      "pane",
+    ]);
+    expect([urlAction("plain", "ask"), urlAction("mod", "ask")]).toEqual(["ask", "browser"]);
   });
 
   it("routes files: click by kind, Cmd to the IDE, Cmd+Shift reveals", () => {
@@ -132,8 +138,11 @@ describe("linkAction", () => {
 
 describe("linkHint", () => {
   it("names the target and the modifiers per platform", () => {
-    expect(linkHint("url", "https://a.com", "https://a.com", true)).toBe(
-      "https://a.com\nClick: open in the preview pane · Cmd+click: open in the system browser",
+    expect(urlHint("https://a.com", "exegol", true)).toBe(
+      "https://a.com\nClick: open in Exegol · Cmd+click: open in the default browser · Right-click: copy and more",
+    );
+    expect(urlHint("https://a.com", "ask", false)).toBe(
+      "https://a.com\nClick: choose where to open it · Ctrl+click: open in the default browser · Right-click: copy and more",
     );
     expect(linkHint("file", "a/b.ts", "a/b.ts:4", false)).toBe(
       "a/b.ts:4\nClick: open in a floating viewer · Ctrl+click: open in the IDE · Ctrl+Shift+click: show in the file manager",

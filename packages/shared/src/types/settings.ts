@@ -57,6 +57,10 @@ export type SessionMemoryAlertGb = (typeof SESSION_MEMORY_ALERT_GB)[number];
 export const SESSION_CPU_ALERT_PERCENT = [0, 25, 50, 75] as const;
 export type SessionCpuAlertPercent = (typeof SESSION_CPU_ALERT_PERCENT)[number];
 
+/** What a click on a URL in a terminal does: Exegol's browser, the system's, or the link menu */
+export const URL_CLICKS = ["exegol", "browser", "ask"] as const;
+export type UrlClick = (typeof URL_CLICKS)[number];
+
 export const STUCK_TURN_MIN = 5;
 export const STUCK_TURN_MAX = 7 * 24 * 60;
 
@@ -72,6 +76,7 @@ export type Settings = {
   sendToRunTerminal: boolean;
   /** Send to an agent also presses Enter (submits it), never over a question on screen */
   sendToSubmitAgent: boolean;
+  terminalUrlClick: UrlClick;
   notificationsEnabled: boolean;
   toastsEnabled: boolean;
   /** Commit and push a worktree's pending work to its branch when its agent ends or before a sweep */
@@ -124,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
   terminalFontFamily: DEFAULT_TERMINAL_FONT,
   sendToRunTerminal: false,
   sendToSubmitAgent: false,
+  terminalUrlClick: "exegol",
   notificationsEnabled: true,
   toastsEnabled: true,
   saveWorktreeWork: true,

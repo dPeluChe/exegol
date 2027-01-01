@@ -235,7 +235,7 @@ export function buildPtyInvocation(
       }
     }
 
-    const apiKeyEnv = buildApiKeyEnv(db);
+    const apiKeyEnv = buildApiKeyEnv(db, agent.cliType);
 
     // beforeAgent runs first but never gates the CLI: `hook && cli` let a failed
     // `npm install` stop the agent with nothing on screen, and `exec hook && cli`

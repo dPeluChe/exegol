@@ -1,6 +1,3 @@
-import { writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { app, clipboard, dialog, ipcMain, webContents } from "electron";
 import { getAgentManager } from "../agents/manager";
 import { isHostedWebview } from "../browser/pane-registry";
@@ -19,6 +16,7 @@ import {
   parseMountStats,
   visibleLogLimit,
 } from "../terminal/mount-log";
+import { savePastedImage } from "../terminal/pasted-images";
 import { getPtyHost } from "../terminal/pty-host";
 import {
   forgetViewer,
@@ -164,11 +162,7 @@ export function registerIpcHandlers(): void {
   // Save clipboard image as temp file for terminal paste
   ipcMain.handle("terminal:save-clipboard-image", async () => {
     const img = clipboard.readImage();
-    if (img.isEmpty()) return null;
-    const name = `exegol-paste-${Date.now()}.png`;
-    const filePath = join(tmpdir(), name);
-    await writeFile(filePath, img.toPNG());
-    return filePath;
+    return img.isEmpty() ? null : savePastedImage(img.toPNG());
   });
 
   // App version

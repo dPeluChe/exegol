@@ -55,7 +55,10 @@ Keys are written for macOS; on Linux and Windows `Cmd` is `Ctrl+Shift` (see
   workspace, images as pictures, PDFs in their app. Esc or Cmd+W closes that window, never the
   session. Only files inside the session's project or its worktrees are links. Cmd+click (Ctrl+click on
   Linux and Windows) opens a URL in the system browser and a file in the IDE at its line;
-  Cmd+Shift+click shows the file in Finder. Hovering shows the target and the clicks.
+  Cmd+Shift+click shows the file in Finder. Hovering shows the target and the clicks. Settings >
+  Terminal > Links picks what a click on a URL does: Exegol's browser (the default), the default
+  browser, or ask each time; Cmd+click goes to the other one. Right-click on a URL, in a terminal or a
+  chat, to pick: Open in Exegol Browser, Open in Default Browser or Copy URL.
 - **Open in IDE**: Settings > General picks the default IDE among the ones installed (VS Code,
   VS Code Insiders, Cursor, Devin Desktop (formerly Windsurf), Zed, Antigravity IDE, Sublime Text,
   Nova, IntelliJ IDEA, WebStorm, PyCharm, GoLand, RustRover, Neovim, Vim, or a custom command);
@@ -357,7 +360,8 @@ or All sessions.
   space, open folder, clear screenshots, clear old logs), Speech models (download, set as default,
   delete), Browser (per-project size, clear cache), Worktrees (size, project, branch, dirty or
   clean; cleanup from the Dashboard) and Other (the largest uncounted files and folders, open each).
-- **API keys** are encrypted with the system keychain.
+- **API keys** are encrypted with the system keychain, and a session gets only those its CLI can use
+  (Settings > API Keys says which).
 - **Updates**: the title-bar button checks GitHub releases, installs the new version and shows
   what's new.
 - **Welcome tour** after the first-run setup; reopen it from the command palette.

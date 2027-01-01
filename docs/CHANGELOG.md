@@ -21,10 +21,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Messages between agents cost the receiver less: up to 5,000 characters arrive whole in Claude Code (2,500 before, then a pointer to fetch), `agent_send` is ready without a tool search, and its description asks for concrete requests and reviews by diff
 - Idle sessions are suspended after 12 hours by default (was 7 days), set in hours in Settings > General (Off, 6 h, 12 h, 1 to 14 days); a value chosen before carries over
 - The window opens reading a third less code: the Markdown formatter of chats, inbox and notes loads a moment later
+- A session gets only the API keys its CLI can use, not every key saved: Claude Code the Anthropic one, Codex the OpenAI one, Gemini and Antigravity the Google one; Aider, Goose, OpenCode, Kilo Code, Crush, Droid and CLIs you added still get all, and the CLIs that use their own account get none
 
 ### Added
 
 - Simulator pane (macOS with Xcode): see and drive an iOS Simulator inside Exegol. Pick a device, boot it, and the pane shows its screen live; click to tap, drag to swipe, and type while the pane has the focus. The toolbar has Home, copy or save a screenshot, Open in Simulator.app, and boot or shut down. Open it from the launcher's Simulator button (key S), right-click a pane > Split with Simulator, or the Command Palette; the pane reopens on the same device after a restart. It needs AXe, a free open-source tool: install it with `brew install cameroncooke/axe/axe` (the pane shows the command to copy when it is missing, and never installs it for you)
+- Right-click on a URL, in any terminal or chat, to pick where it goes: Open in Exegol Browser, Open in Default Browser or Copy URL
+- Settings > Terminal > Links: what a click on a URL in a terminal does. Exegol's browser as until now, the default browser, or ask each time with that same menu; Cmd+click goes to the other browser
 - The Projects view filters by live agents, waiting on you, suspended sessions or group, and sorts by last active or name; it combines with the search, starts in the order the sidebar shows, and after a search or filter Enter opens the first project shown. Esc in its filter menu, or any menu like it, closes only the menu
 - The CLI updates notice has a checkbox per CLI (all on): Update and restart updates and restarts only the checked ones, and a CLI left unchecked stays unchecked until it has a newer version
 - Images in a file preview zoom and pan: trackpad pinch, Ctrl or Cmd + wheel, double click, corner buttons or + - 0; drag or scroll to move around
@@ -35,6 +38,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A long URL that wraps in a terminal opens whole: only its first row was the link
+- A right-click, or Ctrl+click on macOS, on a terminal link no longer opens it
+- Esc that closes a menu no longer reaches the terminal behind it, where it interrupted the agent's turn
 - Undoing a past operation, or restoring a snapshot, while another git command holds the repository changes nothing, instead of adding a commit that the files on disk do not match
 - Pausing or cancelling a pipeline whose agent does not stop says so and keeps the run as running, instead of showing it paused or cancelled with the agent still working; and the exit of an agent you stopped never starts the next step
 - Quitting asks first when Exegol cannot check for open agent sessions, instead of quitting as if there were none
@@ -50,8 +56,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Tasks board: archiving never overwrites a `docs/tasks_completed.md` it could not read whole, Create TODO.md opens an existing `docs/TODO.md` instead of replacing it with the template, and both show an error instead of failing silently
 - An agent's browser screenshot of a pane that draws no frame (hidden tab, background project) now answers within 25 s with a hint to use a snapshot or show the pane, and retries once on a transient capture error, instead of timing out at 30 s
 - Company chat: pasting an image that cannot be saved shows an error instead of doing nothing
+- An image pasted into a terminal is saved where only you can read it, and removed after a week: those files were never cleaned
 - Git actions in a pane check that their folder belongs to an open project, as file actions did
-- Installing a skill copies only the files of its repository
+- An agent's call to Exegol always counts as the session its token names. When a CLI passes the token of another session in the same folder, the call is refused and says what to do, instead of guessing who is calling
+- Installing a skill copies only the files of its repository, and one with links inside, more than 1,000 files or more than 25 MB is refused with the reason
+- Importing skills from your other CLIs copies only those the import list shows
 - Reading a CLI's version runs its binary directly instead of through a shell, so an unusual folder name on PATH is never interpreted
 - The daily cleanup runs every day (it skipped some), and removes the config files Exegol writes for each session once it ended over a day ago: they were kept forever, and the MCP one holds the session's token
 - Resuming a session shows its name in Exegol and in its CLI everywhere: the launcher's chips, Continue last (all CLIs), "Resume a session by name" and Recent sessions. Claude's own titles were missed in most sessions and the first message shown instead

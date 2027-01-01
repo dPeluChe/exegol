@@ -1,3 +1,4 @@
+import { API_KEY_PROVIDERS } from "@exegol/shared";
 import { Button, Input } from "@exegol/ui";
 import { AlertTriangle, KeyRound, ShieldCheck, Trash2, X } from "lucide-react";
 import { useState } from "react";
@@ -9,9 +10,7 @@ import {
 } from "../../hooks/use-trpc";
 
 const PROVIDERS = [
-  { id: "anthropic", label: "Anthropic", envVar: "ANTHROPIC_API_KEY" },
-  { id: "openai", label: "OpenAI", envVar: "OPENAI_API_KEY" },
-  { id: "google", label: "Google", envVar: "GOOGLE_API_KEY" },
+  ...API_KEY_PROVIDERS,
   { id: "github", label: "GitHub", envVar: "GH_TOKEN (Exegol's gh calls only)" },
 ];
 
@@ -153,9 +152,11 @@ export function ApiKeysSettings() {
   return (
     <div className="space-y-4 rounded-lg border border-border bg-bg-secondary p-4">
       <p className="text-xs text-text-muted">
-        Keys are encrypted using your OS keychain and injected as environment variables when
-        spawning agents. The GitHub token is the exception: only Exegol's own gh calls use it, in
-        place of gh's login.
+        Keys are encrypted using your OS keychain. A session gets only the key of its CLI's provider
+        as an environment variable (Claude Code: Anthropic, Codex: OpenAI, Gemini and Antigravity:
+        Google). Aider, Goose, OpenCode, Kilo Code, Crush, Droid and the CLIs you added get all of
+        them, since any model can be picked there. Terminals and the other CLIs get none. Only
+        Exegol's own gh calls use the GitHub token, in place of gh's login.
       </p>
 
       {encryptionAvailable === false && (
