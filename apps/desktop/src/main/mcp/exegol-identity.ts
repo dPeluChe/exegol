@@ -9,8 +9,8 @@ const PID_WALK_MAX_HOPS = 4;
 
 /**
  * Which session a shim belongs to, when sessions share a token: the shim descends from its CLI,
- * the PTY process. A disambiguator, never a credential: a minted token is still required and a pid
- * only counts inside that token's project.
+ * the PTY process. The caller sends the pid, so it only picks among the token's own sessions; one
+ * it names outside them is a refusal, never that identity.
  */
 function ancestorPids(conn: McpConnectionState | undefined, ppid: number | undefined): number[] {
   if (conn?.ancestors) return conn.ancestors;
@@ -49,33 +49,26 @@ export function ancestorChain(ppid: number, parent: (pid: number) => number | nu
 const toAccessMode = (raw: string | undefined): ExegolAccessMode =>
   raw === "write" || raw === "plan" ? raw : "read";
 
-function resolveByParentPid(
+/** The live sessions of those projects whose CLI is one of `ancestors` */
+function sessionsInTree(
   db: Database.Database,
   ancestors: number[],
   projectIds: string[],
-): { agentId: string; projectId: string; accessMode: ExegolAccessMode } | null {
-  if (ancestors.length === 0 || projectIds.length === 0) return null;
+): string[] {
+  if (ancestors.length === 0 || projectIds.length === 0) return [];
   const statuses = [...LIVE_STATUSES];
   try {
-    const row = db
+    const rows = db
       .prepare(
-        `SELECT id, project_id, access_mode FROM agents
+        `SELECT id FROM agents
          WHERE pid IN (${ancestors.map(() => "?").join(",")})
            AND project_id IN (${projectIds.map(() => "?").join(",")})
-           AND status IN (${statuses.map(() => "?").join(",")})
-         LIMIT 1`,
+           AND status IN (${statuses.map(() => "?").join(",")})`,
       )
-      .get(...ancestors, ...projectIds, ...statuses) as
-      | { id: string; project_id: string; access_mode?: string }
-      | undefined;
-    if (!row) return null;
-    return {
-      agentId: row.id,
-      projectId: row.project_id,
-      accessMode: toAccessMode(row.access_mode),
-    };
+      .all(...ancestors, ...projectIds, ...statuses) as { id: string }[];
+    return rows.map((r) => r.id);
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -102,7 +95,7 @@ type Resolution =
 function noteTokenUse(db: Database.Database, agentId: string, own: boolean): void {
   const how = own
     ? "its own token"
-    : "another session's token (shared config, identity from its process tree)";
+    : "another session's token (its CLI did not pass its own): refused";
   let cli = "?";
   try {
     const row = db.prepare("SELECT cli_type FROM agents WHERE id = ?").get(agentId) as
@@ -158,32 +151,32 @@ export function resolveContext(
   }
 
   // Before the single-binding shortcut: a sibling that overwrote a shared config makes `live`
-  // length 1 with the wrong session, and only the process tree gives the right answer.
-  const byPid = resolveByParentPid(db, ancestorPids(conn, ppid), [
+  // length 1 with the wrong session, and only the process tree shows it.
+  const inTree = sessionsInTree(db, ancestorPids(conn, ppid), [
     ...new Set(live.map((e) => e.projectId)),
   ]);
-  if (byPid) {
-    const ownBinding = live.some((e) => e.agentId === byPid.agentId);
-    if (conn) {
-      conn.pinnedAgentId = byPid.agentId;
-      // A sibling's token never keeps its pin: the mark, not the pin, says it was logged
-      if (conn.tokenUseLogged !== byPid.agentId) {
-        conn.tokenUseLogged = byPid.agentId;
-        noteTokenUse(db, byPid.agentId, ownBinding);
-      }
-    }
-    if (!ownBinding) {
-      // `ppid` comes from the caller: identity follows the tree, but access is capped at what its
-      // own token grants, or a plan-mode agent could name a write-mode pid and inherit write.
-      const tokenMayWrite = live.some((e) => e.accessMode === "write");
-      const capped: ExegolAccessMode =
-        byPid.accessMode === "write" && !tokenMayWrite ? "read" : byPid.accessMode;
-      logger.info(
-        `[ExegolMcp] Caller's process tree belongs to ${byPid.agentId}, not a binding of this token — trusting the tree for identity, capping access at ${capped} (shared config file)`,
-      );
-      return { ok: true, context: { ...byPid, accessMode: capped } };
-    }
-    return { ok: true, context: byPid };
+  const own = live.find((e) => inTree.includes(e.agentId));
+  const named = own?.agentId ?? inTree[0];
+  if (named && conn && conn.tokenUseLogged !== named) {
+    conn.tokenUseLogged = named;
+    noteTokenUse(db, named, own !== undefined);
+  }
+  if (own) {
+    if (conn) conn.pinnedAgentId = own.agentId;
+    return {
+      ok: true,
+      context: { agentId: own.agentId, projectId: own.projectId, accessMode: own.accessMode },
+    };
+  }
+  if (named) {
+    return {
+      ok: false,
+      code: -32003,
+      message:
+        "This session called with the token of another one: its CLI did not pass its own and read " +
+        "the folder's shared MCP config. Ask the user to give it its own worktree, or use a CLI " +
+        "that supports per-session MCP config.",
+    };
   }
 
   const only = live[0];

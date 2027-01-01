@@ -38,19 +38,28 @@ describe("resolveContext token use", () => {
     expect(lone.ok && lone.context.agentId).toBe("own-c");
     const own = resolveContext(db, tokenA, undefined, conn([101]));
     expect(own.ok && own.context.agentId).toBe("own-a");
-    // The shared config held a's token, but b's process tree made the call
+    // a's token from b's process tree: neither of them, on every call, and said once
     const siblingConn = conn([202]);
-    const sibling = resolveContext(db, tokenA, undefined, siblingConn);
-    expect(sibling.ok && sibling.context.agentId).toBe("own-b");
-    // Its pin does not hold (b is no binding of a's token): the next call resolves again, unlogged
-    resolveContext(db, tokenA, undefined, siblingConn);
+    for (let call = 0; call < 2; call++) {
+      expect(resolveContext(db, tokenA, undefined, siblingConn)).toMatchObject({
+        ok: false,
+        code: -32003,
+      });
+    }
 
     const lines = info.mock.calls
       .map((c) => String(c[0]))
       .filter((l) => l.includes(" calls with "));
     expect(lines).toEqual([
       "[ExegolMcp] own-a (devin) calls with its own token",
-      "[ExegolMcp] own-b (agy) calls with another session's token (shared config, identity from its process tree)",
+      "[ExegolMcp] own-b (agy) calls with another session's token (its CLI did not pass its own): refused",
     ]);
+  });
+
+  it("keeps the token's session when the tree holds another one too", () => {
+    const db = setupDb();
+    const tokenB = registerAgentMcpToken("own-b", "p1");
+    const nested = resolveContext(db, tokenB, undefined, conn([101, 202]));
+    expect(nested.ok && nested.context.agentId).toBe("own-b");
   });
 });

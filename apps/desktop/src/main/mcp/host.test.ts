@@ -42,6 +42,20 @@ describe("McpHost over stdio", () => {
     await expect(host.callTool("s1", "echo", {})).rejects.toThrow("is error");
   });
 
+  it("keeps what a server writes to stderr out of the log", async () => {
+    const written = (["debug", "info", "warn", "error"] as const).map((level) =>
+      vi.spyOn(logger, level).mockImplementation(() => {}),
+    );
+    try {
+      const noisy = `process.stderr.write("token=sk-secret-value\\n");${SERVER}`;
+      await host.connect(config(noisy));
+      await host.callTool("s1", "echo", { text: "hi" });
+      expect(JSON.stringify(written.map((spy) => spy.mock.calls))).not.toContain("sk-secret");
+    } finally {
+      for (const spy of written) spy.mockRestore();
+    }
+  });
+
   it("counts the attempts to reconnect to a server that keeps dying", {
     timeout: 60_000,
   }, async () => {
