@@ -30,8 +30,7 @@ interface JsonRpcResponse {
 
 // ─── Stdio transport ─────────────────────────────────────────────────────────
 
-// Cap on the un-framed stdout accumulator. A server that streams data without
-// a parseable Content-Length frame would otherwise grow this without bound.
+// Cap on the stdout accumulator: a server that never ends a line would grow it without bound
 const MAX_STDIO_BUFFER_BYTES = 16 * 1024 * 1024;
 
 class StdioTransport {
@@ -56,20 +55,20 @@ class StdioTransport {
       env: { ...process.env },
     });
 
-    this.process.stdout?.on("data", (data: Buffer) => {
-      this.buffer += data.toString();
+    this.process.stdout?.setEncoding("utf-8");
+    this.process.stdout?.on("data", (data: string) => {
+      this.buffer += data;
       this.processBuffer();
       if (this.buffer.length > MAX_STDIO_BUFFER_BYTES) {
         logger.error(
-          `[MCP] stdout buffer exceeded ${MAX_STDIO_BUFFER_BYTES} bytes without a parseable frame — dropping buffer`,
+          `[MCP] stdout buffer exceeded ${MAX_STDIO_BUFFER_BYTES} bytes without a full message — dropping buffer`,
         );
         this.buffer = "";
       }
     });
 
-    this.process.stderr?.on("data", (data: Buffer) => {
-      logger.warn("[MCP] stderr:", data.toString().trim());
-    });
+    // Read so the pipe never fills; its text is the server's and the log is public
+    this.process.stderr?.resume();
 
     this.process.on("error", (err) => {
       logger.error("[MCP] Process error:", err);
@@ -113,32 +112,22 @@ class StdioTransport {
         },
       });
 
-      const msg = JSON.stringify(request);
-      this.process?.stdin?.write(`Content-Length: ${Buffer.byteLength(msg)}\r\n\r\n${msg}`);
+      this.process?.stdin?.write(`${JSON.stringify(request)}\n`);
     });
   }
 
+  async notify(method: string): Promise<void> {
+    this.process?.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", method })}\n`);
+  }
+
+  /** MCP over stdio: one JSON message per line */
   private processBuffer(): void {
-    while (true) {
-      const headerEnd = this.buffer.indexOf("\r\n\r\n");
-      if (headerEnd === -1) break;
-
-      const header = this.buffer.slice(0, headerEnd);
-      const lengthMatch = header.match(/Content-Length:\s*(\d+)/i);
-      if (!lengthMatch) {
-        this.buffer = this.buffer.slice(headerEnd + 4);
-        continue;
-      }
-
-      const contentLength = Number.parseInt(lengthMatch[1] ?? "0", 10);
-      const contentStart = headerEnd + 4;
-      if (this.buffer.length < contentStart + contentLength) break;
-
-      const content = this.buffer.slice(contentStart, contentStart + contentLength);
-      this.buffer = this.buffer.slice(contentStart + contentLength);
-
+    const lines = this.buffer.split("\n");
+    this.buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
       try {
-        const response = JSON.parse(content) as JsonRpcResponse;
+        const response = JSON.parse(line) as JsonRpcResponse;
         if (response.id !== undefined) {
           const pending = this.pendingRequests.get(response.id);
           if (pending) {
@@ -150,8 +139,8 @@ class StdioTransport {
             }
           }
         }
-      } catch (err) {
-        logger.warn("[MCP] Failed to parse response:", err);
+      } catch {
+        logger.warn(`[MCP] skipped a line that is not JSON (${line.length} characters)`);
       }
     }
   }
@@ -229,6 +218,20 @@ class HttpTransport {
     return json.result;
   }
 
+  async notify(method: string): Promise<void> {
+    await fetch(this.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        ...this.headers,
+        ...(this.sessionId ? { "Mcp-Session-Id": this.sessionId } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", method }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  }
+
   stop(): void {
     this.sessionId = null;
   }
@@ -298,6 +301,7 @@ export class McpHost {
         capabilities: {},
         clientInfo: { name: "exegol", version: "1.0.0" },
       });
+      await transport.notify("notifications/initialized");
 
       // Discover tools
       const toolsResult = (await transport.request("tools/list")) as {

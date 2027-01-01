@@ -1519,12 +1519,12 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
 - Dead surface inventory 2026-09-22: see T185.4
 - **MCP HOST** (moved here from the Wave 2 verification list on 2026-10-04): Exegol connecting to
   external servers (`mcp/host.ts`, `registry.ts`, the `mcp.*` connect/tools procedures), kept on
-  purpose (2026-09-29), not usable: it never had a UI and nothing connects it; stdio frames with
-  `Content-Length` (MCP stdio is newline JSON, the shim's old bug), no `notifications/initialized`
-  after `initialize`, protocol pinned to 2024-11-05, no tests. `spawn-context` pastes
-  `buildToolContext()` into agent prompts: empty today, but harmful if a server were connected
-  (agents cannot call tools outside their own MCP config). Rebuild on `@modelcontextprotocol/sdk`
-  when there is a real consumer (e.g. a pipeline step calling a tool without an agent).
+  purpose (2026-09-29), not usable: it never had a UI and nothing connects it, and its protocol is
+  pinned to 2024-11-05 (handshake, tools and calls over stdio work and are tested since 2027-01-01).
+  `spawn-context` pastes `buildToolContext()` into agent prompts: empty today, but harmful if a
+  server were connected (agents cannot call tools outside their own MCP config). Rebuild on
+  `@modelcontextprotocol/sdk` when there is a real consumer (e.g. a pipeline step calling a tool
+  without an agent).
 - **Orphaned tRPC procedures** (in `preload/capabilities.json`, no caller in `apps/desktop/src`, scan 2026-09-29):
   - Decided: `scheduler.*` (T185.1, no UI, kept until decided); `indexer.*` and `search.*` (T185.2, kept on purpose); `mcp.*` host procedures (MCP HOST note, kept on purpose); `queue.*` (T185.4); `budgets.list/delete` (budgets cannot be deleted from the UI, 2026-09-28 audit; the fix is in T213); `messages.conversation` (kept, read-only)
   - Undecided, wire or delete one by one: `projects.open`, `agents.getStatus/updateStatus/getParallelRun/cancelParallelRun/preflight` (cancel: T185.3), `tokenUsage.history/pipelineRunCost`, `apiKeys.test`, `diff.structuredDiff`, `scrollback.exists`, `oplog.listAgent`, `skills.getContent/getEnabledForSpawn`, `skillInstaller.lockFile`, `qaTests.get`, `fsSearch.fuzzyFind/grep`, `projectGroups.reorder`

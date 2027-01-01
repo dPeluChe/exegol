@@ -5,7 +5,8 @@ import { truncateDiffForPrompt } from "../../lib/diff-budget";
 import { logger } from "../../lib/logger";
 import { getApiKey } from "../../security/keystore";
 import { publicProcedure } from "../trpc";
-import { resolveProjectPath, runGitDiff } from "./diff-helpers";
+import { runGitDiff } from "./diff-helpers";
+import { gitFolder } from "./project-paths";
 
 export const aiProcedures = {
   /** Suggest a commit message by asking Claude Haiku to summarize the diff */
@@ -18,7 +19,7 @@ export const aiProcedures = {
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const cwd = input.pathOverride || resolveProjectPath(ctx.db, input.projectId);
+      const cwd = await gitFolder(ctx, input);
       const apiKey = getApiKey(ctx.db, "anthropic");
       // Grab the diff (prefer staged if anything is staged; else worktree)
       const diff = await runGitDiff(cwd, input.staged ? ["--cached"] : []);
