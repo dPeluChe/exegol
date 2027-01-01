@@ -70,6 +70,9 @@ class StdioTransport {
     // Read so the pipe never fills; its text is the server's and the log is public
     this.process.stderr?.resume();
 
+    // A server that closed its input: its exit, or the request's timeout, answers the caller
+    this.process.stdin?.on("error", () => {});
+
     this.process.on("error", (err) => {
       logger.error("[MCP] Process error:", err);
       this.rejectAll(err);
@@ -85,6 +88,9 @@ class StdioTransport {
   async request(method: string, params?: Record<string, unknown>): Promise<unknown> {
     if (!this.process?.stdin) {
       throw new Error("MCP transport not started");
+    }
+    if (this.process.exitCode !== null || this.process.signalCode !== null) {
+      throw new TransientError("MCP server is not running", "MCP_DISCONNECT");
     }
 
     const id = this.nextId++;
@@ -176,15 +182,7 @@ class HttpTransport {
     // HTTP transport doesn't need an explicit start — session is created on first request
   }
 
-  async request(method: string, params?: Record<string, unknown>): Promise<unknown> {
-    const id = this.nextId++;
-    const request: JsonRpcRequest = {
-      jsonrpc: "2.0",
-      id,
-      method,
-      params,
-    };
-
+  private async post(message: Omit<JsonRpcRequest, "id"> & { id?: number }): Promise<Response> {
     const reqHeaders: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -197,7 +195,7 @@ class HttpTransport {
     const response = await fetch(this.url, {
       method: "POST",
       headers: reqHeaders,
-      body: JSON.stringify(request),
+      body: JSON.stringify(message),
       // Match the stdio transport's 30s per-request timeout — a hung HTTP
       // server would otherwise block callTool forever.
       signal: AbortSignal.timeout(30_000),
@@ -210,7 +208,11 @@ class HttpTransport {
     if (!response.ok) {
       throw new Error(`MCP HTTP error: ${response.status} ${response.statusText}`);
     }
+    return response;
+  }
 
+  async request(method: string, params?: Record<string, unknown>): Promise<unknown> {
+    const response = await this.post({ jsonrpc: "2.0", id: this.nextId++, method, params });
     const json = (await response.json()) as JsonRpcResponse;
     if (json.error) {
       throw new Error(json.error.message);
@@ -219,17 +221,7 @@ class HttpTransport {
   }
 
   async notify(method: string): Promise<void> {
-    await fetch(this.url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        ...this.headers,
-        ...(this.sessionId ? { "Mcp-Session-Id": this.sessionId } : {}),
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", method }),
-      signal: AbortSignal.timeout(30_000),
-    });
+    await this.post({ jsonrpc: "2.0", method });
   }
 
   stop(): void {
@@ -262,8 +254,7 @@ export class McpHost {
    * Connect to an MCP server and discover its tools.
    */
   async connect(config: McpServerConfig): Promise<McpServerState> {
-    // Disconnect existing connection if any
-    this.disconnect(config.id);
+    this.drop(config.id);
 
     const state: McpServerState = {
       config,
@@ -369,13 +360,17 @@ export class McpHost {
    * Disconnect from an MCP server.
    */
   disconnect(serverId: string): void {
-    // Cancel any pending reconnect
+    this.reconnectAttempts.delete(serverId);
+    this.drop(serverId);
+  }
+
+  /** The connection, not the count of attempts: a reconnect passes here too */
+  private drop(serverId: string): void {
     const timer = this.reconnectTimers.get(serverId);
     if (timer) {
       clearTimeout(timer);
       this.reconnectTimers.delete(serverId);
     }
-    this.reconnectAttempts.delete(serverId);
 
     const entry = this.servers.get(serverId);
     if (entry) {

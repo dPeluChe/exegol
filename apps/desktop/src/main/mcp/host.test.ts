@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { logger } from "../lib/logger";
 import { McpHost } from "./host";
 
 /** A stdio MCP server: one JSON message per line, and no tools until `initialized` arrives */
@@ -39,5 +40,21 @@ describe("McpHost over stdio", () => {
     const state = await host.connect(config("process.exit(3)"));
     expect(state.status).toBe("error");
     await expect(host.callTool("s1", "echo", {})).rejects.toThrow("is error");
+  });
+
+  it("counts the attempts to reconnect to a server that keeps dying", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const info = vi.spyOn(logger, "info");
+    const attempts = () => info.mock.calls.filter(([m]) => String(m).includes("Reconnecting"));
+    try {
+      await host.connect(config("process.exit(3)"));
+      await vi.waitFor(() => expect(attempts()).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.waitFor(() => expect(attempts()).toHaveLength(2));
+      expect(attempts()[1]?.[0]).toContain("attempt 2/5");
+    } finally {
+      vi.useRealTimers();
+      info.mockRestore();
+    }
   });
 });

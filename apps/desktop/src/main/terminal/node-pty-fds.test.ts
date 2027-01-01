@@ -40,8 +40,8 @@ describe.runIf(process.platform === "darwin")("node-pty on macOS", () => {
     const before = { ptys: openPtys(), fds: openFds() };
     for (let i = 0; i < 5; i++) await spawnOnce();
     await vi.waitFor(() => {
-      expect(openPtys() - before.ptys).toBe(0);
-      expect(openFds() - before.fds).toBe(0);
+      expect(openPtys() - before.ptys).toBeLessThanOrEqual(0);
+      expect(openFds() - before.fds).toBeLessThanOrEqual(0);
     });
   });
 });

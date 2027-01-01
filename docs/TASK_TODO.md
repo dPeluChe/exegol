@@ -1520,7 +1520,8 @@ Not decided. Ideas kept from the review, each to be weighed for what it really g
 - **MCP HOST** (moved here from the Wave 2 verification list on 2026-10-04): Exegol connecting to
   external servers (`mcp/host.ts`, `registry.ts`, the `mcp.*` connect/tools procedures), kept on
   purpose (2026-09-29), not usable: it never had a UI and nothing connects it, and its protocol is
-  pinned to 2024-11-05 (handshake, tools and calls over stdio work and are tested since 2027-01-01).
+  pinned to 2024-11-05 (handshake, tools and calls over stdio work and are tested since 2027-01-01;
+  over HTTP it reads plain JSON answers only, not event streams).
   `spawn-context` pastes `buildToolContext()` into agent prompts: empty today, but harmful if a
   server were connected (agents cannot call tools outside their own MCP config). Rebuild on
   `@modelcontextprotocol/sdk` when there is a real consumer (e.g. a pipeline step calling a tool

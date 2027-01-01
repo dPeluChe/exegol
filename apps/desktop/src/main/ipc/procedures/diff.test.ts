@@ -100,7 +100,12 @@ describe("the Git pane's changes", () => {
       () => caller.push(there),
       () => caller.status(there),
       () => caller.projectDiff(there),
+      () => caller.stagedDiff(there),
+      () => caller.reviewSummary(there),
+      () => caller.branch(there),
       () => caller.gitState(there),
+      () => caller.suggestCommitMessage(there),
+      () => caller.createPullRequest(there),
       () => caller.mergePullRequest(there),
     ];
     for (const call of calls) await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });

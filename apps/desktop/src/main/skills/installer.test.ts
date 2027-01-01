@@ -76,6 +76,7 @@ describe("skill installer", () => {
       clone.into = (dir) => {
         write(join(dir, "good", "SKILL.md"), "# Good");
         symlinkSync(join(root, "private", "SKILL.md"), join(dir, "good", "notes.md"));
+        symlinkSync(join(dir, "gone"), join(dir, "a-dangling-link"));
         symlinkSync(join(root, "private"), join(dir, "linked"));
         symlinkSync(join(dir, "good"), join(dir, "alias"));
         symlinkSync(root, join(dir, "skills"));
