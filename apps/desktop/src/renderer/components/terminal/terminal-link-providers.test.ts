@@ -82,6 +82,7 @@ describe("right-click on a link", () => {
     const event = fire("contextmenu", 10, 0);
     expect(menu()).toMatchObject({ url: "https://example.com/web/", agentId: "a1", x: 105, y: 5 });
     expect(event.defaultPrevented).toBe(true);
+    expect(event.cancelBubble).toBe(true);
   });
 
   it("takes a wrapped URL whole, from either row", () => {
@@ -165,8 +166,10 @@ describe("a click on a URL with the setting on Ask", () => {
     queryClient.setQueryData(["settings"], { terminalUrlClick: "ask" });
     const { providers } = setup();
     providers[0]?.provideLinks(1, (links) => {
-      const event = { ...left, clientX: 9, clientY: 5, preventDefault() {}, stopPropagation() {} };
-      links?.[0]?.activate(event as MouseEvent, "");
+      const release = Object.assign(new Event("mouseup"), { ...left, clientX: 9, clientY: 5 });
+      links?.[0]?.activate(release as unknown as MouseEvent, "");
+      // xterm ends its drag selection on this event, further up
+      expect(release.cancelBubble).toBe(false);
     });
     expect(menu()).toMatchObject({ url: "https://example.com/web/", x: 9 });
     closeLinkMenu();

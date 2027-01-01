@@ -16,12 +16,13 @@ export const closeLinkMenu = () => useLinkMenuStore.setState({ menu: null });
 
 /** In place of the menu of the pane or card around the link */
 export function openLinkMenu(
-  event: Pick<MouseEvent, "clientX" | "clientY" | "preventDefault" | "stopPropagation">,
+  event: Pick<MouseEvent, "type" | "clientX" | "clientY" | "preventDefault" | "stopPropagation">,
   url: string,
   agentId: string | null,
 ): void {
   if (!isHttpUrl(url)) return;
   event.preventDefault();
-  event.stopPropagation();
+  // A click is xterm's too: without its mouse up it keeps selecting as the pointer moves
+  if (event.type === "contextmenu") event.stopPropagation();
   useLinkMenuStore.setState({ menu: { url, agentId, x: event.clientX, y: event.clientY } });
 }
