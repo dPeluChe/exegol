@@ -20,7 +20,7 @@ import type {
   SkillLockFile,
   SkillSource,
 } from "@exegol/shared";
-import { writeFileAtomic } from "../lib/atomic-write";
+import { writeFileAtomicSync } from "../lib/atomic-write";
 import { execFileAsync } from "../lib/exec-file";
 import { logger } from "../lib/logger";
 import { isPathInside } from "../security/path-guard";
@@ -127,7 +127,7 @@ export async function installFromGitHub(request: SkillInstallRequest): Promise<S
       result.installed.push(name);
     }
 
-    await writeLockFile(targetDir, lock);
+    writeLockFile(targetDir, lock);
     logger.info(
       `[SkillInstaller] Installed ${result.installed.length} skills from ${parsed.owner}/${parsed.repo}`,
     );
@@ -138,11 +138,11 @@ export async function installFromGitHub(request: SkillInstallRequest): Promise<S
   return result;
 }
 
-export async function uninstallSkill(
+export function uninstallSkill(
   skillName: string,
   scope: "global" | "project",
   projectPath?: string,
-): Promise<boolean> {
+): boolean {
   const targetDir =
     scope === "project" && projectPath ? getProjectSkillsDir(projectPath) : getCanonicalSkillsDir();
 
@@ -153,7 +153,7 @@ export async function uninstallSkill(
 
   const lock = readLockFile(targetDir);
   lock.skills = lock.skills.filter((e) => e.name !== skillName);
-  await writeLockFile(targetDir, lock);
+  writeLockFile(targetDir, lock);
 
   logger.info(`[SkillInstaller] Uninstalled skill: ${skillName}`);
   return true;
@@ -306,8 +306,8 @@ export function readLockFile(skillsDir: string): SkillLockFile {
   return { version: 1, skills: [] };
 }
 
-export function writeLockFile(skillsDir: string, lock: SkillLockFile): Promise<void> {
-  return writeFileAtomic(join(skillsDir, LOCK_FILE_NAME), JSON.stringify(lock, null, 2));
+export function writeLockFile(skillsDir: string, lock: SkillLockFile): void {
+  writeFileAtomicSync(join(skillsDir, LOCK_FILE_NAME), JSON.stringify(lock, null, 2));
 }
 
 function upsertLockEntry(lock: SkillLockFile, entry: SkillLockEntry): void {

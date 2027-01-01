@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import type {
   Skill,
   SkillCategory,
@@ -11,6 +11,7 @@ import { SKILL_CATEGORIES } from "@exegol/shared";
 import { commandOnPath } from "../agents/shell-path";
 import { parseFrontmatter } from "../lib/frontmatter";
 import { logger } from "../lib/logger";
+import { readLockFile } from "./installer";
 
 function parseCommaSeparated(value: string | undefined): string[] {
   if (!value) return [];
@@ -122,16 +123,9 @@ function readLockFileCached(skillsDir: string): SkillLockFile {
   const cached = lockCache.get(skillsDir);
   if (cached && Date.now() - cached.ts < LOCK_TTL) return cached.lock;
 
-  const empty: SkillLockFile = { version: 1, skills: [] };
-  try {
-    const lockPath = join(skillsDir, "skills-lock.json");
-    if (!existsSync(lockPath)) return empty;
-    const lock = JSON.parse(readFileSync(lockPath, "utf-8")) as SkillLockFile;
-    lockCache.set(skillsDir, { lock, ts: Date.now() });
-    return lock;
-  } catch {
-    return empty;
-  }
+  const lock = readLockFile(skillsDir);
+  lockCache.set(skillsDir, { lock, ts: Date.now() });
+  return lock;
 }
 
 function resolveSource(filePath: string): SkillSource | undefined {

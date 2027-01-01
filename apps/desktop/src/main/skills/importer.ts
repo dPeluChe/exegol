@@ -103,10 +103,10 @@ export function unlistedSelections(
   );
 }
 
-export async function importSkills(
+export function importSkills(
   selections: ImportSelection[],
   opts?: { force?: boolean },
-): Promise<SkillInstallResult> {
+): SkillInstallResult {
   const result: SkillInstallResult = { installed: [], skipped: [], errors: [] };
   const canonicalDir = getCanonicalSkillsDir();
   const lock = readLockFile(canonicalDir);
@@ -144,6 +144,6 @@ export async function importSkills(
     }
   }
 
-  await writeLockFile(canonicalDir, lock);
+  writeLockFile(canonicalDir, lock);
   return result;
 }

@@ -25,6 +25,7 @@ vi.mock("../lib/exec-file", () => ({
 }));
 
 const { installFromGitHub, readLockFile, uninstallSkill } = await import("./installer");
+const { loadSkillFromFile } = await import("./loader");
 
 describe("skill installer", () => {
   let root: string;
@@ -115,6 +116,10 @@ describe("skill installer", () => {
       write(join(skills, "skills-lock.json"), broken);
       expect(readLockFile(skills)).toEqual({ version: 1, skills: [] });
     }
+    // Discovery reads it too: a skill is listed though where it came from is not known
+    write(join(skills, "mine", "SKILL.md"), "---\nname: mine\ndescription: d\n---\n# Mine");
+    expect(loadSkillFromFile(join(skills, "mine", "SKILL.md"), "global")?.name).toBe("mine");
+    rmSync(join(skills, "mine"), { recursive: true });
     await install();
     expect(locked()).toEqual(["good"]);
     expect(readdirSync(skills).sort()).toEqual(["good", "skills-lock.json"]);
@@ -141,8 +146,8 @@ describe("skill installer", () => {
       write(join(dir, "two", "SKILL.md"), "# Two");
     };
     await install();
-    expect(await uninstallSkill("one", "global")).toBe(true);
-    expect(await uninstallSkill("one", "global")).toBe(false);
+    expect(uninstallSkill("one", "global")).toBe(true);
+    expect(uninstallSkill("one", "global")).toBe(false);
     expect(locked()).toEqual(["two"]);
     expect(existsSync(join(skills, "two", "SKILL.md"))).toBe(true);
   });

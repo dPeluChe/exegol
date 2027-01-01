@@ -86,7 +86,7 @@ export const skillInstallerRouter = router({
         force: z.boolean().optional(),
       }),
     )
-    .mutation(async ({ input }): Promise<SkillInstallResult> => {
+    .mutation(({ input }): SkillInstallResult => {
       const unlisted = unlistedSelections(input.skills);
       if (unlisted.length > 0) {
         throw new TRPCError({
