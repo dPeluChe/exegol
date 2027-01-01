@@ -1,0 +1,5 @@
+# One compiler for every machine and CI: a new stable changes lints and formatting.
+# The oldest version the crate builds with is `rust-version` in packages/core-rust/Cargo.toml
+[toolchain]
+channel = "1.101.0"
+components = ["clippy", "rustfmt"]
