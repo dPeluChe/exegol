@@ -9,7 +9,7 @@
 
 - **Ceiling: 400–500 lines per source file** (tests aside). Above 400, plan a split; above 500, split in the same change.
 - Split by **cohesion** (one responsibility per module), never by arbitrary line chunks.
-- Baseline at 2026-12-29: 1,249 source files, 45 above 400 lines, none above 500 since 2026-12-30. Do not add to either count.
+- Baseline at 2027-01-01: 1,252 source files, 47 above 400 lines, none above 500. `apps/desktop/scripts/file-size.test.ts` fails above 500; do not add to the other count.
 
 ## 2. Reusable components and DRY
 

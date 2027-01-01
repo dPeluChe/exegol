@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import { type DirectoryEntry, useDirectoryListing } from "../../hooks/use-trpc";
+import { formatBytes } from "./sections/resource-format";
 
 const EXT_LABELS: Record<string, { text: string; color: string }> = {
   ".ts": { text: "TS", color: "text-blue-400" },
@@ -33,12 +34,6 @@ function getExtLabel(name: string) {
   const dot = name.lastIndexOf(".");
   if (dot === -1) return null;
   return EXT_LABELS[name.slice(dot)] ?? null;
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes}B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}K`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)}M`;
 }
 
 // ─── Context Menu ──────────────────────────────────────────────────────────
@@ -257,7 +252,7 @@ export function FileNode({
       )}
       <span className="truncate">{entry.name}</span>
       <span className="ml-auto shrink-0 text-[9px] text-text-muted/60">
-        {formatSize(entry.size)}
+        {formatBytes(entry.size)}
       </span>
     </button>
   );
