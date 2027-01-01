@@ -7,8 +7,7 @@ import type {
 import type Database from "libsql";
 import { getAgentManager } from "../agents/manager";
 import { getProviderRegistry } from "../agents/registry";
-import { coreRust, slugifyBranchName } from "../agents/spawn-env";
-import { createManagedWorktree, prepareNewWorktree } from "../agents/worktrees";
+import { prepareNewWorktree } from "../agents/worktrees";
 import {
   createAgent,
   createPipelineRun,
@@ -31,7 +30,8 @@ import {
   type StepHandlerDeps,
   startIdleMonitor,
 } from "./pipeline-step-handler";
-import { cleanupPipelineWorktree } from "./pipeline-worktree";
+import { cleanupPipelineWorktree, createPipelineWorktree } from "./pipeline-worktree";
+import { RunTurns } from "./run-turns";
 import { assertTransition } from "./state-machine";
 
 export { checkGitSync } from "./pipeline-helpers";
@@ -51,6 +51,7 @@ export function getPipelineExecutor(): PipelineExecutor {
 
 export class PipelineExecutor {
   private activeAgents: Map<string, string> = new Map();
+  private turns = new RunTurns();
   /** Agents being stopped, and those that did not stop: their exit is not the step's result */
   private stopping: Map<string, Promise<boolean>> = new Map();
   private refused: Set<string> = new Set();
@@ -61,6 +62,7 @@ export class PipelineExecutor {
   private getStepDeps(): StepHandlerDeps {
     return {
       activeAgents: this.activeAgents,
+      turns: this.turns,
       idleTimers: this.idleTimers,
       pendingSnapshots: this.pendingSnapshots,
       advanceStep: (db, runId, stepIndex, template) =>
@@ -81,22 +83,8 @@ export class PipelineExecutor {
     const template = getPipelineTemplate(db, templateId);
     if (!template) throw new Error(`Pipeline template ${templateId} not found`);
 
-    let worktreePath: string | null = null;
-    let worktreeBranch = "";
-    if (useWorktree && coreRust) {
-      const project = getProject(db, projectId);
-      if (project) {
-        try {
-          const branchName = `pipeline/${slugifyBranchName(task)}`;
-          const wtInfo = createManagedWorktree(project.path, project.name, branchName, "pipelines");
-          worktreePath = wtInfo.path;
-          worktreeBranch = wtInfo.branchName;
-          logger.info("[Pipeline] Created shared worktree:", { path: worktreePath });
-        } catch (err) {
-          logger.warn("[Pipeline] Failed to create worktree, using project root:", err);
-        }
-      }
-    }
+    const worktree = useWorktree ? createPipelineWorktree(db, projectId, task) : null;
+    const worktreePath = worktree?.path ?? null;
 
     const run = createPipelineRun(db, {
       templateId,
@@ -124,9 +112,14 @@ export class PipelineExecutor {
         return getPipelineRun(db, run.id) ?? run;
       }
     }
-    if (worktreePath && project) {
-      await prepareNewWorktree(db, projectId, project.path, worktreePath, worktreeBranch).done;
+    if (worktree && project) {
+      const { path, branchName } = worktree;
+      await prepareNewWorktree(db, projectId, project.path, path, branchName).done;
     }
+
+    // Paused while it was being prepared: Resume starts it
+    const prepared = getPipelineRun(db, run.id);
+    if (prepared?.status !== "pending") return prepared ?? run;
 
     logger.info("[Pipeline] Starting run:", { runId: run.id, template: template.name });
 
@@ -161,14 +154,17 @@ export class PipelineExecutor {
       currentStepIndex: stepIndex,
       startedAt,
     });
+    const mine = this.turns.take(db, runId);
 
     const evidencePath = run.evidencePath ?? run.worktreePath;
     const diff = evidencePath ? await captureGitDiff(evidencePath, run.baseRevision) : "";
+    if (!mine()) return;
 
     // T88v2 — evaluator gates resolve synchronously (judge calls, no spawned
     // agent), so they route to their own handler instead of the agent flow.
     if (stepDef.evaluator) {
-      await handleEvaluatorStep(this.getStepDeps(), db, runId, stepIndex, stepDef, template, diff);
+      const deps = this.getStepDeps();
+      await handleEvaluatorStep(deps, db, runId, stepIndex, stepDef, template, diff, mine);
       return;
     }
 
@@ -203,9 +199,11 @@ export class PipelineExecutor {
         stepResult.baseRevision = baseRevision;
       } catch (err) {
         logger.warn("[Pipeline] Step baseline capture failed:", err);
+        if (!mine()) return;
         this.pauseRun(db, runId, "Cannot capture step baseline; check Git before resuming.");
         return;
       }
+      if (!mine()) return;
     }
 
     const agent = createAgent(db, {
@@ -248,6 +246,11 @@ export class PipelineExecutor {
       logger.error("[Pipeline] Failed to spawn agent for step:", err);
       handleStepComplete(this.getStepDeps(), db, runId, stepIndex, agent.id, 1, template);
       // No PTY, so no exit would ever remove an idle monitor's data listener and timer
+      return;
+    }
+    if (this.activeAgents.get(runId) !== agent.id) {
+      // Paused or cancelled while it was starting, when there was nothing to stop yet
+      if (getPtyHost().isAlive(agent.id)) await manager.stop(db, agent.id);
       return;
     }
 
@@ -325,7 +328,7 @@ export class PipelineExecutor {
       .then(() => {
         this.stopping.delete(agentId);
         const gone = !getPtyHost().isAlive(agentId);
-        if (gone) this.activeAgents.delete(runId);
+        if (gone) forgetStepAgent(this.getStepDeps(), runId, agentId);
         else {
           this.refused.add(agentId);
           logger.warn("[Pipeline] The step's agent did not stop:", { runId, agentId });
@@ -344,7 +347,7 @@ export class PipelineExecutor {
       r.agentId === agentId ? { ...r, status: "skipped" as const, completedAt: now() } : r,
     );
     updatePipelineRun(db, runId, { stepResults });
-    void this.pauseRun(db, runId, "Its agent stopped after you asked");
+    void this.pauseRun(db, runId, "Its agent stopped after you asked: Resume repeats the step");
   }
 
   /** A pause whose agent did not stop: the run shows what is true, an agent still working */
@@ -381,7 +384,8 @@ export class PipelineExecutor {
       timestamp: Date.now(),
     });
     getAgentManager().onAgentComplete(agentId, (exitCode) => {
-      if (this.stopping.has(agentId) || this.refused.has(agentId)) {
+      const current = this.activeAgents.get(runId) === agentId;
+      if (!current || this.stopping.has(agentId) || this.refused.has(agentId)) {
         forgetStepAgent(this.getStepDeps(), runId, agentId);
         if (this.refused.delete(agentId)) this.pauseAfterAll(db, runId, agentId);
         return;
@@ -418,10 +422,13 @@ export class PipelineExecutor {
       const { agentId, stepIndex } = current;
       const finished = getAgent(db, agentId)?.status;
       const alive = getPtyHost().isAlive(agentId);
-      if (alive || finished === "completed" || finished === "failed") {
+      // Asked to stop with nobody listening for its exit (after a restart): that exit is no result
+      const interrupted = this.refused.delete(agentId);
+      if (alive || (!interrupted && (finished === "completed" || finished === "failed"))) {
         if (!assertTransition(run.status, "running")) return;
         updatePipelineRun(db, runId, { status: "running" });
         if (alive) {
+          this.turns.take(db, runId);
           this.attachStepAgent(db, runId, run.projectId, stepIndex, agentId, template);
           logger.info("[Pipeline] Resumed by re-attaching to the step's live agent:", {
             runId,

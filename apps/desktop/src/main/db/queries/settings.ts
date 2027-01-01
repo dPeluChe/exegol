@@ -1,10 +1,31 @@
-import { DEFAULT_SETTINGS, idleSuspendHoursOf, type Settings } from "@exegol/shared";
+import {
+  DEFAULT_DICTATION_SETTINGS,
+  DEFAULT_SETTINGS,
+  idleSuspendHoursOf,
+  type Settings,
+} from "@exegol/shared";
 import type Database from "libsql";
 import { logger } from "../../lib/logger";
 
 /** Where a settings row that does not parse is kept when a save replaces it */
 export const UNREADABLE_SETTINGS_KEY = "app_settings_unreadable";
 let unreadableLogged = false;
+
+/** For settings that cannot be read: the person may have raised what the defaults delete, close or
+ *  restart, so none of that happens. Settings shows these values, and their next change saves them */
+const KEEP_ALL_SETTINGS: Settings = {
+  ...DEFAULT_SETTINGS,
+  worktreeJanitor: false,
+  keepBrowserCache: true,
+  idleSuspendHours: 0,
+  cliIdleRestartMinutes: 0,
+  dictation: {
+    ...DEFAULT_DICTATION_SETTINGS,
+    retentionDays: 365,
+    retentionMax: 5000,
+    recordingsRetentionDays: 30,
+  },
+};
 
 function settingsRow(db: Database.Database): string | null {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'app_settings'").get() as
@@ -30,19 +51,12 @@ export function getAppSettings(db: Database.Database): Settings {
   const saved = parseSettings(value);
   if (!saved) {
     if (!unreadableLogged)
-      logger.warn("[Settings] the saved settings do not parse: using defaults");
+      logger.warn("[Settings] the saved settings do not parse: using defaults that delete nothing");
     unreadableLogged = true;
-    return { ...DEFAULT_SETTINGS };
+    return { ...KEEP_ALL_SETTINGS };
   }
   // Merge with defaults so fields added after the row was written are present
   return { ...DEFAULT_SETTINGS, ...saved, idleSuspendHours: idleSuspendHoursOf(saved) };
-}
-
-/** The saved settings do not parse, so `getAppSettings` gives defaults: whoever deletes by a limit
- *  the person may have raised asks first */
-export function settingsUnreadable(db: Database.Database): boolean {
-  const value = settingsRow(db);
-  return value !== null && !parseSettings(value);
 }
 
 /** Startup only: a failed read must not stop the app from opening. Never save what this returns */
@@ -51,7 +65,7 @@ export function getAppSettingsOrDefaults(db: Database.Database): Settings {
     return getAppSettings(db);
   } catch (err) {
     logger.warn("[Settings] could not be read at startup: using defaults", err);
-    return { ...DEFAULT_SETTINGS };
+    return { ...KEEP_ALL_SETTINGS };
   }
 }
 

@@ -7,9 +7,11 @@ import { getPtyHost } from "../terminal/pty-host";
 import { attachStepScore, summarizeStepDiff } from "./evidence";
 import { commitStepSnapshot } from "./oplog-snapshots";
 import { captureGitDiff, now, readScrollbackSummary } from "./pipeline-helpers";
+import type { RunTurns } from "./run-turns";
 
 export interface StepHandlerDeps {
   activeAgents: Map<string, string>;
+  turns: RunTurns;
   idleTimers: Map<string, ReturnType<typeof setTimeout>>;
   /** T129 — prepared (uncommitted) oplog snapshot tree, keyed by agent id. */
   pendingSnapshots: Map<string, string>;
@@ -24,7 +26,7 @@ export interface StepHandlerDeps {
 }
 
 export function forgetStepAgent(deps: StepHandlerDeps, runId: string, agentId: string): void {
-  deps.activeAgents.delete(runId);
+  if (deps.activeAgents.get(runId) === agentId) deps.activeAgents.delete(runId);
   const idleTimer = deps.idleTimers.get(agentId);
   if (idleTimer) {
     clearTimeout(idleTimer);
@@ -43,13 +45,10 @@ export async function handleStepComplete(
 ): Promise<void> {
   forgetStepAgent(deps, runId, agentId);
 
-  /** A paused run is left as it is: Resume judges this exit then, or runs the step again */
-  const activeRun = () => {
-    const fresh = getPipelineRun(db, runId);
-    return fresh?.status === "cancelled" || fresh?.status === "paused" ? null : fresh;
-  };
-  const exited = activeRun();
-  if (!exited) return;
+  // A paused run is left as it is: Resume judges this exit then, or runs the step again
+  const mine = deps.turns.take(db, runId);
+  const exited = getPipelineRun(db, runId);
+  if (!exited || !mine()) return;
 
   const evidencePath = exited.evidencePath ?? exited.worktreePath;
   const baseRevision = exited.stepResults.find((r) => r.agentId === agentId)?.baseRevision;
@@ -57,8 +56,8 @@ export async function handleStepComplete(
     readScrollbackSummary(agentId),
     evidencePath ? captureGitDiff(evidencePath, baseRevision) : Promise.resolve(""),
   ]);
-  const run = activeRun();
-  if (!run) return;
+  const run = getPipelineRun(db, runId);
+  if (!run || !mine()) return;
 
   const stepDef = template.steps[stepIndex];
   // T130 — evidence: agent score attaches synchronously; the AI diff summary
