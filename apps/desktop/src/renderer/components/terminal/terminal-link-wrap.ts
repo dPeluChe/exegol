@@ -1,3 +1,4 @@
+import type { IBufferRange } from "@xterm/xterm";
 import { findFileMatches, findUrlMatches, type LinkMatch, NAME_CHAR } from "./terminal-links";
 
 export interface LinkRow {
@@ -52,7 +53,7 @@ function wrappedMatches(
   while (y - first < maxRows - 1 && joins(first)) first--;
   const spans: Array<{ y: number; at: number; col: number }> = [];
   let joined = "";
-  for (let row = first; row - first < maxRows && (row === first || joins(row)); row++) {
+  for (let row = first; row - y < maxRows && (row === first || joins(row)); row++) {
     const here = rowAt(row);
     if (!here) break;
     const col = here.wrapped || row === first ? 0 : here.text.length - here.text.trimStart().length;
@@ -77,6 +78,13 @@ function columnsOn(m: LinkMatch, y: number): [number, number] {
   if (!m.range) return [m.index, m.index + m.length];
   const { start, end } = m.range;
   return [y === start.y ? start.x - 1 : 0, y === end.y ? end.x : Number.POSITIVE_INFINITY];
+}
+
+/** Whether a cell (0-based column, 1-based line) is in a link's range (1-based, end included) */
+export function inRange(range: IBufferRange, col: number, y: number): boolean {
+  const { start, end } = range;
+  if (y < start.y || y > end.y) return false;
+  return (y > start.y || col >= start.x - 1) && (y < end.y || col < end.x);
 }
 
 /** `y` is a row the match touches: `wrappedFileMatches` only returns those */

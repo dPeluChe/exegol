@@ -5,6 +5,7 @@ import { ToastStack } from "./components/common/ToastStack";
 import { FloatingBrowser } from "./FloatingBrowser";
 import { FloatingChat } from "./FloatingChat";
 import { FloatingGenUi } from "./FloatingGenUi";
+import { useSettingsSync } from "./hooks/use-settings-sync";
 import { useTheme } from "./hooks/use-theme";
 import { useWindowCloseKeys } from "./hooks/use-window-close-keys";
 import { COMMANDER_CHAT_PANE } from "./lib/floating-chat";
@@ -52,6 +53,7 @@ const closeFloating = () => window.api.floating.selfClose();
 
 export function FloatingPaneRoot() {
   useTheme();
+  useSettingsSync();
   useWindowCloseKeys(closeFloating);
   const params = parseParams();
 

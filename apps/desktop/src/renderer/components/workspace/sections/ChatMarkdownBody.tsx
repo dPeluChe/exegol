@@ -122,7 +122,7 @@ function ChatLink({
       onClick={() => {
         if (!agentId) openInBrowser(target);
         else if (file) openUnresolvedFile(agentId, file, "plain");
-        else openTerminalUrl(agentId, target, "mod");
+        else openTerminalUrl(agentId, target, "browser");
       }}
       onContextMenu={(e) => openLinkMenu(e, target, agentId)}
       className="break-all text-left text-accent underline decoration-accent/40 hover:decoration-accent"

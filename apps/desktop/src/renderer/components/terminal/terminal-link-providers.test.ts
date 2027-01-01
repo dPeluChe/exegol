@@ -9,6 +9,7 @@ vi.mock("./terminal-link-actions", () => ({
   sessionCwd: () => undefined,
 }));
 
+import { queryClient } from "../../lib/query-client";
 import { closeLinkMenu, useLinkMenuStore } from "../../stores/link-menu";
 import { registerTerminalLinkProviders } from "./terminal-link-providers";
 
@@ -72,6 +73,7 @@ const menu = () => useLinkMenuStore.getState().menu;
 beforeEach(() => {
   closeLinkMenu();
   openTerminalUrl.mockClear();
+  queryClient.clear();
 });
 
 describe("right-click on a link", () => {
@@ -122,6 +124,10 @@ describe("right-click on a link", () => {
     terminal.options.linkHandler?.hover?.(event, "https://real.example.com/", range);
     fire("contextmenu", 3, 3);
     expect(menu()?.url).toBe("https://real.example.com/");
+    // Scrolled away with no `leave`: the pointer is on another link now
+    closeLinkMenu();
+    fire("contextmenu", 10, 0);
+    expect(menu()?.url).toBe("https://example.com/web/");
     closeLinkMenu();
     terminal.options.linkHandler?.leave?.(event, "https://real.example.com/", range);
     fire("contextmenu", 3, 3);
@@ -138,7 +144,7 @@ describe("the press that opens the menu", () => {
       link?.activate({ button: 2, ctrlKey: false } as MouseEvent, "");
       expect(openTerminalUrl).not.toHaveBeenCalled();
       link?.activate({ button: 0, ctrlKey: false } as MouseEvent, "");
-      expect(openTerminalUrl).toHaveBeenCalledWith("a1", "https://example.com/web/", "plain");
+      expect(openTerminalUrl).toHaveBeenCalledWith("a1", "https://example.com/web/", "pane");
     });
     expect(openTerminalUrl).toHaveBeenCalledTimes(1);
   });
@@ -148,6 +154,24 @@ describe("the press that opens the menu", () => {
     fire("mousedown", 10, 0, { button: 2 });
     expect(openTerminalUrl).not.toHaveBeenCalled();
     fire("mousedown", 3, 2, { button: 0 });
-    expect(openTerminalUrl).toHaveBeenCalledWith("a1", LONG, "plain");
+    expect(openTerminalUrl).toHaveBeenCalledWith("a1", LONG, "pane");
+  });
+});
+
+describe("a click on a URL with the setting on Ask", () => {
+  const left = { button: 0, ctrlKey: false, metaKey: false, shiftKey: false };
+
+  it("shows the menu, from xterm's link and under a TUI that tracks the mouse", () => {
+    queryClient.setQueryData(["settings"], { terminalUrlClick: "ask" });
+    const { providers } = setup();
+    providers[0]?.provideLinks(1, (links) => {
+      const event = { ...left, clientX: 9, clientY: 5, preventDefault() {}, stopPropagation() {} };
+      links?.[0]?.activate(event as MouseEvent, "");
+    });
+    expect(menu()).toMatchObject({ url: "https://example.com/web/", x: 9 });
+    closeLinkMenu();
+    setup("vt200").fire("mousedown", 10, 0, left);
+    expect(menu()?.url).toBe("https://example.com/web/");
+    expect(openTerminalUrl).not.toHaveBeenCalled();
   });
 });

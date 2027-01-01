@@ -55,8 +55,10 @@ Keys are written for macOS; on Linux and Windows `Cmd` is `Ctrl+Shift` (see
   workspace, images as pictures, PDFs in their app. Esc or Cmd+W closes that window, never the
   session. Only files inside the session's project or its worktrees are links. Cmd+click (Ctrl+click on
   Linux and Windows) opens a URL in the system browser and a file in the IDE at its line;
-  Cmd+Shift+click shows the file in Finder. Hovering shows the target and the clicks. Right-click on a
-  URL, in a terminal or a chat, to pick: Open in Exegol Browser, Open in Default Browser or Copy URL.
+  Cmd+Shift+click shows the file in Finder. Hovering shows the target and the clicks. Settings >
+  Terminal > Links picks what a click on a URL does: Exegol's browser (the default), the default
+  browser, or ask each time; Cmd+click goes to the other one. Right-click on a URL, in a terminal or a
+  chat, to pick: Open in Exegol Browser, Open in Default Browser or Copy URL.
 - **Open in IDE**: Settings > General picks the default IDE among the ones installed (VS Code,
   VS Code Insiders, Cursor, Devin Desktop (formerly Windsurf), Zed, Antigravity IDE, Sublime Text,
   Nova, IntelliJ IDEA, WebStorm, PyCharm, GoLand, RustRover, Neovim, Vim, or a custom command);

@@ -80,9 +80,9 @@ export function openUrlBesideActivePane(url: string): void {
   else showInPreviewPane(tabId, paneId, projectId, url);
 }
 
-export function openTerminalUrl(agentId: string, url: string, click: LinkClick): void {
+export function openTerminalUrl(agentId: string, url: string, where: "pane" | "browser"): void {
   if (!isHttpUrl(url)) return;
-  const target = linkAction("url", click) === "pane" ? workspaceTarget(agentId) : null;
+  const target = where === "pane" ? workspaceTarget(agentId) : null;
   if (!target) {
     openInBrowser(url);
     return;

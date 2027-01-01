@@ -1,5 +1,7 @@
+import type { Settings } from "@exegol/shared";
 import type { IBufferRange, IDisposable, ILink, ILinkHandler, Terminal } from "@xterm/xterm";
 import { IS_MAC } from "../../lib/keymap";
+import { queryClient } from "../../lib/query-client";
 import { trpcInvoke } from "../../lib/trpc-client";
 import { openLinkMenu } from "../../stores/link-menu";
 import { inSelection, isMenuClick } from "./keep-selection";
@@ -8,6 +10,7 @@ import { LinkPathResolver, type ResolvedRow } from "./terminal-link-resolver";
 import {
   dropCovered,
   inCell,
+  inRange,
   type LinkRow,
   wrappedFileMatches,
   wrappedUrlMatches,
@@ -19,7 +22,13 @@ import {
   type LinkMatch,
   linkClick,
   linkHint,
+  urlAction,
+  urlHint,
 } from "./terminal-links";
+
+/** Read at each click and hover: the setting changes in another window */
+const urlClickSetting = () =>
+  queryClient.getQueryData<Settings>(["settings"])?.terminalUrlClick ?? "exegol";
 
 /** One hint at a time, inside the terminal's element so it scrolls and unmounts with it */
 function createTooltip(terminal: Terminal) {
@@ -104,10 +113,10 @@ function viewportCandidates(terminal: Terminal): string[] {
 }
 
 /**
- * URLs and file paths in a terminal open inside Exegol: URLs in the tab's preview pane, files
- * read-only in the floating file window. Cmd+click: URL to the browser, file to the IDE;
- * Cmd+Shift: Finder. Scheme'd, bare and OSC 8 URLs all go through `openTerminalUrl`, and a
- * right-click on one opens the link menu (common/LinkMenuHost).
+ * URLs and file paths in a terminal open inside Exegol: URLs in the tab's preview pane (or as
+ * `terminalUrlClick` says), files read-only in the floating file window. Cmd+click: URL to the
+ * other browser, file to the IDE; Cmd+Shift: Finder. Scheme'd, bare and OSC 8 URLs all go
+ * through `clickUrl`, and a right-click on one opens the link menu (common/LinkMenuHost).
  */
 export function registerTerminalLinkProviders(terminal: Terminal, agentId: string): IDisposable {
   const tooltip = createTooltip(terminal);
@@ -135,10 +144,17 @@ export function registerTerminalLinkProviders(terminal: Terminal, agentId: strin
     });
   };
 
+  const clickUrl = (event: MouseEvent, url: string) => {
+    const action = urlAction(linkClick(event), urlClickSetting());
+    if (action !== "ask") return openTerminalUrl(agentId, url, action);
+    tooltip.hide();
+    openLinkMenu(event, url, agentId);
+  };
+
   const toLink = (
     match: LinkMatch,
     y: number,
-    hint: string,
+    hint: () => string,
     activate: (event: MouseEvent) => void,
   ): ILink => ({
     range: match.range ?? {
@@ -150,19 +166,19 @@ export function registerTerminalLinkProviders(terminal: Terminal, agentId: strin
     activate: (event) => {
       if (!isMenuClick(event)) activate(event);
     },
-    hover: (event) => tooltip.show(event, hint),
+    hover: (event) => tooltip.show(event, hint()),
     leave: tooltip.hide,
   });
 
   // Its text may not be an address, so a right-click cannot find it by reading the row
-  let osc8Under: string | null = null;
+  let osc8Under: { uri: string; range: IBufferRange } | null = null;
   const osc8: ILinkHandler = {
     activate: (event, uri) => {
-      if (!isMenuClick(event)) openTerminalUrl(agentId, uri, linkClick(event));
+      if (!isMenuClick(event)) clickUrl(event, uri);
     },
     hover: (event, uri, range) => {
-      osc8Under = uri;
-      tooltip.show(event, linkHint("url", uri, osc8Label(terminal, uri, range)));
+      osc8Under = { uri, range };
+      tooltip.show(event, urlHint(osc8Label(terminal, uri, range), urlClickSetting()));
     },
     leave: () => {
       osc8Under = null;
@@ -176,9 +192,8 @@ export function registerTerminalLinkProviders(terminal: Terminal, agentId: strin
     provideLinks(y, callback) {
       const links = urlMatches(terminal, y).map((m) => {
         const url = m.url ?? m.text;
-        return toLink(m, y, linkHint("url", url), (event) =>
-          openTerminalUrl(agentId, url, linkClick(event)),
-        );
+        const hint = () => urlHint(url, urlClickSetting());
+        return toLink(m, y, hint, (event) => clickUrl(event, url));
       });
       callback(links.length ? links : undefined);
     },
@@ -192,8 +207,11 @@ export function registerTerminalLinkProviders(terminal: Terminal, agentId: strin
         .then((found) => {
           const links = found.map(({ match: m, kind }) => {
             const target = m.line ? `${m.text}:${m.line}${m.col ? `:${m.col}` : ""}` : m.text;
-            return toLink(m, y, linkHint(kind, m.text, target), (event) =>
-              openTerminalFile(agentId, m, linkClick(event), kind),
+            return toLink(
+              m,
+              y,
+              () => linkHint(kind, m.text, target),
+              (event) => openTerminalFile(agentId, m, linkClick(event), kind),
             );
           });
           callback(links.length ? links : undefined);
@@ -230,7 +248,7 @@ export function registerTerminalLinkProviders(terminal: Terminal, agentId: strin
     const url = urlMatches(terminal, cell.y).find((m) => inCell(m, cell.col, cell.y));
     if (url) {
       claim();
-      openTerminalUrl(agentId, url.url ?? url.text, linkClick(event));
+      clickUrl(event, url.url ?? url.text);
       return;
     }
     const files = pathMatches(terminal, cell.y).filter((m) => inCell(m, cell.col, cell.y));
@@ -254,7 +272,9 @@ export function registerTerminalLinkProviders(terminal: Terminal, agentId: strin
     if (selected && inSelection(selected, cell) && /\s/.test(terminal.getSelection().trim()))
       return;
     const match = urlMatches(terminal, cell.y).find((m) => inCell(m, cell.col, cell.y));
-    const url = osc8Under ?? match?.url;
+    // xterm does not say `leave` when the link scrolls out below
+    const osc8Here = osc8Under && inRange(osc8Under.range, cell.col, cell.y);
+    const url = osc8Here ? osc8Under?.uri : match?.url;
     if (!url) return;
     tooltip.hide();
     openLinkMenu(event, url, agentId);

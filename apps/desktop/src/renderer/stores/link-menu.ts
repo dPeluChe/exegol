@@ -9,7 +9,7 @@ export interface LinkMenu {
   y: number;
 }
 
-/** The right-clicked link, one at a time per window (LinkMenuHost shows it) */
+/** The link the menu is open for, one at a time per window (LinkMenuHost shows it) */
 export const useLinkMenuStore = create<{ menu: LinkMenu | null }>()(() => ({ menu: null }));
 
 export const closeLinkMenu = () => useLinkMenuStore.setState({ menu: null });

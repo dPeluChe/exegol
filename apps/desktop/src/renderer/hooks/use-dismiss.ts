@@ -14,6 +14,8 @@ export function useDismiss(
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
+      // A focused terminal behind would send it: Esc interrupts an agent's turn
+      e.stopPropagation();
       onDismiss();
     };
     window.addEventListener("mousedown", onMouseDown);

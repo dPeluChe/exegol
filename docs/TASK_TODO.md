@@ -98,7 +98,8 @@ session`, `Dead sidecar sessions` and `onExit: <id> (opencode)`.
 
 **Terminals and sessions**
 - Terminal links: URL click to the preview pane, Cmd+click system browser, right-click the link menu
-  (pane, Dashboard card, floating window, chat; also Ctrl+click on macOS); file path click to the
+  (pane, Dashboard card, floating window, chat; also Ctrl+click on macOS; Esc closes it and the agent
+  keeps working), the three options of Settings > Terminal > Links; file path click to the
   viewer at the line, Cmd+click IDE, Cmd+Shift+click Finder; paths outside the project and `~/.ssh`
   are not links
 - Queue + Steer on a busy Claude session (a second Steer joins the first); Undo turn after a turn

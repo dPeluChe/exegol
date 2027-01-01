@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { dropCovered, inCell, type LinkRow, wrappedFileMatches } from "./terminal-link-wrap";
+import {
+  dropCovered,
+  inCell,
+  type LinkRow,
+  wrappedFileMatches,
+  wrappedUrlMatches,
+} from "./terminal-link-wrap";
 
 const PATH =
   "/private/tmp/claude-501/-Users-me-PROJECTS-code--workspace-cameraman/d99cc3e3-5722-4fb5-8d72-5213985e1dec/scratchpad/music/sierra-mix.mp4";
@@ -52,6 +58,24 @@ describe("wrappedFileMatches", () => {
     ];
     expect(wrappedFileMatches(1, rowAtOf(rows), COLS)).toEqual([]);
     expect(wrappedFileMatches(2, rowAtOf(rows), COLS)).toEqual([]);
+  });
+});
+
+describe("wrappedUrlMatches", () => {
+  const url = `https://example.com/login?state=${"a".repeat(100)}`;
+  const softRows = (text: string): LinkRow[] =>
+    (text.match(/.{1,80}/g) ?? []).map((row, i) => ({ text: row, wrapped: i > 0 }));
+
+  it("joins xterm's own wrap, and never a guess", () => {
+    const rows = softRows(url);
+    expect(wrappedUrlMatches(2, rowAtOf(rows))[0]?.url).toBe(url);
+    const broken = rows.map((row) => ({ ...row, wrapped: false }));
+    expect(wrappedUrlMatches(1, rowAtOf(broken))).toEqual([]);
+  });
+
+  it("takes the whole URL far into a very long line", () => {
+    const rows = softRows(`${"x ".repeat(40 * 50)}${url}`);
+    expect(wrappedUrlMatches(51, rowAtOf(rows))[0]?.url).toBe(url);
   });
 });
 

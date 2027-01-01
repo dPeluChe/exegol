@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, Globe } from "lucide-react";
+import { Copy, ExternalLink, Globe, Settings2 } from "lucide-react";
 import { useRef } from "react";
 import { useDismiss } from "../../hooks/use-dismiss";
 import { openInBrowser } from "../../lib/open-in-browser";
@@ -23,10 +23,16 @@ function linkItems({ url, agentId }: LinkMenu): MenuItem[] {
   const exegol = {
     label: "Open in Exegol Browser",
     icon: Globe,
-    action: () => openTerminalUrl(agentId, url, "plain"),
+    action: () => openTerminalUrl(agentId, url, "pane"),
   };
   return [exegol, browser, copy];
 }
+
+const CLICK_SETTING: MenuItem = {
+  label: "Choose What a Click Does...",
+  icon: Settings2,
+  action: () => void window.api.settings.open("terminal"),
+};
 
 function OpenLinkMenu({ menu }: { menu: LinkMenu }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -39,12 +45,17 @@ function OpenLinkMenu({ menu }: { menu: LinkMenu }) {
         {linkItems(menu).map((item) => (
           <MenuItemButton key={item.label} item={item} onClose={closeLinkMenu} />
         ))}
+        {menu.agentId && (
+          <div className="mt-1 border-t border-border pt-1">
+            <MenuItemButton item={CLICK_SETTING} onClose={closeLinkMenu} />
+          </div>
+        )}
       </div>
     </MenuPopup>
   );
 }
 
-/** Right-click on a link, in any terminal or chat of this window */
+/** Where to open a link: a right-click on one, or a click when the setting says to ask */
 export function LinkMenuHost() {
   const menu = useLinkMenuStore((s) => s.menu);
   return menu && <OpenLinkMenu menu={menu} />;
