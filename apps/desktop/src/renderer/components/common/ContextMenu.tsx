@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 import { useContextMenu } from "../../hooks/use-context-menu";
 import { useFittedMenu } from "../../hooks/use-fitted-menu";
 import { appKeys } from "../../lib/keymap";
@@ -21,7 +21,7 @@ export interface MenuSection {
   items: MenuItem[];
 }
 
-function MenuItemButton({ item, onClose }: { item: MenuItem; onClose: () => void }) {
+export function MenuItemButton({ item, onClose }: { item: MenuItem; onClose: () => void }) {
   return (
     <button
       type="button"
@@ -40,6 +40,28 @@ function MenuItemButton({ item, onClose }: { item: MenuItem; onClose: () => void
       )}
       {item.page && <ChevronRight className="h-3 w-3 text-text-muted" />}
     </button>
+  );
+}
+
+/** The menu's box, kept inside the window */
+export function MenuPopup({
+  menuRef,
+  point,
+  children,
+}: {
+  menuRef: RefObject<HTMLDivElement>;
+  point: { x: number; y: number };
+  children: ReactNode;
+}) {
+  const style = useFittedMenu(menuRef, point);
+  return (
+    <div
+      ref={menuRef}
+      className="fixed z-50 min-w-[200px] rounded-lg border py-1 shadow-2xl"
+      style={{ ...style, background: "var(--bg-secondary)", borderColor: "var(--border)" }}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -87,7 +109,6 @@ export function ContextMenu({
   children: React.ReactNode;
 }) {
   const { contextMenu: menu, menuRef, handleContextMenu, closeContextMenu } = useContextMenu();
-  const menuStyle = useFittedMenu(menuRef, menu);
   // The item whose page is shown, kept as clicked: its page closes over that moment's state
   const [paged, setPaged] = useState<MenuItem | null>(null);
   const shown = menu && !paged ? sections().filter((s) => s.items.length > 0) : [];
@@ -105,15 +126,7 @@ export function ContextMenu({
       {children}
 
       {menu && (
-        <div
-          ref={menuRef}
-          className="fixed z-50 min-w-[200px] rounded-lg border py-1 shadow-2xl"
-          style={{
-            ...menuStyle,
-            background: "var(--bg-secondary)",
-            borderColor: "var(--border)",
-          }}
-        >
+        <MenuPopup menuRef={menuRef} point={menu}>
           {paged?.page?.({ back: () => setPaged(null), done: closeContextMenu })}
           {shown.map((section, si) => (
             <div key={section.items[0]?.id ?? section.items[0]?.label ?? si}>
@@ -127,7 +140,7 @@ export function ContextMenu({
               ))}
             </div>
           ))}
-        </div>
+        </MenuPopup>
       )}
     </div>
   );

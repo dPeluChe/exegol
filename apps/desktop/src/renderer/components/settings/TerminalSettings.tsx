@@ -1,8 +1,9 @@
-import { DEFAULT_TERMINAL_FONT, type Settings } from "@exegol/shared";
+import { DEFAULT_TERMINAL_FONT, type Settings, type UrlClick } from "@exegol/shared";
 import { Input } from "@exegol/ui";
 import { RefreshCw, Send, TerminalSquare } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { SECTION_HEADING, SwitchRow } from "./settings-ui";
+import { editKeys } from "../../lib/keymap";
+import { SECTION_HEADING, SelectRow, SwitchRow } from "./settings-ui";
 import { FamilyBadge } from "./terminal-settings/FamilyBadge";
 import { FontGroup } from "./terminal-settings/FontGroup";
 import {
@@ -19,10 +20,20 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
   return <div className="block text-xs font-medium text-text-secondary">{children}</div>;
 }
 
+const URL_CLICK_OPTIONS: [UrlClick, string][] = [
+  ["exegol", "Open in Exegol browser"],
+  ["browser", "Open in default browser"],
+  ["ask", "Ask each time"],
+];
+
 interface TerminalSettingsProps {
   settings: Pick<
     Settings,
-    "terminalFontSize" | "terminalFontFamily" | "sendToRunTerminal" | "sendToSubmitAgent"
+    | "terminalFontSize"
+    | "terminalFontFamily"
+    | "sendToRunTerminal"
+    | "sendToSubmitAgent"
+    | "terminalUrlClick"
   >;
   onChange: (updates: Partial<Settings>) => void;
 }
@@ -179,6 +190,25 @@ export function TerminalSettings({ settings, onChange }: TerminalSettingsProps) 
           plainPreview={PLAIN_PREVIEW}
           onSelect={handleSelectFont}
           onDeselect={handleDeselectFont}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <h3 className={SECTION_HEADING}>Links</h3>
+        <SelectRow
+          label={
+            <>
+              Click on a URL
+              <span className="block text-[10px] text-text-muted">
+                {editKeys("Cmd+click")} opens it in the{" "}
+                {settings.terminalUrlClick === "browser" ? "Exegol" : "default"} browser.
+                Right-click always shows the menu, with Copy URL
+              </span>
+            </>
+          }
+          value={settings.terminalUrlClick}
+          options={URL_CLICK_OPTIONS}
+          onChange={(terminalUrlClick) => onChange({ terminalUrlClick })}
         />
       </div>
 

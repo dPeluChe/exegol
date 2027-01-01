@@ -25,6 +25,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Right-click on a URL, in any terminal or chat, to pick where it goes: Open in Exegol Browser, Open in Default Browser or Copy URL
+- Settings > Terminal > Links: what a click on a URL in a terminal does. Exegol's browser as until now, the default browser, or ask each time with that same menu; Cmd+click goes to the other browser
 - The Projects view filters by live agents, waiting on you, suspended sessions or group, and sorts by last active or name; it combines with the search, starts in the order the sidebar shows, and after a search or filter Enter opens the first project shown. Esc in its filter menu, or any menu like it, closes only the menu
 - The CLI updates notice has a checkbox per CLI (all on): Update and restart updates and restarts only the checked ones, and a CLI left unchecked stays unchecked until it has a newer version
 - Images in a file preview zoom and pan: trackpad pinch, Ctrl or Cmd + wheel, double click, corner buttons or + - 0; drag or scroll to move around
@@ -35,6 +37,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A long URL that wraps in a terminal opens whole: only its first row was the link
+- A right-click, or Ctrl+click on macOS, on a terminal link no longer opens it
+- Esc that closes a menu no longer reaches the terminal behind it, where it interrupted the agent's turn
 - Undoing a past operation, or restoring a snapshot, while another git command holds the repository changes nothing, instead of adding a commit that the files on disk do not match
 - Pausing or cancelling a pipeline whose agent does not stop says so and keeps the run as running, instead of showing it paused or cancelled with the agent still working; and the exit of an agent you stopped never starts the next step
 - Quitting asks first when Exegol cannot check for open agent sessions, instead of quitting as if there were none

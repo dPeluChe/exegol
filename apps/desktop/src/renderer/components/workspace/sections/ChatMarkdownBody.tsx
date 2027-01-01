@@ -11,6 +11,7 @@ import { isHttpUrl } from "../../../lib/browser-viewports";
 import { type NameLink, nameSplitter, parseJump } from "../../../lib/name-links";
 import { openInBrowser } from "../../../lib/open-in-browser";
 import { jumpToAgent, showProject } from "../../../stores/agents";
+import { openLinkMenu } from "../../../stores/link-menu";
 import { openTerminalUrl, openUnresolvedFile } from "../../terminal/terminal-link-actions";
 import { findFileMatches, type LinkMatch } from "../../terminal/terminal-links";
 import { type ChatMarkdownProps, ChatNames } from "./ChatMarkdown";
@@ -121,8 +122,9 @@ function ChatLink({
       onClick={() => {
         if (!agentId) openInBrowser(target);
         else if (file) openUnresolvedFile(agentId, file, "plain");
-        else openTerminalUrl(agentId, target, "mod");
+        else openTerminalUrl(agentId, target, "browser");
       }}
+      onContextMenu={(e) => openLinkMenu(e, target, agentId)}
       className="break-all text-left text-accent underline decoration-accent/40 hover:decoration-accent"
     >
       {children}

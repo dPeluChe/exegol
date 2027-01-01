@@ -26,6 +26,7 @@ import {
   type SessionMemoryAlertGb,
   STUCK_TURN_MAX,
   STUCK_TURN_MIN,
+  URL_CLICKS,
 } from "../types/settings";
 
 export const ideTypeSchema = z.enum(IDE_IDS);
@@ -96,6 +97,7 @@ export const settingsSchema = z.object({
   terminalFontFamily: z.string().default(DEFAULT_TERMINAL_FONT),
   sendToRunTerminal: z.boolean().default(false),
   sendToSubmitAgent: z.boolean().default(false),
+  terminalUrlClick: z.enum(URL_CLICKS).default("exegol"),
   notificationsEnabled: z.boolean().default(true),
   toastsEnabled: z.boolean().default(true),
   saveWorktreeWork: z.boolean().default(true),
