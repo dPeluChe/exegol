@@ -148,7 +148,7 @@ scrollback) is never removed.
 To hand a build to someone for testing (never for a release):
 
 ```bash
-bun run package:local              # needs build:rust + rebuild:native like step 3
+bun run package:local              # compiles Rust itself; node-pty is rebuilt by electron-builder
 bun run package:local -- --dry-run # print version and output path only
 ```
 
